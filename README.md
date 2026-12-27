@@ -5,6 +5,8 @@
 
 <h3 align="center">Turn sources into your podcast</h3>
 
+<p dir="rtl" align="center"><a href="docs/windows-install.md">راهنمای اجرای نسخهٔ فارسی در ویندوز، ساخت پادکست و اقتباس کتاب</a></p>
+
 <p align="center">
   <em>Vozonda reads them, voices make waves, you listen.</em>
 </p>

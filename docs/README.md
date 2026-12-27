@@ -2,6 +2,8 @@
 
 | Document | What it is |
 |---|---|
+| [Windows و رابط فارسی](windows-install.md) | راه‌اندازی محلی، ساخت پادکست، متن و کتاب |
+| [cloud-integration.md](cloud-integration.md) | Shared writer, speech services and handling uncertain results |
 | [quickstart.md](quickstart.md) | From zero to the first episode in ten minutes (Docker, CPU) |
 | [deployment.md](deployment.md) | Running vozonda on a Linux server: reverse proxy, TLS, systemd units |
 | [architecture.md](architecture.md) | System design, data flow, provider seams and fallback contracts |

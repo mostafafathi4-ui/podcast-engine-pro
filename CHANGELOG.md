@@ -9,10 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- web: Persian right-to-left creation, review, player, management, settings and help screens with keyboard and browser audits.
+- api: independent cloud speech adapters, source dictation, bookmark ingestion, and a stop-only job action that preserves completed episodes.
 - content: Markdown-to-podcast Full Content and Book Adaptation workflows, with shared SQLite persistence, CLI, API and accessible web UI, coverage reports, resumable writer/audio caches and QA-gated audio exports.
 
 ### Fixed
 
+- web: preserve failed source drafts, confirm destructive actions, recover failed saves and defer engine discovery until needed.
+- api: reserve prepaid usage before processing and distinguish missing waveform cache entries from missing media.
 - tests: run API checks offline on Windows and verify brand rendering without overwriting the site's images.
 - api: report missing or stalled PDF extraction tools and load model dependencies only for voice rendering.
 - content: preserve ambiguous writer requests as UNKNOWN instead of replaying them, retain queued source/profile snapshots across restarts, and keep provider discovery off the API event loop.
