@@ -27,6 +27,7 @@
   let isDragging = $state(false)
   let fileInputEl = $state<HTMLInputElement | null>(null)
   let isProcessing = $state(false)
+  let failure = $state('')
 
   const trimmed = $derived(rawInput.trim())
   const hasText = $derived(trimmed.length > 0)
@@ -44,7 +45,7 @@
 
   // Enter adds, Enter on empty field starts
   async function handleKeyDown(e: KeyboardEvent) {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault()
       if (hasText) {
         await processInput()
@@ -56,7 +57,8 @@
 
   async function processInput() {
     const text = trimmed
-    if (!text || isProcessing || disabled) return
+    if (!text || isProcessing || disabled) return false
+    failure = ''
     isProcessing = true
     try {
       // Check if input is one or multiple URLs (one per line)
@@ -66,34 +68,46 @@
       const isSingleUrlLike = lines.length === 1 && (/^https?:\/\//i.test(firstLine) || /^[a-zA-Z0-9-]+\.[a-zA-Z]{2,}(\/.*)?$/.test(firstLine))
 
       if (isAllUrls) {
-        rawInput = ''
-        for (const line of lines) {
+        for (const [i, line] of lines.entries()) {
           const norm = /^https?:\/\//i.test(line) ? line : `https://${line}`
           await onAddUrl(norm)
+          rawInput = lines.slice(i + 1).join('\n')
         }
       } else if (isSingleUrlLike) {
-        rawInput = ''
         const norm = /^https?:\/\//i.test(firstLine) ? firstLine : `https://${firstLine}`
         await onAddUrl(norm)
       } else {
         // Plain text note
-        rawInput = ''
         await onAddNote(text)
       }
+      rawInput = ''
+      return true
+    } catch {
+      failure = 'افزودن منبع انجام نشد. متن باقی‌مانده را بررسی کنید.'
+      return false
     } finally {
       isProcessing = false
       inputEl?.focus()
     }
   }
 
+  async function upload(files: File[]) {
+    if (disabled || isProcessing) return
+    isProcessing = true
+    failure = ''
+    const failed: string[] = []
+    for (const file of files) {
+      try { await onUploadFile(file) } catch { failed.push(file.name) }
+    }
+    if (failed.length) failure = `بارگذاری انجام نشد: ${failed.join('، ')}`
+    isProcessing = false
+  }
+
   function handleFileSelect(e: Event) {
     const target = e.target as HTMLInputElement
     const files = target.files
     if (!files || files.length === 0) return
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i]
-      if (file) void onUploadFile(file)
-    }
+    void upload(Array.from(files))
     target.value = ''
   }
 
@@ -103,10 +117,7 @@
     if (disabled || isProcessing) return
     const files = e.dataTransfer?.files
     if (files && files.length > 0) {
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i]
-        if (file) void onUploadFile(file)
-      }
+      void upload(Array.from(files))
     } else {
       const droppedText = e.dataTransfer?.getData('text')
       if (droppedText) {
@@ -128,10 +139,8 @@
   }
 
   // Public method for external callers (e.g. submit button taking leftover input)
-  export async function flushRemaining(): Promise<void> {
-    if (hasText) {
-      await processInput()
-    }
+  export async function flushRemaining(): Promise<boolean> {
+    return !isProcessing && (!hasText || processInput())
   }
 </script>
 
@@ -145,15 +154,15 @@
   ondragleave={handleDragLeave}
   ondrop={handleDrop}
   role="region"
-  aria-label="Source drop zone"
+  aria-label="محل افزودن منبع"
 >
   <textarea
     bind:this={inputEl}
     bind:value={rawInput}
     class="mono smart-input"
     rows="2"
-    placeholder="paste a link, text, or drop files"
-    aria-label="Paste a link, text, or drop files"
+    placeholder="لینک یا متن را بچسبانید یا فایل را اینجا رها کنید"
+    aria-label="لینک یا متن را بچسبانید یا فایل را اینجا رها کنید"
     disabled={disabled || isProcessing}
     onkeydown={handleKeyDown}
   ></textarea>
@@ -164,23 +173,23 @@
       class="icon-btn"
       onclick={() => fileInputEl?.click()}
       disabled={disabled || isProcessing}
-      title="upload a pdf, image or text file"
-      aria-label="Upload file"
+      title="بارگذاری PDF، تصویر یا متن"
+      aria-label="بارگذاری فایل"
     >
       <Icon name="upload" size={16} />
     </button>
 
     <span class="hint" aria-live="polite">
       {#if isDragging}
-        drop to add
+        برای افزودن رها کنید
       {:else if isProcessing}
-        <Icon name="pulse" size={12} /> reading…
+        <Icon name="pulse" size={12} /> در حال خواندن…
       {:else if hasText}
-        enter adds · shift+enter new line
+        افزودن با Enter · خط جدید با Shift+Enter
       {:else if canSubmit}
-        or press enter
+        یا Enter را بزنید
       {:else}
-        articles, pdf, images, audio, youtube, notes
+        مقاله، PDF، تصویر، صدا، یوتیوب یا یادداشت
       {/if}
     </span>
 
@@ -191,10 +200,10 @@
           class="add-btn mono"
           onclick={() => void processInput()}
           disabled={disabled || isProcessing}
-          aria-label="Add source"
+          aria-label="افزودن منبع"
         >
           <Icon name="plus" size={14} />
-          <span>add</span>
+          <span>افزودن</span>
         </button>
       {/if}
       <button
@@ -204,14 +213,14 @@
         class:flash
         disabled={!launchReady}
         onclick={() => onSubmitReady()}
-        aria-label="Make it talk: generate the episode"
       >
         <Icon name="playtri" size={14} />
-        <span>{busy ? 'starting…' : 'make it talk'}</span>
+        <span>{busy ? 'در حال شروع…' : 'ساخت قسمت از منابع'}</span>
       </button>
     </span>
   </div>
 
+  {#if failure}<p class="mono" role="alert">{failure}</p>{/if}
   <input
     bind:this={fileInputEl}
     type="file"

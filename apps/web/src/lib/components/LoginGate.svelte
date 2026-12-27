@@ -25,7 +25,7 @@
 
   async function signIn(event: SubmitEvent) {
     event.preventDefault()
-    if (!token.trim()) return
+    if (busy || !token.trim()) return
     busy = true
     error = ''
     try {
@@ -38,9 +38,9 @@
         location.reload()
         return
       }
-      error = res.status === 401 ? 'That token is not right.' : 'Sign-in failed; is the API running?'
+      error = res.status === 401 ? 'توکن درست نیست. دوباره وارد کنید.' : 'ورود ناموفق بود. اتصال به سرور را بررسی کنید.'
     } catch {
-      error = 'Sign-in failed; is the API running?'
+      error = 'ورود ناموفق بود. اتصال به سرور را بررسی کنید.'
     } finally {
       busy = false
     }
@@ -58,19 +58,16 @@
 {#if open}
   <div class="gate" role="dialog" aria-modal="true" aria-labelledby="gate-title">
     <form class="card" onsubmit={signIn}>
-      <h2 id="gate-title">Sign in to Vozonda</h2>
+      <h2 id="gate-title">ورود به وزوندا</h2>
       {#if configured}
-        <p>This Vozonda is reached from outside its host, so it asks for its token
-          (<code>VOZONDA_TOKEN</code> in <code>.env</code>). The browser remembers it for 30 days.</p>
-        <label for="gate-token">Token</label>
+        <p>توکن ورود را وارد کنید. مرورگر نشست ورود را ۳۰ روز نگه می‌دارد.</p>
+        <label for="gate-token">توکن</label>
         <!-- svelte-ignore a11y_autofocus -->
         <input id="gate-token" type="password" autocomplete="current-password" bind:value={token} autofocus />
         {#if error}<p class="err" role="alert">{error}</p>{/if}
-        <button type="submit" disabled={busy || !token.trim()}>{busy ? 'Signing in…' : 'Sign in'}</button>
+        <button type="submit" disabled={busy || !token.trim()}>{busy ? 'در حال ورود…' : 'ورود'}</button>
       {:else}
-        <p>This Vozonda is reached from outside its host but has no token, so it stays locked.
-          Set <code>VOZONDA_TOKEN</code> in <code>.env</code>, restart it (<code>docker compose up -d</code>)
-          and reload this page.</p>
+        <p>برای ورود از راه دور ابتدا توکن را در تنظیمات میزبان تعیین کنید <code>VOZONDA_TOKEN</code> در <code>.env</code>، سرویس را دوباره اجرا کنید (<code>docker compose up -d</code>) و صفحه را تازه کنید.</p>
       {/if}
     </form>
   </div>

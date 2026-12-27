@@ -383,7 +383,7 @@
   bind:this={wrapper}
   class="transcript-highlighter"
   role="region"
-  aria-label="Transcript with highlights"
+  aria-label="متن و برگزیده‌ها"
   onmouseup={updateSelection}
   ontouchend={onSelectionChangeDebounced}
   onkeyup={updateSelection}
@@ -398,7 +398,7 @@
     class="hl-popup"
     class:below={popupPos?.placeBelow}
     role="toolbar"
-    aria-label="Selection actions"
+    aria-label="عملیات روی بخش انتخابی"
     tabindex="-1"
     style={popupPos ? `--desk-x: ${popupPos.x}px; --desk-y: ${popupPos.y}px;` : ''}
     onpointerdown={(e) => e.stopPropagation()}
@@ -416,7 +416,7 @@
           class="hl-btn hl-btn-highlight"
           onclick={handleShare}
           disabled={busy}
-          aria-label="Highlight on Nostr (NIP-84)"
+          aria-label="انتشار برگزیده در نوستر"
         >
           <Icon name="zap" size={13} />
           <span>{busy ? 'sharing...' : doneMsg ? 'shared!' : 'highlight (NIP-84)'}</span>
@@ -425,7 +425,7 @@
           type="button"
           class="hl-btn hl-btn-copy"
           onclick={handleCopyQuote}
-          aria-label="Copy quote"
+          aria-label="کپی نقل‌قول"
         >
           <Icon name="copy" size={13} />
           <span>{copiedQuote ? 'copied!' : 'copy quote'}</span>
@@ -436,14 +436,14 @@
             class="hl-btn hl-btn-slice"
             onclick={handleSlice}
             disabled={!sliceRange}
-            aria-label="Slice audio clip from selection"
+            aria-label="ساخت برش صوتی از انتخاب"
             title={sliceRange ? `Slice turns ${sliceRange.turnStart} to ${sliceRange.turnEnd}` : 'Select inside transcript to slice'}
           >
             <Icon name="slice" size={13} />
-            <span>slice</span>
+            <span>برش</span>
           </button>
         {/if}
-        <button type="button" class="hl-btn-close" onclick={clearSelection} aria-label="Dismiss selection">
+        <button type="button" class="hl-btn-close" onclick={clearSelection} aria-label="لغو انتخاب">
           <Icon name="close" size={13} />
         </button>
       </div>

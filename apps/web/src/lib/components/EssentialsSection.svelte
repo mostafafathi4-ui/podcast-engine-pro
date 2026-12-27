@@ -1,8 +1,12 @@
 <script lang="ts">
   import type { Meta, VoiceProfile, ProviderStatus } from '../api'
   import { fetchProviders } from '../api'
-  import { buildStyleGroups, buildStyleIcons, buildStyleDocs, categoryOf } from '../styles'
+  import { emotionName, languageName, styleName, buildStyleGroups, buildStyleIcons, buildStyleDocs, categoryOf } from '../styles'
   import { timbreLabel } from '../timbreHelp'
+  const castGroups: Record<string, string> = {
+    'American Female': 'زن، آمریکایی', 'American Male': 'مرد، آمریکایی',
+    'British Female': 'زن، بریتانیایی', 'British Male': 'مرد، بریتانیایی'
+  }
   import Icon from './Icon.svelte'
 
   interface EssentialsProps {
@@ -51,13 +55,13 @@
 
   let { meta, providers: providersProp = null, values, voiceProfile, onStyleChange, onFormatChange, onLanguageChange, onHostsChange, onExplicitChange, onVoiceTimbreChange, onVoiceEmotionChange, onVoiceNameChange, onProbePlay, probeKey, showVoices = true, showStyle = true, showFormat = true, showLanguage = true, showRating = true, watchlists = [], selectedShow = '', onShowChange, showName = '', onShowNameChange, onResetStyle, onResetFormat, onResetHosts, defaultStyle = 'balanced', defaultFormat = 'dialog', defaultHosts = 2, changedStyle = false, changedFormat = false, changedHosts = false }: EssentialsProps = $props()
 
-  let providersLocal = $state<ProviderStatus | null>(providersProp)
+  let providersLocal = $state<ProviderStatus | null>(null)
   $effect(() => {
-    if (providersProp) {
-      providersLocal = providersProp
-      return
-    }
-    void fetchProviders().then((p) => (providersLocal = p)).catch(() => {})
+    providersLocal = providersProp
+    if (providersProp) return
+    let active = true
+    void fetchProviders().then((p) => { if (active) providersLocal = p }).catch(() => {})
+    return () => { active = false }
   })
 
   let advancedOpen = $state(false)
@@ -89,7 +93,7 @@
   const emotionKey = (v: string) => `${v}.emotion` as 'a.emotion' | 'b.emotion' | 'c.emotion' | 'solo.emotion'
   // neutral is the default: name it as such so the dropdown reads as an emotion control
   const emotionLabel = (em: { id: string; help: string }): string =>
-    em.id === 'neutral' ? 'default emotion · neutral' : `${em.id}${em.help ? ` · ${em.help}` : ''}`
+    em.id === 'neutral' ? 'خنثی (پیش‌فرض)' : emotionName(em.id)
 
   const emotions = $derived(meta?.emotions ?? [{ id: 'neutral', help: '' }])
   const currentEngine = $derived(meta?.runtime?.tts_engine ?? 'qwen_tts')
@@ -151,7 +155,7 @@
       const gender = detectGender(tId, tLabel)
       return [{
         key: 'solo',
-        displayName: custom || 'Narrator',
+        displayName: custom || 'راوی',
         timbreId: tId,
         timbreName: tObj?.label ? (tObj.label.split('·')[0] ?? tId).trim() : tId,
         gender,
@@ -168,7 +172,7 @@
       const gender = detectGender(tId, tLabel)
       return {
         key: k,
-        displayName: custom || `Host ${k.toUpperCase()}`,
+        displayName: custom || `گویندهٔ ${k.toUpperCase()}`,
         timbreId: tId,
         timbreName: tObj?.label ? (tObj.label.split('·')[0] ?? tId).trim() : tId,
         gender,
@@ -203,15 +207,15 @@
 <div class="essentials">
   {#if showStyle}
   <section class="ess {values.style ? 'g-' + categoryOfStyle(values.style) : ''}" aria-labelledby="ess-style-h">
-    <h2 id="ess-style-h" class="mono ess-h"><Icon name="style" size={18} /> style</h2>
-    <p class="mono style-help">how the script is written (persona, turn length, vocabulary)</p>
+    <h2 id="ess-style-h" class="mono ess-h"><Icon name="style" size={18} /> سبک</h2>
+    <p class="mono style-help">شخصیت، طول نوبت و واژگان متن</p>
     {#each styleGroups as group (group.key)}
       <div class="style-group g-{group.key}">
-        <span class="group-label mono" title="category">{group.label}</span>
-        <div class="seg seg-wrap" role="radiogroup" aria-label="Style: {group.label}">
+        <span class="group-label mono" title="دسته">{group.label}</span>
+        <div class="seg seg-wrap" role="radiogroup" aria-label="سبک: {group.label}">
           {#each group.styles as s (s)}
             <button type="button" role="radio" aria-checked={values.style === s} class:sel={values.style === s}
-              onclick={() => onStyleChange(s)}>{s.replace(/_/g, ' ')}</button>
+              onclick={() => onStyleChange(s)}>{styleName(s)}</button>
           {/each}
         </div>
       </div>
@@ -221,15 +225,15 @@
         <div class="styledoc-box" role="note">
           <Icon name={styleIcons[values.style] ?? 'balanced'} size={27} />
           <p class="styledoc-text">
-            {styleDocs[values.style] ?? `no description yet for ${values.style}`}
+            {styleDocs[values.style] ?? `بدون توضیح برای ${values.style}`}
           </p>
           {#if onResetStyle}
             <div class="style-defaults">
               {#if changedStyle}
-                <span class="changed-marker">changed</span>
-                <button type="button" class="link mono back-to-default" onclick={onResetStyle}>back to default</button>
+                <span class="changed-marker">تغییریافته</span>
+                <button type="button" class="link mono back-to-default" onclick={onResetStyle}>بازگشت به پیش‌فرض</button>
               {:else}
-                <span class="default-marker">(default)</span>
+                <span class="default-marker">(پیش‌فرض)</span>
               {/if}
             </div>
           {/if}
@@ -241,29 +245,29 @@
 
   {#if showVoices}
   <section class="ess" aria-labelledby="ess-voices-h">
-    <h2 id="ess-voices-h" class="mono ess-h"><Icon name="voices" size={18} /> voices</h2>
+    <h2 id="ess-voices-h" class="mono ess-h"><Icon name="voices" size={18} /> صداها</h2>
     <p class="mono help" style="font-size: calc(var(--ui-size) * 0.85); color: var(--ink-soft); margin-bottom: var(--space-2);">
-      customize host voices, speaking tone, and names. tap test to listen.
+      صدا، لحن و نام گویندگان را انتخاب کنید و نمونه را بشنوید.
     </p>
     {#if currentEngineInfo}
       <p class="mono help" style="font-size: calc(var(--ui-size) * 0.78); color: var(--ink-soft);">
-        engine: {currentEngineInfo.label}{currentEngineInfo.ui_badge ? ` · ${currentEngineInfo.ui_badge}` : ''}{currentEngineInfo.license ? ` · ${currentEngineInfo.license}` : ''}{currentEngineInfo.commercial_use === false ? ' · non-commercial' : ''}{!currentEngineInfo.installed ? ` · ${currentEngineInfo.ui_fix_hint ?? currentEngineInfo.fix}` : ''}
+        موتور: {currentEngineInfo.label.split(' (')[0]}{currentEngineInfo.license ? ` · ${currentEngineInfo.license}` : ''}{currentEngineInfo.commercial_use === false ? ' · غیرتجاری' : ''}{!currentEngineInfo.installed ? ` · ${currentEngineInfo.ui_fix_hint ?? currentEngineInfo.fix}` : ''}
       </p>
     {/if}
     {#if showFormat}
-    <div class="seg" role="radiogroup" aria-label="Episode format">
+    <div class="seg" role="radiogroup" aria-label="قالب قسمت">
       <button type="button" role="radio" aria-checked={values.format === 'dialog'} class:sel={values.format === 'dialog'}
-        onclick={() => onFormatChange('dialog')}>conversation</button>
+        onclick={() => onFormatChange('dialog')}>گفت‌وگو</button>
       <button type="button" role="radio" aria-checked={values.format === 'narration'} class:sel={values.format === 'narration'}
-        onclick={() => onFormatChange('narration')}>read aloud</button>
+        onclick={() => onFormatChange('narration')}>روایت</button>
     </div>
     {#if onResetFormat}
       <div class="format-defaults">
         {#if changedFormat}
-          <span class="changed-marker">changed</span>
-          <button type="button" class="link mono back-to-default" onclick={onResetFormat}>back to default</button>
+          <span class="changed-marker">تغییریافته</span>
+          <button type="button" class="link mono back-to-default" onclick={onResetFormat}>بازگشت به پیش‌فرض</button>
         {:else}
-          <span class="default-marker">(default)</span>
+          <span class="default-marker">(پیش‌فرض)</span>
         {/if}
       </div>
     {/if}
@@ -271,23 +275,23 @@
 
     {#if values.format === 'narration'}
       <div class="voice-head mono" aria-hidden="true">
-        <span class="vh-play">test</span>
-        <span class="vh-voice">timbre</span>
-        <span class="vh-name">name</span>
+        <span class="vh-play">شنیدن نمونه</span>
+        <span class="vh-voice">جنس صدا</span>
+        <span class="vh-name">نام</span>
       </div>
       <div class="voice-row mono">
         <button type="button" class="mono play-btn" class:playing={probeKey === 'solo'}
-          title={probeKey === 'solo' ? 'Pause narrator' : 'Play narrator'}
-          aria-label={probeKey === 'solo' ? 'Pause narrator probe' : 'Play narrator probe'}
+          title={probeKey === 'solo' ? 'توقف راوی' : 'پخش راوی'}
+          aria-label={probeKey === 'solo' ? 'توقف نمونهٔ راوی' : 'پخش نمونهٔ راوی'}
           onclick={() => onProbePlay(testUrl(voiceProfile['solo.timbre']), 'solo')}>
           <Icon name={probeKey === 'solo' ? 'pausebars' : 'playtri'} size={16} />
         </button>
         <div class="voice-select-wrap">
-          <select class="voice-select" aria-label="Narrator voice" bind:value={voiceProfile['solo.timbre']} onchange={(e) => onVoiceTimbreChange('solo.timbre', e.currentTarget.value)}>
+          <select class="voice-select" aria-label="صدای راوی" bind:value={voiceProfile['solo.timbre']} onchange={(e) => onVoiceTimbreChange('solo.timbre', e.currentTarget.value)}>
             {#if kokoroGroups}
               {#each Object.entries(kokoroGroups) as [group, list] (group)}
                 {#if list.length > 0}
-                  <optgroup label={group}>
+                  <optgroup label={castGroups[group] ?? group}>
                     {#each list as t (t.id)}
                       <option value={t.id}>{timbreLabel(t.id, timbres)}</option>
                     {/each}
@@ -303,7 +307,7 @@
         </div>
       </div>
       <div class="voice-sub mono">
-        <select class="voice-select" aria-label="Narrator emotion" bind:value={voiceProfile[emotionKey('solo')]} onchange={(e) => onVoiceEmotionChange(emotionKey('solo'), e.currentTarget.value)}>
+        <select class="voice-select" aria-label="احساس راوی" bind:value={voiceProfile[emotionKey('solo')]} onchange={(e) => onVoiceEmotionChange(emotionKey('solo'), e.currentTarget.value)}>
           {#each emotions as em (em.id)}
             <option value={em.id}>{emotionLabel(em)}</option>
           {/each}
@@ -312,14 +316,14 @@
           class="mono name-input"
           type="text"
           maxlength="24"
-          placeholder="custom name"
-          aria-label="Custom name for narrator"
+          placeholder="نام دلخواه"
+          aria-label="نام دلخواه راوی"
           bind:value={voiceProfile['solo.name']}
           oninput={(e) => onVoiceNameChange('solo.name', e.currentTarget.value)}
         />
       </div>
     {:else}
-      <div class="seg" role="radiogroup" aria-label="How many hosts">
+      <div class="seg" role="radiogroup" aria-label="تعداد گویندگان">
         {#each [1, 2, 3] as n (n)}
           <button type="button" role="radio" aria-checked={values.hosts === n} class:sel={values.hosts === n}
             onclick={() => onHostsChange(n)}>{n}</button>
@@ -328,32 +332,32 @@
       {#if onResetHosts}
         <div class="hosts-defaults">
           {#if changedHosts}
-            <span class="changed-marker">changed</span>
-            <button type="button" class="link mono back-to-default" onclick={onResetHosts}>back to default</button>
+            <span class="changed-marker">تغییریافته</span>
+            <button type="button" class="link mono back-to-default" onclick={onResetHosts}>بازگشت به پیش‌فرض</button>
           {:else}
-            <span class="default-marker">(default)</span>
+            <span class="default-marker">(پیش‌فرض)</span>
           {/if}
         </div>
       {/if}
       <div class="voice-head mono" aria-hidden="true">
-        <span class="vh-play">test</span>
-        <span class="vh-voice">timbre</span>
-        <span class="vh-name">name</span>
+        <span class="vh-play">شنیدن نمونه</span>
+        <span class="vh-voice">جنس صدا</span>
+        <span class="vh-name">نام</span>
       </div>
       {#each ['a', 'b', 'c'].slice(0, values.hosts) as v (v)}
         <div class="voice-row mono">
           <button type="button" class="mono play-btn" class:playing={probeKey === v}
-            title={probeKey === v ? `Pause host ${v.toUpperCase()}` : `Play host ${v.toUpperCase()}`}
-            aria-label={probeKey === v ? `Pause host ${v.toUpperCase()} probe` : `Play host ${v.toUpperCase()} probe`}
+            title={probeKey === v ? `توقف نمونهٔ گویندهٔ ${v.toUpperCase()}` : `پخش نمونهٔ گویندهٔ ${v.toUpperCase()}`}
+            aria-label={probeKey === v ? `توقف نمونهٔ گویندهٔ ${v.toUpperCase()}‌` : `پخش نمونهٔ گویندهٔ ${v.toUpperCase()}‌`}
             onclick={() => onProbePlay(testUrl(voiceProfile[timbreKey(v)]), v)}>
             <Icon name={probeKey === v ? 'pausebars' : 'playtri'} size={16} />
           </button>
           <div class="voice-select-wrap">
-            <select class="voice-select" aria-label={`Host ${v.toUpperCase()} voice`} bind:value={voiceProfile[timbreKey(v)]} onchange={(e) => onVoiceTimbreChange(timbreKey(v), e.currentTarget.value)}>
+            <select class="voice-select" aria-label={`صدای گویندهٔ ${v.toUpperCase()}`} bind:value={voiceProfile[timbreKey(v)]} onchange={(e) => onVoiceTimbreChange(timbreKey(v), e.currentTarget.value)}>
               {#if kokoroGroups}
                 {#each Object.entries(kokoroGroups) as [group, list] (group)}
                   {#if list.length > 0}
-                    <optgroup label={group}>
+                    <optgroup label={castGroups[group] ?? group}>
                       {#each list as t (t.id)}
                         <option value={t.id}>{timbreLabel(t.id, timbres)}</option>
                       {/each}
@@ -369,7 +373,7 @@
           </div>
         </div>
         <div class="voice-sub mono">
-          <select class="voice-select" aria-label={`Host ${v.toUpperCase()} emotion`} bind:value={voiceProfile[emotionKey(v)]} onchange={(e) => onVoiceEmotionChange(emotionKey(v), e.currentTarget.value)}>
+          <select class="voice-select" aria-label={`احساس گویندهٔ ${v.toUpperCase()}`} bind:value={voiceProfile[emotionKey(v)]} onchange={(e) => onVoiceEmotionChange(emotionKey(v), e.currentTarget.value)}>
             {#each emotions as em (em.id)}
               <option value={em.id}>{emotionLabel(em)}</option>
             {/each}
@@ -378,8 +382,8 @@
             class="mono name-input"
             type="text"
             maxlength="24"
-            placeholder="custom name"
-            aria-label={`Custom name for host ${v.toUpperCase()}`}
+            placeholder="نام دلخواه"
+            aria-label={`نام دلخواه گویندهٔ ${v.toUpperCase()}`}
             bind:value={voiceProfile[nameKey(v)]}
             oninput={(e) => onVoiceNameChange(nameKey(v), e.currentTarget.value)}
           />
@@ -387,10 +391,10 @@
       {/each}
     {/if}
 
-    <div class="lineup-card mono" role="region" aria-label="Your hosts lineup">
+    <div class="lineup-card mono" role="region" aria-label="ترکیب گویندگان">
       <div class="lineup-head">
-        <span class="lineup-kicker">// host lineup</span>
-        <span class="lineup-count">{values.format === 'narration' ? '1 narrator' : `${values.hosts} ${values.hosts === 1 ? 'host' : 'hosts'}`}</span>
+        <span class="lineup-kicker">گویندگان</span>
+        <span class="lineup-count">{values.format === 'narration' ? 'یک راوی' : `${values.hosts} گوینده`}</span>
       </div>
       <div class="lineup-pills">
         {#each activeLineup as host (host.key)}
@@ -419,7 +423,7 @@
     <summary class="advanced-summary">
       <span class="advanced-summary-left">
         <Icon name={advancedOpen ? 'sliders' : 'plus'} size={14} />
-        <span>episode options: {showLanguage ? 'series, feed, language' : 'series, feed'}</span>
+        <span>گزینه‌های قسمت: {showLanguage ? 'series, feed, language' : 'series, feed'}</span>
       </span>
       <span class="advanced-summary-badge">
         {#if values.language && values.language !== 'auto'}
@@ -432,56 +436,56 @@
     </summary>
     <div class="advanced-body">
       <div class="opt">
-        <label class="lab mono" for="c-show-name">series / playlist (optional)</label>
+        <label class="lab mono" for="c-show-name">مجموعه یا فهرست پخش (اختیاری)</label>
         <input
           id="c-show-name"
           class="mono text-in show-name-input"
           type="text"
           maxlength="80"
-          placeholder="e.g. Paper Reviews, Deep Dive..."
+          placeholder="مثلاً مرور مقاله‌ها"
           value={showName ?? values.showName ?? ''}
           oninput={(e) => onShowNameChange?.(e.currentTarget.value)}
-          aria-label="Series or playlist name"
+          aria-label="نام مجموعه یا فهرست پخش"
         />
-        <p class="help">leave empty to publish to your default podcast. sets an episode category tag and generates a separate series RSS feed.</p>
+        <p class="help">برای انتشار در برنامهٔ پیش‌فرض خالی بگذارید. نام مجموعه یک دسته و خوراک جدا می‌سازد.</p>
       </div>
 
       {#if showOptions.length > 0}
         <div class="opt">
-          <label class="lab mono" for="c-show">linked show (watchlist)</label>
+          <label class="lab mono" for="c-show">برنامهٔ مرتبط با خوراک</label>
           <select id="c-show" class="voice-select" value={selectedShow} onchange={(e) => onShowChange?.(e.currentTarget.value)}>
-            <option value="">none (standalone episode)</option>
+            <option value="">بدون برنامه (قسمت مستقل)</option>
             {#each showOptions as w (w.id)}
               <option value={w.id}>{domainOf(w.feed_url)}</option>
             {/each}
           </select>
-          <p class="help">link to a watched feed to group under that show rss</p>
+          <p class="help">برای دسته‌بندی در خوراک برنامه، یک خوراک پایش‌شده را انتخاب کنید.</p>
         </div>
       {/if}
 
       {#if showLanguage}
         <div class="opt">
-          <label class="lab mono" for="c-lang">translate to</label>
+          <label class="lab mono" for="c-lang">ترجمه به</label>
           <select id="c-lang" class="voice-select" bind:value={values.language} onchange={(e) => onLanguageChange(e.currentTarget.value)}>
-            <option value="auto">auto (source language)</option>
+            <option value="auto">خودکار (زبان منبع)</option>
             {#each Object.entries(languages) as [code, name] (code)}
-              <option value={code}>{name}</option>
+              <option value={code}>{languageName(code, name)}</option>
             {/each}
           </select>
-          <p class="help">output language of the episode</p>
+          <p class="help">زبان خروجی قسمت</p>
         </div>
       {/if}
 
       {#if showRating}
         <div class="opt">
-          <label class="lab mono" for="c-rating">content rating</label>
-          <div id="c-rating" class="seg" role="radiogroup" aria-label="Content rating">
+          <label class="lab mono" for="c-rating">رده‌بندی محتوا</label>
+          <div id="c-rating" class="seg" role="radiogroup" aria-label="رده‌بندی محتوا">
             <button type="button" role="radio" aria-checked={!values.explicit} class:sel={!values.explicit}
-              onclick={() => onExplicitChange(false)}>clean</button>
+              onclick={() => onExplicitChange(false)}>مناسب همه</button>
             <button type="button" role="radio" aria-checked={values.explicit} class:sel={values.explicit} class:risk={values.explicit}
-              onclick={() => onExplicitChange(true)}>18+ unfiltered</button>
+              onclick={() => onExplicitChange(true)}>بزرگسالان</button>
           </div>
-          <p class="help">unfiltered: swearing allowed, no sugarcoating. episodes get tagged 18+.</p>
+          <p class="help">در حالت بزرگسالان، زبان صریح مجاز است و برچسب ۱۸+ درج می‌شود.</p>
         </div>
       {/if}
 
@@ -1029,6 +1033,9 @@
   }
 
   .back-to-default {
+    color: var(--ink);
+    background: transparent;
+    border: 0;
     font-size: calc(var(--ui-size) * 0.8);
     padding: 0;
     min-height: 24px;

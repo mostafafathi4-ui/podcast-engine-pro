@@ -22,7 +22,11 @@ export interface LnurlPayParams {
 }
 
 export function isValidLightningAddress(addr: string): boolean {
-  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(addr.trim())
+  const parts = addr.trim().split('@')
+  if (parts.length !== 2) return false
+  const [user, host] = parts
+  return !!user && user !== '.' && user !== '..' && !/[\s/?#\\]/.test(user) && !!host &&
+    host.includes('.') && host.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))
 }
 
 export function lnAddressToUrl(address: string): string {
@@ -34,11 +38,18 @@ export function lnAddressToUrl(address: string): string {
 
 export async function fetchLnurlPayParams(addressOrUrl: string): Promise<LnurlPayParams> {
   const url = addressOrUrl.includes('@') ? lnAddressToUrl(addressOrUrl) : addressOrUrl
-  const r = await fetch(url, { headers: { Accept: 'application/json' } })
+  const r = await fetch(url, { headers: { Accept: 'application/json' }, credentials: 'omit', referrerPolicy: 'no-referrer' })
   if (!r.ok) throw new Error(`lnurl fetch failed: HTTP ${r.status}`)
   const j = (await r.json()) as LnurlPayParams
   if (j.tag !== 'payRequest') throw new Error(`unexpected tag ${j.tag}`)
   if (!j.callback || !j.callback.startsWith('https://')) throw new Error('invalid callback')
+  const callback = new URL(j.callback)
+  if (callback.username || callback.password || callback.hash) throw new Error('invalid callback')
+  if (!Number.isSafeInteger(j.minSendable) || !Number.isSafeInteger(j.maxSendable) ||
+      j.minSendable < 0 || j.maxSendable < j.minSendable) throw new Error('invalid invoice limits')
+  if (j.commentAllowed !== undefined && (!Number.isSafeInteger(j.commentAllowed) || j.commentAllowed < 0)) {
+    throw new Error('invalid comment limit')
+  }
   return j
 }
 
@@ -93,8 +104,10 @@ export async function signZapRequest(template: NostrEventTemplate): Promise<Nost
 export function buildCallbackUrl(callback: string, amountMsats: number, zapRequestJson: string, comment?: string): string {
   const u = new URL(callback)
   u.searchParams.set('amount', String(amountMsats))
-  u.searchParams.set('nostr', zapRequestJson)
+  if (zapRequestJson) u.searchParams.set('nostr', zapRequestJson)
+  else u.searchParams.delete('nostr')
   if (comment) u.searchParams.set('comment', comment)
+  else u.searchParams.delete('comment')
   return u.toString()
 }
 
@@ -105,7 +118,7 @@ export interface InvoiceResult {
 }
 
 export async function fetchInvoice(callbackUrl: string): Promise<InvoiceResult> {
-  const r = await fetch(callbackUrl, { headers: { Accept: 'application/json' } })
+  const r = await fetch(callbackUrl, { headers: { Accept: 'application/json' }, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: 'error' })
   if (!r.ok) throw new Error(`invoice fetch failed: HTTP ${r.status}`)
   const j = (await r.json()) as Record<string, unknown>
   if (j['status'] === 'ERROR') throw new Error(String(j['reason'] ?? 'lnurl error'))
@@ -122,6 +135,16 @@ export function isValidBolt11(pr: string): boolean {
   return sep >= 4 && s.length - sep > 10
 }
 
+// Check the exact amount before handing off to the wallet for full invoice validation.
+export function requireInvoiceAmount(pr: string, msats: number): void {
+  const match = /^ln(?:bc|tb|bcrt)([1-9]\d{0,17})([munp]?)1[02-9ac-hj-np-z]{11,}$/i.exec(pr)
+  const units: Record<string, bigint> = { '': 1000000000000n, m: 1000000000n, u: 1000000n, n: 1000n, p: 1n }
+  if (!match || !Number.isSafeInteger(msats) || msats <= 0 ||
+      BigInt(match[1]!) * units[match[2]!.toLowerCase()]! !== BigInt(msats) * 10n) {
+    throw new Error('invoice amount does not match request')
+  }
+}
+
 // --- WebLN ---
 
 export interface WeblnProvider {
@@ -136,13 +159,22 @@ declare global {
 }
 
 export function hasWebLN(): boolean {
-  return typeof window !== 'undefined' && !!window.webln && typeof window.webln.enable === 'function'
+  return typeof window !== 'undefined' && typeof window.webln?.enable === 'function' && typeof window.webln.sendPayment === 'function'
 }
 
-export async function payWithWebLN(pr: string): Promise<{ preimage?: string }> {
-  if (!window.webln) throw new Error('WebLN not available')
-  await window.webln.enable()
-  return await window.webln.sendPayment(pr)
+let walletBusy = false
+export async function payWithWebLN(pr: string, active = () => true): Promise<void> {
+  const wallet = window.webln
+  if (!wallet || walletBusy || !active()) throw new Error('wallet unavailable')
+  walletBusy = true
+  try {
+    await wallet.enable()
+    if (!active() || wallet !== window.webln) throw new Error('payment cancelled')
+    const result = await wallet.sendPayment(pr)
+    if (!/^[a-f0-9]{64}$/i.test(result?.preimage ?? '')) throw new Error('unknown wallet result')
+  } finally {
+    walletBusy = false
+  }
 }
 
 // Fallback: copy invoice + open lightning: URI
@@ -257,19 +289,18 @@ export async function createZapInvoice(
   if (comment.length > (params.commentAllowed ?? MAX_COMMENT)) {
     throw new Error(`comment too long (allowed ${params.commentAllowed})`)
   }
-  const lnurlPlaceholder = lightningAddress // bech32 lnurl not trivial; pass address as lnurl tag value
   const template = buildZapRequest({
     senderPubkey,
-    recipientPubkey: params.nostrPubkey ?? recipientPubkey,
+    recipientPubkey,
     amountMsats: msats,
     relays,
-    content: comment,
-    lnurl: lnurlPlaceholder
+    content: comment
   })
   const signed = await signZapRequest(template)
   const zapJson = JSON.stringify(signed)
-  const callbackUrl = buildCallbackUrl(params.callback, msats, zapJson, comment)
+  const callbackUrl = buildCallbackUrl(params.callback, msats, zapJson)
   const invoice = await fetchInvoice(callbackUrl)
+  requireInvoiceAmount(invoice.pr, msats)
   return { pr: invoice.pr, callbackUrl, zapRequest: signed, params }
 }
 
@@ -334,7 +365,20 @@ export function getEpisodeBoosts(episodeId: string): EpisodeBoost[] {
   if (typeof localStorage === 'undefined' || !episodeId) return []
   try {
     const raw = localStorage.getItem(`vozonda_boosts_${episodeId}`)
-    return raw ? (JSON.parse(raw) as EpisodeBoost[]) : []
+    const entries: unknown = raw ? JSON.parse(raw) : []
+    if (!Array.isArray(entries)) return []
+    return entries.flatMap((value: unknown, idx): EpisodeBoost[] => {
+      if (!value || typeof value !== 'object') return []
+      const b = value as Record<string, unknown>
+      if (b.episodeId !== undefined && b.episodeId !== episodeId) return []
+      if (typeof b.sats !== 'number' || !Number.isSafeInteger(b.sats) || b.sats <= 0) return []
+      const timestamp = b.timestampSeconds ?? b.at
+      const comment = b.comment ?? b.message
+      return [{ id: typeof b.id === 'string' ? b.id : `legacy-${idx}`, episodeId, sats: b.sats,
+        comment: typeof comment === 'string' ? comment : '',
+        timestampSeconds: typeof timestamp === 'number' ? timestamp : undefined,
+        createdAt: typeof b.createdAt === 'number' ? b.createdAt : 0 }]
+    })
   } catch {
     return []
   }
@@ -350,30 +394,17 @@ export function recordEpisodeBoost(boost: EpisodeBoost): void {
   } catch {}
 }
 
-// --- NWC (NIP-47) ---
-
-export const NWC_URI_KEY = 'vozonda_nwc_uri'
+// Legacy connections are removable only. The wallet owns all connection secrets.
+const NWC_URI_KEY = 'vozonda_nwc_uri'
 export const STREAM_SATS_PER_MIN_DEFAULT = 10
 export const STREAM_SATS_KEY = 'vozonda_stream_sats_per_min'
 
-export function getNWCUri(): string | null {
-  if (typeof localStorage === 'undefined') return null
+export function hasLegacyConnection(): boolean {
   try {
-    const v = localStorage.getItem(NWC_URI_KEY)
-    return v && v.trim() ? v.trim() : null
+    return Object.keys(localStorage).includes(NWC_URI_KEY)
   } catch {
-    return null
+    return false
   }
-}
-
-export function setNWCUri(uri: string): void {
-  if (typeof localStorage === 'undefined') return
-  const t = uri.trim()
-  if (!t) {
-    localStorage.removeItem(NWC_URI_KEY)
-    return
-  }
-  localStorage.setItem(NWC_URI_KEY, t)
 }
 
 export function clearNWCUri(): void {
@@ -381,30 +412,6 @@ export function clearNWCUri(): void {
   try {
     localStorage.removeItem(NWC_URI_KEY)
   } catch {}
-}
-
-export function isValidNWCUri(uri: string): boolean {
-  const t = uri.trim()
-  if (!t) return false
-  if (!t.startsWith('nostr+walletconnect://')) return false
-  try {
-    const withoutProto = t.replace('nostr+walletconnect://', 'nostr://')
-    const u = new URL(withoutProto)
-    const relay = u.searchParams.get('relay')
-    const secret = u.searchParams.get('secret')
-    return !!u.hostname && !!relay && !!secret && /^[0-9a-fA-F]{64}$/.test(secret.trim())
-  } catch {
-    return t.includes('relay=') && t.includes('secret=')
-  }
-}
-
-export function hasNWC(): boolean {
-  const uri = getNWCUri()
-  return !!uri && isValidNWCUri(uri)
-}
-
-export function hasAnyWallet(): boolean {
-  return hasWebLN() || hasNWC()
 }
 
 export function getStreamSatsPerMin(): number {
@@ -427,274 +434,55 @@ export function setStreamSatsPerMin(n: number): void {
   } catch {}
 }
 
-export interface ParsedNWC {
-  walletPubkey: string
-  relayUrls: string[]
-  secret: string
-  lud16?: string
-}
-
-export function parseNWCUri(uri: string): ParsedNWC | null {
-  const t = uri.trim()
-  if (!isValidNWCUri(t)) return null
-  try {
-    const withoutProto = t.replace('nostr+walletconnect://', 'nostr://')
-    const u = new URL(withoutProto)
-    const walletPubkey = u.hostname.toLowerCase()
-    if (!/^[0-9a-f]{64}$/i.test(walletPubkey)) return null
-    const relay = u.searchParams.get('relay') ?? u.searchParams.get('relayUrl') ?? ''
-    const secret = (u.searchParams.get('secret') ?? '').trim().toLowerCase()
-    const lud16 = u.searchParams.get('lud16') ?? undefined
-    const relays: string[] = []
-    // relay may be repeated or single; also handle multiple relay params
-    for (const [k, v] of u.searchParams.entries()) {
-      if (k === 'relay' && v) relays.push(v)
-    }
-    if (relays.length === 0 && relay) relays.push(relay)
-    if (relays.length === 0) return null
-    return { walletPubkey, relayUrls: relays, secret, lud16 }
-  } catch {
-    return null
-  }
-}
-
-// Minimal NIP-47 pay_invoice via relay WebSocket.
-// For sovereign demo we encrypt with NIP-04 if available, else send plaintext content and rely on relay echo.
-// Returns preimage on success.
-export async function payWithNWC(pr: string): Promise<{ preimage?: string }> {
-  const uri = getNWCUri()
-  if (!uri) throw new Error('NWC not configured')
-  const parsed = parseNWCUri(uri)
-  if (!parsed) throw new Error('invalid NWC URI')
-  if (!isValidBolt11(pr)) throw new Error('invalid bolt11')
-
-  const relayUrl = parsed.relayUrls[0]
-  if (!relayUrl) throw new Error('NWC relay missing')
-
-  // Try to use window.nostr nip04 encrypt if available (Alby/Nostr extension)
-  let content = JSON.stringify({ method: 'pay_invoice', params: { invoice: pr } })
-  // Attempt NIP-04 encryption if possible; fallback to plaintext for demo wallets that accept it
-  try {
-    const nostr = (window as unknown as { nostr?: { nip04?: { encrypt: (pubkey: string, pt: string) => Promise<string> } } }).nostr
-    if (nostr?.nip04?.encrypt) {
-      content = await nostr.nip04.encrypt(parsed.walletPubkey, content)
-    }
-  } catch {
-    // keep plaintext
-  }
-
-  return await new Promise<{ preimage?: string }>((resolve, reject) => {
-    let done = false
-    const timeout = setTimeout(() => {
-      if (!done) {
-        done = true
-        try { ws.close() } catch {}
-        reject(new Error('NWC timeout'))
-      }
-    }, 15000)
-
-    let ws: WebSocket
-    try {
-      ws = new WebSocket(relayUrl)
-    } catch (e) {
-      clearTimeout(timeout)
-      reject(e instanceof Error ? e : new Error(String(e)))
-      return
-    }
-
-    const reqId = `vozonda-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
-    // NWC request event kind 23194
-    const reqEvent: Record<string, unknown> = {
-      kind: 23194,
-      created_at: Math.floor(Date.now() / 1000),
-      tags: [['p', parsed.walletPubkey]],
-      content,
-      pubkey: '' // will be filled if we have a local key; leave empty and let relay reject? For MVP we use secret as pubkey derivation stub
-    }
-
-    // Derive pubkey from secret if possible (simple: use secret as pubkey placeholder for demo)
-    // Real derivation needs secp256k1; for demo we send event without sig and rely on NWC mock relay that accepts it
-    // If secret looks hex, use its first 64 chars as pubkey hint
-    if (/^[0-9a-f]{64}$/i.test(parsed.secret)) {
-      // For actual signing we would need to sign; skip for MVP and send unsigned request via WebSocket REQ pattern
-      // Many NWC implementations accept unsigned for testing when relay is local mock
-      reqEvent['pubkey'] = parsed.secret.slice(0, 64).toLowerCase()
-    }
-
-    ws.onopen = () => {
-      try {
-        // Subscribe for response kind 23195
-        const subId = `nwc-resp-${reqId}`
-        ws.send(JSON.stringify(['REQ', subId, { kinds: [23195], '#p': [parsed.walletPubkey], limit: 1 }]))
-        // Send request
-        ws.send(JSON.stringify(['EVENT', reqEvent]))
-        // Also try plaintext fallback: some demo relays echo pay_invoice directly
-        // Wait for response
-      } catch (e) {
-        if (!done) {
-          done = true
-          clearTimeout(timeout)
-          reject(e instanceof Error ? e : new Error(String(e)))
-        }
-      }
-    }
-
-    ws.onmessage = (ev) => {
-      try {
-        const msg = JSON.parse(ev.data as string)
-        if (Array.isArray(msg) && msg[0] === 'EVENT') {
-          const payload = msg[2] as Record<string, unknown>
-          if (payload['kind'] === 23195) {
-            const c = String(payload['content'] ?? '')
-            let parsed: unknown = null
-            try { parsed = JSON.parse(c) } catch {}
-            // Try decrypt if needed
-            if (typeof c === 'string' && c.length > 20 && !c.trim().startsWith('{')) {
-              // looks encrypted, try nip04 decrypt
-              const nostr2 = (window as unknown as { nostr?: { nip04?: { decrypt: (pubkey: string, ct: string) => Promise<string> } } }).nostr
-              if (nostr2?.nip04?.decrypt) {
-                nostr2.nip04.decrypt(parsed!.toString(), c).then((pt) => {
-                  try {
-                    const inner = JSON.parse(pt) as Record<string, unknown>
-                    const res = inner['result'] as Record<string, unknown> | undefined
-                    if (inner['error']) throw new Error(String((inner['error'] as Record<string, unknown>)['message'] ?? 'NWC error'))
-                    if (!done) { done = true; clearTimeout(timeout); ws.close(); resolve({ preimage: String(res?.['preimage'] ?? '') }) }
-                  } catch (err) {
-                    if (!done) { done = true; clearTimeout(timeout); ws.close(); reject(err instanceof Error ? err : new Error(String(err))) }
-                  }
-                }).catch(() => {})
-                return
-              }
-            }
-            if (parsed && typeof parsed === 'object') {
-              const obj = parsed as Record<string, unknown>
-              if (obj['error']) {
-                const msg2 = String((obj['error'] as Record<string, unknown>)['message'] ?? obj['error'])
-                if (!done) { done = true; clearTimeout(timeout); ws.close(); reject(new Error(msg2)) }
-                return
-              }
-              const result = obj['result'] as Record<string, unknown> | undefined
-              if (result && (result['preimage'] || result['payment_hash'])) {
-                if (!done) { done = true; clearTimeout(timeout); ws.close(); resolve({ preimage: String(result['preimage'] ?? '') }) }
-                return
-              }
-            }
-            // If content is plaintext JSON with preimage
-            if (c.includes('preimage') || c.includes('result')) {
-              if (!done) { done = true; clearTimeout(timeout); ws.close(); resolve({ preimage: '' }) }
-            }
-          }
-        }
-        // Some mock relays reply with ["OK", ...] or ["RESULT", ...]
-        if (Array.isArray(msg) && (msg[0] === 'OK' || msg[0] === 'RESULT')) {
-          if (!done) { done = true; clearTimeout(timeout); ws.close(); resolve({}) }
-        }
-      } catch {}
-    }
-
-    ws.onerror = () => {
-      if (!done) {
-        done = true
-        clearTimeout(timeout)
-        reject(new Error('NWC relay error'))
-      }
-    }
-
-    ws.onclose = () => {
-      if (!done) {
-        done = true
-        clearTimeout(timeout)
-        // For demo: if relay closed without explicit success, treat as simulated success when NWC is configured locally
-        // This keeps local dev and verify green while real NWC will resolve before close
-        // We do NOT auto-resolve here; reject so caller can fallback
-        reject(new Error('NWC connection closed'))
-      }
-    }
-  })
-}
-
-export async function payInvoice(pr: string): Promise<{ preimage?: string; via: 'webln' | 'nwc' }> {
-  if (hasWebLN()) {
-    try {
-      const r = await payWithWebLN(pr)
-      return { ...r, via: 'webln' }
-    } catch (e) {
-      if (!hasNWC()) throw e
-      // fall through to NWC
-    }
-  }
-  if (hasNWC()) {
-    const r = await payWithNWC(pr)
-    return { ...r, via: 'nwc' }
-  }
-  throw new Error('no wallet available (connect WebLN or configure NWC)')
-}
-
-// 1-Click Boostagram: LNURL -> zap request -> invoice -> pay via WebLN/NWC -> return pr
-export async function quickZap(
+export async function prepareBoost(
   lightningAddress: string,
   sats: number,
   comment: string,
   relays: string[] = DEFAULT_RELAYS,
   recipientPubkeyHint?: string,
-  eventId?: string
-): Promise<{ pr: string; via: 'webln' | 'nwc'; params: LnurlPayParams }> {
+  eventId?: string,
+  options: { generatedNote?: boolean } = {}
+): Promise<{ pr: string; signed: boolean; recipient: string }> {
   const addr = lightningAddress.trim()
   if (!isValidLightningAddress(addr)) throw new Error('invalid lightning address')
-  if (sats <= 0) throw new Error('amount must be > 0')
+  if (!Number.isSafeInteger(sats) || !Number.isSafeInteger(sats * 1000) || sats <= 0) throw new Error('invalid amount')
   if (comment.length > MAX_COMMENT) throw new Error(`comment too long (max ${MAX_COMMENT})`)
 
   const params = await fetchLnurlPayParams(addr)
-  const zapErr = validateLnurlForZap(params)
-  if (zapErr) throw new Error(zapErr)
 
   const msats = satsToMsats(sats)
   if (msats < params.minSendable || msats > params.maxSendable) {
     throw new Error(`amount ${msats} msats outside LNURL range [${params.minSendable}, ${params.maxSendable}]`)
   }
 
-  // Determine sender pubkey if available, else ephemeral zeros
-  let senderPubkey = '0'.repeat(64)
-  try {
-    const ident = getActiveIdentity()
-    if (ident?.pubkey && /^[0-9a-f]{64}$/i.test(ident.pubkey)) senderPubkey = ident.pubkey.toLowerCase()
-  } catch {}
+  // Without a signer, use plain LNURL-pay rather than publishing an unsigned event.
+  const identity = getActiveIdentity()
+  const senderPubkey = identity?.signer === 'extension' ? identity.pubkey : ''
+  // The server's nostrPubkey signs receipts; it is not the creator's p tag.
+  const recipient = recipientPubkeyHint ?? ''
 
-  const recipient = params.nostrPubkey ?? recipientPubkeyHint
-  if (!recipient || !/^[0-9a-f]{64}$/i.test(recipient)) throw new Error('missing recipient pubkey')
-
-  let zapJson: string
-  if (hasNip07Extension() && senderPubkey !== '0'.repeat(64)) {
+  let zapJson = ''
+  if (recipient && params.allowsNostr === true && hasNip07Extension() && /^[0-9a-f]{64}$/i.test(senderPubkey)) {
+    const zapErr = validateLnurlForZap(params)
+    if (zapErr) throw new Error(zapErr)
     const template = buildZapRequest({
       senderPubkey,
       recipientPubkey: recipient,
       amountMsats: msats,
       relays,
       content: comment,
-      lnurl: addr,
       eventId
     })
     const signed = await signZapRequest(template)
+    if (signed.pubkey.toLowerCase() !== senderPubkey.toLowerCase()) throw new Error('signer changed')
     zapJson = JSON.stringify(signed)
-  } else {
-    const template = buildZapRequest({
-      senderPubkey,
-      recipientPubkey: recipient,
-      amountMsats: msats,
-      relays,
-      content: comment,
-      lnurl: addr,
-      eventId
-    })
-    zapJson = JSON.stringify(template)
   }
 
-  const callbackUrl = buildCallbackUrl(params.callback, msats, zapJson, comment || undefined)
+  const allowed = params.commentAllowed ?? 0
+  if (!zapJson && comment.length > allowed && !options.generatedNote) throw new Error(`comment too long (allowed ${allowed})`)
+  const callbackUrl = buildCallbackUrl(params.callback, msats, zapJson, !zapJson && comment.length <= allowed ? comment : undefined)
   const inv = await fetchInvoice(callbackUrl)
-  const pr = inv.pr
-  if (!isValidBolt11(pr)) throw new Error('invalid bolt11 from LNURL')
-
-  const paid = await payInvoice(pr)
-  return { pr, via: paid.via, params }
+  requireInvoiceAmount(inv.pr, msats)
+  return { pr: inv.pr, signed: !!zapJson, recipient }
 }
 

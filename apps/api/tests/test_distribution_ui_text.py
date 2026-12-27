@@ -39,7 +39,7 @@ class TestSettingsDistributionSection:
         assert "DistributionSection" not in src
         assert not (WEB_SRC / "lib/components/DistributionSection.svelte").exists()
         assert src.count('id="sec-shows"') == 1
-        assert src.count("<h2>shows & distribution</h2>") == 1
+        assert src.count("<h2>برنامه‌ها و انتشار</h2>") == 1
         assert "publishing & distribution" not in src and "<h2>distribution</h2>" not in src
 
     def test_groups_follow_how_an_episode_is_made(self) -> None:
@@ -59,14 +59,14 @@ class TestSettingsDistributionSection:
         # #56: one 'who can listen?' card per show replaces the four reaches; the screen sets the switches
         src = self.source()
         card = _read("lib/components/ReachCard.svelte")
-        for label in (">internal only<", ">private link<", ">public directory<"):
+        for label in (">فقط داخلی<", ">پیوند خصوصی<", ">فهرست عمومی<"):
             assert label in card
         assert "<ReachCard" in src
         assert "setShowRss" in src and "setShowPublic" in src and "setNostrPublish" in src
 
     def test_nostr_needs_an_inline_confirmation(self) -> None:
         src = self.source()
-        assert 'role="dialog"' in src and "publish publicly" in src
+        assert 'role="dialog"' in src and "انتشار عمومی" in src
         assert "await applyReach(show, target, true)" in src, "only the confirmation sends confirm_public"
         assert "e.key === 'Escape'" in src
 
@@ -107,19 +107,19 @@ class TestListenScreenNostrStatus:
 
     def test_nostr_status_line_text(self) -> None:
         """ListenScreen has the '// nostr:' status text."""
-        assert "// nostr:" in self.source()
+        assert "انتشار در نوستر:" in self.source()
 
     def test_nostr_published_text(self) -> None:
         """Status shows published text."""
-        assert "nostr: published" in self.source()
+        assert "انتشار در نوستر: {nostrSuccessCount}/{nostrRelayCount}" in self.source()
 
     def test_nostr_failed_text(self) -> None:
         """Status shows failed text."""
-        assert "nostr: failed" in self.source()
+        assert "انتشار در نوستر ناموفق بود" in self.source()
 
     def test_retry_text(self) -> None:
         """Retry button shown when failed."""
-        assert "retry" in self.source()
+        assert "تلاش دوباره برای انتشار در نوستر" in self.source()
 
     def test_nostr_status_bar_class(self) -> None:
         """Nostr status container has nostr-status-bar class."""

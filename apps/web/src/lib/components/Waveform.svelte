@@ -28,7 +28,7 @@
 
   $effect(() => {
     let cancelled = false
-    let ctx: AudioContext | null = null
+    const controller = new AbortController()
     const rawSrc = src ?? ''
     if (!rawSrc) return
     const peaksUrl = (rawSrc.split('?')[0] ?? rawSrc).replace(/\.mp3$/, '.peaks.json')
@@ -37,8 +37,8 @@
     async function load() {
       // 1) try cached peaks file next to the mp3: {id}.peaks.json
       try {
-        const r = await fetch(peaksUrl)
-        if (!cancelled && r.ok) {
+        const r = await fetch(peaksUrl + '?optional=1', { signal: controller.signal })
+        if (!cancelled && r.ok && r.status !== 204) {
           const cached = await r.json()
           const arr: unknown = Array.isArray(cached) ? cached : (cached as { peaks?: unknown }).peaks
           if (Array.isArray(arr) && arr.length === BARS) {
@@ -58,9 +58,10 @@
       }
 
       // 2) fallback: full decode, then cache as {id}.peaks.json on first decode
-      ctx = new AudioContext()
+      if (cancelled) return
+      const ctx = new AudioContext()
       try {
-        const r = await fetch(rawSrc)
+        const r = await fetch(rawSrc, { signal: controller.signal })
         if (!r.ok) throw new Error(`fetch ${r.status}`)
         const buf = await r.arrayBuffer()
         const audio = await ctx.decodeAudioData(buf)
@@ -88,14 +89,14 @@
       } catch {
         if (!cancelled) peaks = Array.from({ length: BARS }, () => 0.3)
       } finally {
-        if (ctx) void ctx.close()
+        await ctx.close()
       }
     }
 
     void load()
     return () => {
       cancelled = true
-      if (ctx) void ctx.close()
+      controller.abort()
     }
   })
 
@@ -238,21 +239,21 @@
   }
 </script>
 
-<div class="waveform-wrap">
+<div class="waveform-wrap" dir="ltr">
   <canvas
     bind:this={canvas}
     class="wave"
     onclick={seek}
     onkeydown={onKey}
     role="slider"
-    aria-label="Seek"
+    aria-label="جابه‌جایی پخش"
     aria-valuemin="0"
     aria-valuemax={duration}
     aria-valuenow={currentTime}
     tabindex="0"
   ></canvas>
   {#if visiblePins.length > 0}
-    <div class="pins-layer" aria-label="Timeline markers">
+    <div class="pins-layer" aria-label="نشانه‌های زمانی">
       {#each visiblePins as pin, idx (pin.id)}
         <button
           type="button"
@@ -283,9 +284,9 @@
           >
             <span class="pin-tip-time mono">{fmtTime(pin.at)}</span>
             {#if pin.kind === 'boost' && pin.sats}
-              <span class="pin-tip-badge mono">{pin.sats} sats</span>
+              <span class="pin-tip-badge mono">{pin.sats} ساتوشی</span>
             {:else if pin.kind === 'highlight'}
-              <span class="pin-tip-badge mono hl-badge">highlight</span>
+              <span class="pin-tip-badge mono hl-badge">برگزیده</span>
             {:else}
               <span class="pin-tip-badge mono">{pin.kind}</span>
             {/if}
@@ -293,7 +294,7 @@
             {#if pin.detail && pin.detail !== pin.label}
               <span class="pin-tip-detail">{pin.detail.slice(0, 120)}{pin.detail.length > 120 ? '...' : ''}</span>
             {/if}
-            <span class="pin-tip-hint mono">click to jump</span>
+            <span class="pin-tip-hint mono">رفتن به این بخش</span>
           </div>
         {/if}
       {/each}
@@ -434,6 +435,7 @@
     color: var(--ink);
     display: -webkit-box;
     -webkit-line-clamp: 2;
+    line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
@@ -444,6 +446,7 @@
     line-height: 1.4;
     display: -webkit-box;
     -webkit-line-clamp: 2;
+    line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
   }

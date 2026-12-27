@@ -69,18 +69,18 @@
 {#if info}
   <aside class="update" class:security={info.security} aria-live="polite">
     <p class="head">
-      <strong>Update available: v{info.latest}{info.security ? ' (security)' : ''}</strong>
-      <span class="cur">you run v{info.current}</span>
+      <strong>نسخهٔ جدید:{info.latest}{info.security ? ' (security)' : ''}</strong>
+      <span class="cur">نسخهٔ فعلی:{info.current}</span>
     </p>
-    <p class="how">In the folder you installed Vozonda in, run:</p>
+    <p class="how">در پوشهٔ نصب وزوندا اجرا کنید:</p>
     <div class="cmd">
       <code bind:this={codeEl}>{info.command}</code>
       <button type="button" onclick={copy}>{copied ? 'copied' : 'copy'}</button>
     </div>
     <p class="links">
-      {#if info.url}<a href={info.url} target="_blank" rel="noopener noreferrer">what changed</a> · {/if}
-      <button type="button" class="link" onclick={dismiss}>hide until the next version</button> ·
-      <button type="button" class="link" onclick={stopChecking}>stop checking</button>
+      {#if info.url}<a href={info.url} target="_blank" rel="noopener noreferrer">تغییرات</a> · {/if}
+      <button type="button" class="link" onclick={dismiss}>پنهان تا نسخهٔ بعدی</button> ·
+      <button type="button" class="link" onclick={stopChecking}>توقف بررسی</button>
     </p>
   </aside>
 {/if}

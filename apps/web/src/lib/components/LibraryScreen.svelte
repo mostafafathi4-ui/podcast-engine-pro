@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { languageName, styleName } from '../styles'
   import Icon from './Icon.svelte'
   import { getEpisodePlayCount, getEpisodeZappedSats } from '../zaps'
   import { getEpisodeHighlightCount } from '../highlights'
@@ -22,12 +23,12 @@
     if (!ts) return ''
     const d = new Date(ts * 1000)
     if (compact) {
-      return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+      return d.toLocaleDateString('fa-IR', { month: 'short', day: 'numeric' })
     }
     return (
-      d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) +
+      d.toLocaleDateString('fa-IR', { month: 'short', day: 'numeric' }) +
       ', ' +
-      d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false })
+      d.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', hour12: false })
     )
   }
 
@@ -36,7 +37,7 @@
     // whole seconds, rounded like the player's total: the browser measures the MP3 a few
     // ms shorter than ffprobe (231.999 vs 232.032 s), so flooring gave 3:51 against 3:52
     const s = Math.round(ms / 1000)
-    return `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, '0')} min`
+    return `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, '0')} دقیقه`
   }
 
   let sortBy = $state<'newest' | 'longest' | 'shortest' | 'most_played' | 'most_highlighted' | 'most_zapped'>('newest')
@@ -72,26 +73,38 @@
   })
 
   const done = $derived(episodes.filter((e) => e.state === 'done' && !deletedIds.has(e.id)))
-  let clearing = $state(false)
-  const failed = $derived(episodes.filter((e) => e.state !== 'done' && !deletedIds.has(e.id)))
+  const failed = $derived(episodes.filter(e => e.state === 'failed' && !deletedIds.has(e.id)))
+  let deleteError = $state('')
 
-  async function clearFailed() {
-    if (clearing || failed.length === 0) return
-    clearing = true
-    for (const e of failed) {
+  async function removeJobs(ids: string[]) {
+    if (deleting || !ids.length) return
+    deleting = true
+    deleteError = ''
+    const refused = new Set<string>()
+    for (const id of ids) {
       try {
-        await fetch(`/jobs/${e.id}`, { method: 'DELETE' })
-        deletedIds.add(e.id)
-        deletedIds = new Set(deletedIds)
+        await deleteJob(id)
+        deletedIds.add(id)
       } catch {
-        void e
+        refused.add(id)
       }
     }
-    clearing = false
+    deletedIds = new Set(deletedIds)
+    if (refused.size) deleteError = `حذف ${refused.size} مورد انجام نشد. دوباره تلاش کنید.`
+    selectedIds = new Set([...selectedIds].filter(id => !deletedIds.has(id)))
+    if (confirmAction === 'all' && !refused.size) manageMode = false
+    confirmAction = null
+    deleting = false
+  }
+
+  function clearFailed() {
+    if (window.confirm(`همهٔ ${failed.length} کار ناموفق حذف شوند؟`)) void removeJobs(failed.map(e => e.id))
   }
 
   function toggleSelect(id: string, e?: Event) {
-    if (e) e.stopPropagation()
+    e?.stopPropagation()
+    if (deleting) return
+    confirmAction = null
     const next = new Set(selectedIds)
     if (next.has(id)) next.delete(id)
     else next.add(id)
@@ -99,66 +112,15 @@
   }
 
   function toggleSelectAll() {
-    if (selectedIds.size === shown.length) {
-      selectedIds = new Set()
-    } else {
-      selectedIds = new Set(shown.map((e) => e.id))
-    }
-  }
-
-  async function deleteSelected() {
-    if (deleting || selectedIds.size === 0) return
-    deleting = true
-    const targets = [...selectedIds]
-    for (const id of targets) {
-      try {
-        await deleteJob(id)
-        deletedIds.add(id)
-      } catch {
-        void id
-      }
-    }
-    deletedIds = new Set(deletedIds)
-    selectedIds = new Set()
     confirmAction = null
-    deleting = false
+    selectedIds = new Set(allShownSelected ? [] : shown.map(e => e.id))
   }
 
-  async function deleteAll() {
-    if (deleting || done.length === 0) return
-    deleting = true
-    const targets = done.map((e) => e.id)
-    for (const id of targets) {
-      try {
-        await deleteJob(id)
-        deletedIds.add(id)
-      } catch {
-        void id
-      }
-    }
-    deletedIds = new Set(deletedIds)
-    selectedIds = new Set()
-    confirmAction = null
-    deleting = false
-    manageMode = false
-  }
+  function deleteSelected() { void removeJobs([...selectedIds]) }
+  function deleteAll() { void removeJobs(done.map(e => e.id)) }
 
-  async function deleteSingle(id: string, evt: Event) {
-    evt.stopPropagation()
-    try {
-      await deleteJob(id)
-      deletedIds.add(id)
-      deletedIds = new Set(deletedIds)
-      const next = new Set(selectedIds)
-      next.delete(id)
-      selectedIds = next
-    } catch {
-      void id
-    }
-  }
-
-  const langs = $derived([...new Set(done.map((e) => e.language).filter(Boolean))])
-  const styles = $derived([...new Set(done.map((e) => e.style).filter(Boolean))])
+  const langs = $derived([...new Set(done.map((e) => e.language).filter((v): v is string => !!v))])
+  const styles = $derived([...new Set(done.map((e) => e.style).filter((v): v is string => !!v))])
 
   // episode length = audio_seconds; duration_ms is how long the render took
   function durSec(e: JobSummary): number {
@@ -233,132 +195,134 @@
   const totalZaps = $derived(
     done.reduce((acc, e) => acc + getEpisodeZappedSats(e.id), 0)
   )
+  const allShownSelected = $derived(shown.length > 0 && shown.every(e => selectedIds.has(e.id)))
   const showNames = $derived([...new Set(done.map((e) => e.show_name).filter(Boolean))])
   const hasMultipleShows = $derived(showNames.length > 1)
 </script>
 
-<main>
+<div class="library-screen">
+  {#if deleteError}<p class="mono" role="alert">{deleteError}</p>{/if}
   {#if done.length === 0}
-    <p class="mono note" role="status" aria-live="polite">// nothing here yet. go make something.</p>
+    <p class="mono note" role="status" aria-live="polite">کتابخانه خالی است. اولین قسمت خود را بسازید.</p>
   {:else}
     <div class="library-summary mono" role="status">
-      // library · {done.length} {done.length === 1 ? 'episode' : 'episodes'} · {fmtCount(totalPlays, 'play', 'plays')} · {fmtCount(totalHighlights, 'highlight', 'highlights')} · {totalZaps.toLocaleString()} sats zapped
+      کتابخانه · {done.length} قسمت · {fmtCount(totalPlays, 'پخش', 'پخش')} · {fmtCount(totalHighlights, 'برگزیده', 'برگزیده')} · {totalZaps.toLocaleString()} ساتوشی حمایت
     </div>
 
-    <div class="library-toolbar mono" role="search" aria-label="Library search and filters">
+    <div class="library-toolbar mono" role="search" aria-label="جست‌وجو و فیلتر کتابخانه">
       <div class="toolbar-row searchbar">
         <div class="search-wrap">
           <Icon name="search" size={14} />
           <input
             type="search"
             class="mono search-input"
-            placeholder="search by title or topic..."
-            aria-label="Search episodes"
+            placeholder="جست‌وجوی عنوان یا موضوع…"
+            aria-label="جست‌وجوی قسمت‌ها"
             bind:value={search}
           />
           {#if search}
-            <button type="button" class="clear-search-btn mono" onclick={() => (search = '')} aria-label="Clear search">×</button>
+            <button type="button" class="clear-search-btn mono" onclick={() => (search = '')} aria-label="پاک کردن جست‌وجو">×</button>
           {/if}
         </div>
         <div class="sort-wrap">
           <label class="sort-label">
-            <span class="sort-caption">sort</span>
-            <select bind:value={sortBy} aria-label="Sort episodes">
-              <option value="newest">newest first</option>
-              <option value="most_played">most played</option>
-              <option value="most_highlighted">most highlighted</option>
-              <option value="most_zapped">most zapped</option>
-              <option value="longest">longest first</option>
-              <option value="shortest">shortest first</option>
+            <span class="sort-caption">مرتب‌سازی</span>
+            <select bind:value={sortBy} aria-label="مرتب‌سازی قسمت‌ها">
+              <option value="newest">تازه‌ترین</option>
+              <option value="most_played">بیشترین پخش</option>
+              <option value="most_highlighted">بیشترین برگزیده</option>
+              <option value="most_zapped">بیشترین حمایت</option>
+              <option value="longest">طولانی‌ترین</option>
+              <option value="shortest">کوتاه‌ترین</option>
             </select>
           </label>
         </div>
       </div>
 
-      <div class="toolbar-row filterbar" aria-label="Filter options">
+      <div class="toolbar-row filterbar" aria-label="فیلترها">
         <div class="filter-group">
-          <label>style
-            <select bind:value={styleFilter} aria-label="Filter by style">
-              <option value="all">all</option>
-              {#each styles as s (s)}<option value={s}>{s}</option>{/each}
+          <label>سبک
+            <select bind:value={styleFilter} aria-label="فیلتر سبک">
+              <option value="all">همه</option>
+              {#each styles as s (s)}<option value={s}>{styleName(s)}</option>{/each}
             </select>
           </label>
-          <label>type
-            <select bind:value={typeFilter} aria-label="Filter by type">
-              <option value="all">all</option>
-              <option value="single">single stories</option>
-              <option value="digest">digest bundles</option>
-              <option value="feed">auto from feeds</option>
+          <label>نوع
+            <select bind:value={typeFilter} aria-label="فیلتر نوع">
+              <option value="all">همه</option>
+              <option value="single">تک‌موضوعی</option>
+              <option value="digest">گزیدهٔ چندموضوعی</option>
+              <option value="feed">خودکار از خوراک</option>
             </select>
           </label>
-          <label>language
-            <select bind:value={langFilter} aria-label="Filter by language">
-              <option value="all">all</option>
-              {#each langs as l (l)}<option value={l}>{l}</option>{/each}
+          <label>زبان
+            <select bind:value={langFilter} aria-label="فیلتر زبان">
+              <option value="all">همه</option>
+              {#each langs as l (l)}<option value={l}>{languageName(l)}</option>{/each}
             </select>
           </label>
         </div>
 
         <div class="filter-meta">
-          <span class="count">{shown.length} of {done.length}</span>
+          <span class="count">{shown.length} از {done.length}</span>
           <button
             type="button"
             class="chip view-chip"
             onclick={toggleViewDensity}
-            title={`Switch to ${viewDensity === 'detailed' ? 'compact' : 'detailed'} view`}
-            aria-label={`Toggle view density: currently ${viewDensity}`}
+            title={`نمایش ${viewDensity === 'detailed' ? 'فشرده' : 'کامل'}`}
+            aria-label={`تغییر نمایش: ${viewDensity === 'detailed' ? 'کامل' : 'فشرده'}`}
           >
             <Icon name={viewDensity === 'detailed' ? 'layers' : 'template'} size={12} />
-            <span>{viewDensity}</span>
+            <span>{viewDensity === 'detailed' ? 'کامل' : 'فشرده'}</span>
           </button>
           <button
             type="button"
-            class="chip manage-chip"
+            class="chip manage-chip" disabled={deleting}
             class:active={manageMode}
             onclick={() => { manageMode = !manageMode; selectedIds = new Set(); confirmAction = null }}
             aria-expanded={manageMode}
           >
             <Icon name={manageMode ? 'check' : 'sliders'} size={12} />
-            <span>{manageMode ? 'done' : 'manage'}</span>
+            <span>{manageMode ? 'تأیید' : 'مدیریت'}</span>
           </button>
         </div>
       </div>
     </div>
 
     {#if manageMode}
-      <div class="manage-bar mono" role="toolbar" aria-label="Bulk actions">
+      <div class="manage-bar mono" role="toolbar" aria-label="عملیات گروهی">
         <div class="manage-left">
           <label class="select-all-label">
             <input
               type="checkbox"
-              checked={shown.length > 0 && selectedIds.size === shown.length}
+              checked={allShownSelected}
               onchange={toggleSelectAll}
               disabled={shown.length === 0 || deleting}
             />
-            <span>select all ({shown.length})</span>
+            <span>انتخاب همه ({shown.length})</span>
           </label>
-          <span class="selected-count">{selectedIds.size} selected</span>
+          <span class="selected-count">{selectedIds.size} انتخاب شده</span>
         </div>
 
         <div class="manage-actions">
           {#if confirmAction === 'selected'}
             <div class="confirm-prompt">
-              <span>permanently delete {selectedIds.size} episodes?</span>
+              <span>حذف همیشگی {selectedIds.size} قسمت؟</span>
               <button class="confirm-btn danger" onclick={deleteSelected} disabled={deleting}>
-                {deleting ? 'deleting...' : 'confirm'}
+                {deleting ? 'در حال حذف…' : 'تأیید'}
               </button>
               <button class="confirm-btn cancel" onclick={() => (confirmAction = null)} disabled={deleting}>
-                cancel
+                انصراف
               </button>
             </div>
           {:else if confirmAction === 'all'}
             <div class="confirm-prompt">
-              <span>permanently delete all {done.length} episodes?</span>
+              <span>حذف همیشگی همهٔ {done.length} قسمت؟</span>
               <button class="confirm-btn danger" onclick={deleteAll} disabled={deleting}>
-                {deleting ? 'deleting...' : 'confirm delete all'}
+                {deleting ? 'در حال حذف…' : 'تأیید حذف همه'}
               </button>
               <button class="confirm-btn cancel" onclick={() => (confirmAction = null)} disabled={deleting}>
-                cancel
+                انصراف
               </button>
             </div>
           {:else}
@@ -366,28 +330,28 @@
               type="button"
               class="action-btn"
               onclick={toggleViewDensity}
-              title={`Switch to ${viewDensity === 'detailed' ? 'compact' : 'detailed'} view`}
+              title={`نمایش ${viewDensity === 'detailed' ? 'فشرده' : 'کامل'}`}
             >
               <Icon name={viewDensity === 'detailed' ? 'layers' : 'template'} size={12} />
-              <span>view: {viewDensity}</span>
+              <span>نمایش: {viewDensity === 'detailed' ? 'کامل' : 'فشرده'}</span>
             </button>
             <button
               type="button"
               class="action-btn"
               disabled={selectedIds.size === 0 || deleting}
               onclick={() => (confirmAction = 'selected')}
-              title="Delete selected episodes"
+              title="حذف قسمت‌های انتخابی"
             >
-              <Icon name="trash" size={12} /> <span>delete selected ({selectedIds.size})</span>
+              <Icon name="trash" size={12} /> <span>حذف انتخاب‌ها ({selectedIds.size})</span>
             </button>
             <button
               type="button"
               class="action-btn danger"
               disabled={done.length === 0 || deleting}
               onclick={() => (confirmAction = 'all')}
-              title="Delete all finished episodes"
+              title="حذف همهٔ قسمت‌های تکمیل‌شده"
             >
-              <span>delete all</span>
+              <span>حذف همه</span>
             </button>
           {/if}
         </div>
@@ -395,7 +359,7 @@
     {/if}
 
     {#if shown.length === 0}
-      <p class="mono note" role="status" aria-live="polite">// no episode matches. try clearing a filter.</p>
+      <p class="mono note" role="status" aria-live="polite">نتیجه‌ای پیدا نشد. فیلترها را تغییر دهید.</p>
     {:else}
       <ul class="shelf" class:compact={viewDensity === 'compact'} class:managing={manageMode}>
         {#each shown as e (e.id)}
@@ -408,7 +372,7 @@
                   checked={isSelected}
                   onchange={() => toggleSelect(e.id)}
                   onclick={(evt) => evt.stopPropagation()}
-                  aria-label={`Select ${e.title}`}
+                  aria-label={`انتخاب ${e.title}`}
                 />
               </div>
             {/if}
@@ -427,7 +391,7 @@
               onclick={() => (manageMode ? toggleSelect(e.id) : onResume(e))}
             >
               {#if e.show_name && (hasMultipleShows || e.show_name)}
-                <span class="show-badge mono" title="Series: {e.show_name}">{e.show_name}</span>
+                <span class="show-badge mono" title="مجموعه: {e.show_name}">{e.show_name}</span>
               {/if}
               <span class="etitle">{cleanTitle(e.title)}</span>
               {#if e.description && viewDensity === 'detailed'}<span class="edesc">{e.description}</span>{/if}
@@ -436,35 +400,35 @@
                   <span class="meta-compact-date">{dateLabel(e.created_at, true)}</span>
                   {#if durLabel(durSec(e) * 1000)}· {durLabel(durSec(e) * 1000)}{/if}
                   · <span class="stat-tag plays-tag" class:highlighted={sortBy === 'most_played'}>
-                      <Icon name="playtri" size={10} /> {fmtCount(getEpisodePlayCount(e.id), 'play', 'plays')}
+                      <Icon name="playtri" size={10} /> {fmtCount(getEpisodePlayCount(e.id), 'پخش', 'پخش')}
                     </span>
                   · <span class="stat-tag hl-tag" class:highlighted={sortBy === 'most_highlighted'} class:has-hl={getEpisodeHighlightCount(e.id) > 0}>
-                      <Icon name="highlighter" size={10} /> {getEpisodeHighlightCount(e.id)} hl
+                      <Icon name="highlighter" size={10} /> {getEpisodeHighlightCount(e.id)} برگزیده
                     </span>
                   · <span class="stat-tag zaps-tag" class:highlighted={sortBy === 'most_zapped'} class:has-sats={getEpisodeZappedSats(e.id) > 0}>
-                      <Icon name="zap" size={10} /> {getEpisodeZappedSats(e.id).toLocaleString()} sats
+                      <Icon name="zap" size={10} /> {getEpisodeZappedSats(e.id).toLocaleString()} ساتوشی
                     </span>
                   {#if e.show_name && hasMultipleShows}· <span class="badge show-mini">{e.show_name}</span>{/if}
-                  {#if e.watchlist_id}· <span class="badge">auto</span>{/if}
-                  {#if e.digest}· <span class="badge">digest</span>{/if}
+                  {#if e.watchlist_id}· <span class="badge">خودکار</span>{/if}
+                  {#if e.digest}· <span class="badge">گزیده</span>{/if}
                 {:else}
                   {dateLabel(e.created_at)}
-                  {#if e.style}· {e.style}{/if}
-                  · {e.format === 'narration' ? 'read aloud' : 'conversation'}
-                  {#if e.language && e.language !== 'auto'}· {e.language}{/if}
+                  {#if e.style}· {styleName(e.style)}{/if}
+                  · {e.format === 'narration' ? 'روایت' : 'گفت‌وگو'}
+                  {#if e.language && e.language !== 'auto'}· {languageName(e.language)}{/if}
                   {#if durLabel(durSec(e) * 1000)}· {durLabel(durSec(e) * 1000)}{/if}
                   · <span class="stat-tag plays-tag" class:highlighted={sortBy === 'most_played'}>
-                      <Icon name="playtri" size={11} /> {fmtCount(getEpisodePlayCount(e.id), 'play', 'plays')}
+                      <Icon name="playtri" size={11} /> {fmtCount(getEpisodePlayCount(e.id), 'پخش', 'پخش')}
                     </span>
                   · <span class="stat-tag hl-tag" class:highlighted={sortBy === 'most_highlighted'} class:has-hl={getEpisodeHighlightCount(e.id) > 0}>
-                      <Icon name="highlighter" size={11} /> {fmtCount(getEpisodeHighlightCount(e.id), 'highlight', 'highlights')}
+                      <Icon name="highlighter" size={11} /> {fmtCount(getEpisodeHighlightCount(e.id), 'برگزیده', 'برگزیده')}
                     </span>
                   · <span class="stat-tag zaps-tag" class:highlighted={sortBy === 'most_zapped'} class:has-sats={getEpisodeZappedSats(e.id) > 0}>
-                      <Icon name="zap" size={11} /> {getEpisodeZappedSats(e.id).toLocaleString()} sats
+                      <Icon name="zap" size={11} /> {getEpisodeZappedSats(e.id).toLocaleString()} ساتوشی
                     </span>
                   {#if e.show_name}· <span class="badge show-mini">{e.show_name}</span>{/if}
-                  {#if e.watchlist_id}· <span class="badge">auto</span>{/if}
-                  {#if e.digest}· <span class="badge">digest</span>{/if}
+                  {#if e.watchlist_id}· <span class="badge">خودکار</span>{/if}
+                  {#if e.digest}· <span class="badge">گزیده</span>{/if}
                 {/if}
               </span>
             </button>
@@ -472,9 +436,10 @@
               <button
                 type="button"
                 class="row-delete-btn"
-                onclick={(evt) => deleteSingle(e.id, evt)}
-                title="Delete episode"
-                aria-label={`Delete ${e.title}`}
+                disabled={deleting}
+                onclick={() => { if (window.confirm(`قسمت «${e.title}» برای همیشه حذف شود؟`)) void removeJobs([e.id]) }}
+                title="حذف قسمت"
+                aria-label={`حذف ${e.title}`}
               >
                 <Icon name="trash" size={13} />
               </button>
@@ -487,8 +452,8 @@
 
   {#if failed.length > 0}
     <details class="graveyard">
-      <summary class="mono graveyard-summary">didn't make it ({failed.length})</summary>
-      <button class="mono clear-failed" onclick={clearFailed} disabled={clearing} aria-label="Clear failed jobs">{clearing ? 'clearing...' : 'clear failed'}</button>
+      <summary class="mono graveyard-summary">ناموفق ({failed.length})</summary>
+      <button class="mono clear-failed" onclick={clearFailed} disabled={deleting}>{deleting ? 'در حال پاک‌سازی…' : 'پاک‌سازی ناموفق‌ها'}</button>
       <ul class="mono ghosts">
         {#each failed as e (e.id)}
           <li>
@@ -504,19 +469,19 @@
 
 
   <footer class="foot">
-    <p class="mono tagline">private by design · no tracking · no accounts</p>
+    <p class="mono tagline">خصوصی، بدون ردیابی یا حساب کاربری</p>
   </footer>
-</main>
+</div>
 
 <style>
-  main {
+  .library-screen {
     max-width: var(--content-max-width);
     margin: 0 auto;
     padding: var(--space-6) var(--space-4);
   }
 
   @media (max-width: 768px) {
-    main {
+    .library-screen {
       padding: var(--space-4) var(--space-3);
     }
   }

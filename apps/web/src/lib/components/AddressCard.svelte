@@ -32,7 +32,7 @@
       await saveSetting('address.public', next.trim())
       onchange?.()
     } catch (e: unknown) {
-      err = e instanceof Error ? e.message : 'could not save'
+      err = e instanceof Error ? e.message : 'ذخیره انجام نشد'
     } finally {
       saving = false
     }
@@ -54,23 +54,23 @@
     switch (address.scope) {
       case 'this-computer':
         return {
-          badge: 'local only',
+          badge: 'فقط همین دستگاه',
           icon: 'lock',
-          text: 'only this computer reaches it: your phone and apps cannot',
+          text: 'از گوشی یا دستگاه دیگری در دسترس نیست',
           type: 'warn'
         }
       case 'private-network':
         return {
-          badge: 'private network / vpn',
+          badge: 'شبکهٔ خصوصی',
           icon: 'lock',
-          text: 'only your own devices on your network or vpn reach it (tailscale, lan): fine for your phone, not for apple or spotify',
+          text: 'فقط دستگاه‌های متصل به شبکهٔ خصوصی شما دسترسی دارند، نه اپل و اسپاتیفای',
           type: 'ok'
         }
       case 'internet':
         return {
-          badge: 'public internet',
+          badge: 'اینترنت عمومی',
           icon: 'radio',
-          text: 'anyone on the internet can reach it',
+          text: 'هر کاربر اینترنت می‌تواند به این نشانی دسترسی پیدا کند',
           type: 'ok'
         }
       default:
@@ -79,14 +79,14 @@
   })
 
   const answersText = $derived.by(() => {
-    if (address.answers === true) return 'answers'
-    if (address.answers === false) return 'does not answer from this server'
+    if (address.answers === true) return 'پاسخ‌گو'
+    if (address.answers === false) return 'از این سرور پاسخی دریافت نشد'
     return ''
   })
 </script>
 
 <div class="opt address-card">
-  <label class="lab mono" for="addr-input">the address your phone and apps use</label>
+  <label class="lab mono" for="addr-input">نشانی مورد استفادهٔ گوشی و برنامه‌ها</label>
   <div class="addr-row">
     <input
       id="addr-input"
@@ -100,16 +100,16 @@
       oninput={() => (err = '')}
       onkeydown={onKeydown}
     />
-    <button type="button" class="mono btn-save" onclick={() => save(value)} disabled={saving}>save</button>
+    <button type="button" class="mono btn-save" onclick={() => save(value)} disabled={saving}>ذخیره</button>
   </div>
   {#if err}
     <p class="mono help err" role="alert">{err}</p>
   {/if}
 
   <div class="links">
-    <button type="button" class="mono btn-link" onclick={useCurrent} disabled={saving}>use the address you are on now</button>
+    <button type="button" class="mono btn-link" onclick={useCurrent} disabled={saving}>استفاده از نشانی فعلی</button>
     {#if address.source === 'setting'}
-      <button type="button" class="mono btn-link" onclick={() => save('')} disabled={saving}>clear</button>
+      <button type="button" class="mono btn-link" onclick={() => save('')} disabled={saving}>پاک کردن</button>
     {/if}
   </div>
 
@@ -131,7 +131,7 @@
     </div>
   {/if}
   {#if address.source === 'env'}
-    <p class="mono help">set in .env as VOZONDA_PUBLIC_URL; an address saved here wins</p>
+    <p class="mono help">نشانی از متغیر VOZONDA_PUBLIC_URL خوانده می‌شود.</p>
   {/if}
 </div>
 

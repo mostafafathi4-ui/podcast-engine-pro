@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
+  import DictationButton from './DictationButton.svelte'
   import {
     contentArtifactUrl,
     contentAudioUrl,
@@ -30,6 +31,46 @@
     'series-memory',
     'script'
   ]
+  const STAGE_LABELS_FA: Record<string, string> = {
+    input: 'ورودی',
+    analyze: 'تحلیل',
+    inventory: 'سیاهه',
+    charter: 'منشور',
+    plan: 'برنامه',
+    script: 'سناریو',
+    audit: 'بازبینی',
+    audio: 'صدا',
+    package: 'بسته'
+  }
+  const STATUS_LABELS_FA: Record<string, string> = {
+    pending: 'در انتظار',
+    running: 'در حال اجرا',
+    done: 'انجام‌شده',
+    failed: 'ناموفق',
+    queued: 'در صف',
+    cancelled: 'لغوشده',
+    script_ready: 'سناریو آماده',
+    unknown: 'نامشخص'
+  }
+  const PROFILE_LABELS_FA: Record<string, string> = {
+    explainer: 'توضیحی',
+    brief: 'کوتاه',
+    deep_dive: 'عمیق',
+    book_series: 'سری کتاب',
+    dialog: 'دو گوینده'
+  }
+  const ARTIFACT_LABELS_FA: Record<string, string> = {
+    inventory: 'سیاهه',
+    'episode-plans': 'برنامه اپیزودها',
+    'global-plan': 'برنامه کلی',
+    'episode-profile': 'پروفایل اپیزود',
+    'speaker-profiles': 'پروفایل گویندگان',
+    'book-charter': 'منشور کتاب',
+    'book-decisions': 'تصمیم‌های کتاب',
+    'series-memory': 'حافظه سری',
+    script: 'سناریو',
+    report: 'گزارش'
+  }
 
   let runs = $state<ContentRunSummary[]>([])
   let selected = $state<ContentRun | null>(null)
@@ -39,6 +80,9 @@
   let mode = $state<'full' | 'book'>('full')
   let profile = $state('')
   let markdown = $state('')
+  let sourceField: HTMLTextAreaElement
+  let dictationRange = { start: 0, end: 0 }
+  let dictationSource = ''
   let sourcePath = $state('')
   let busy = $state(false)
   let loading = $state(true)
@@ -52,7 +96,7 @@
     try {
       runs = await listContentRuns()
     } catch (err) {
-      error = err instanceof Error ? err.message : 'could not read runs'
+      error = err instanceof Error ? err.message : 'خواندن اجراها ناموفق بود'
     } finally {
       loading = false
     }
@@ -64,7 +108,7 @@
     try {
       profiles = await listContentProfiles()
     } catch (err) {
-      profileError = err instanceof Error ? err.message : 'could not read profiles'
+      profileError = err instanceof Error ? err.message : 'خواندن پروفایل‌ها ناموفق بود'
     } finally {
       profilesLoading = false
     }
@@ -78,7 +122,7 @@
       selected = run
       error = ''
     } catch (err) {
-      if (request === selectionRequest) error = err instanceof Error ? err.message : 'could not read the run'
+      if (request === selectionRequest) error = err instanceof Error ? err.message : 'خواندن این اجرا ناموفق بود'
     }
   }
 
@@ -87,7 +131,7 @@
     const text = markdown.trim()
     const path = sourcePath.trim()
     if (!text && !path) {
-      error = 'paste markdown or name a file in the input folder'
+      error = 'متن مارک‌داون را بچسبانید یا نام یک فایل در پوشه ورودی را بنویسید'
       return
     }
     busy = true
@@ -101,7 +145,7 @@
       await refreshRuns()
       await openRun(created.run_id)
     } catch (err) {
-      error = err instanceof Error ? err.message : 'could not start the run'
+      error = err instanceof Error ? err.message : 'شروع اجرا ناموفق بود'
     } finally {
       busy = false
     }
@@ -117,7 +161,7 @@
       await openRun(id)
       await refreshRuns()
     } catch (err) {
-      error = err instanceof Error ? err.message : 'could not resume the run'
+      error = err instanceof Error ? err.message : 'ادامه اجرا ناموفق بود'
     } finally {
       busy = false
     }
@@ -173,8 +217,30 @@
   }
 
   function statusLabel(status?: string): string {
-    if (!status) return 'unknown'
-    return status === 'script_ready' ? 'script ready' : status
+    if (!status) return 'نامشخص'
+    return STATUS_LABELS_FA[status] ?? status
+  }
+
+  function modeLabel(mode: string): string {
+    return mode === 'full' ? 'کامل' : mode === 'book' ? 'کتاب' : mode
+  }
+
+  function stageLabel(name: string): string {
+    if (name.startsWith('script:')) return `سناریو ${name.slice('script:'.length)}`
+    return STAGE_LABELS_FA[name] ?? name
+  }
+
+  function profileLabel(item: { profile_id?: string; label: string }): string {
+    if (item.profile_id && PROFILE_LABELS_FA[item.profile_id]) return PROFILE_LABELS_FA[item.profile_id]!
+    return item.label.toLowerCase()
+  }
+
+  function speakerModeLabel(mode: string): string {
+    return mode === 'dialog' ? 'گفتگو' : mode === 'single' ? 'تک‌گوینده' : mode
+  }
+
+  function artifactLabel(key: string): string {
+    return ARTIFACT_LABELS_FA[key] ?? key
   }
 
   function artifactKeys(run: ContentRun): string[] {
@@ -197,58 +263,69 @@
   }
 </script>
 
-<div class="content-layout">
+<div class="content-layout" dir="rtl" lang="fa">
   <section class="card" aria-labelledby="new-run-h">
-    <h2 id="new-run-h" class="mono card-h"><Icon name="brain" size={18} /> new content run</h2>
+    <h2 id="new-run-h" class="mono card-h"><Icon name="brain" size={18} /> اجرای محتوای جدید</h2>
 
     <div class="mode-row">
-      <div class="seg" role="radiogroup" aria-label="Content mode">
+      <div class="seg" role="radiogroup" aria-label="حالت محتوا">
         <button type="button" role="radio" aria-checked={mode === 'full'} tabindex={mode === 'full' ? 0 : -1} class:sel={mode === 'full'} onkeydown={modeKeydown} onclick={() => (mode = 'full')}>
-          full content
+          محتوای کامل
         </button>
         <button type="button" role="radio" aria-checked={mode === 'book'} tabindex={mode === 'book' ? 0 : -1} class:sel={mode === 'book'} onkeydown={modeKeydown} onclick={() => (mode = 'book')}>
-          book adaptation
+          اقتباس کتاب
         </button>
       </div>
       <p class="mono hint">
         {mode === 'full'
-          ? 'keeps every important point. a long source becomes more episodes, not a shorter summary.'
-          : 'selects and merges sections, and records a reason for every cut.'}
+          ? 'همه نکات مهم را نگه می‌دارد. منبع طولانی به اپیزودهای بیشتری تقسیم می‌شود، نه خلاصه‌ای کوتاه‌تر.'
+          : 'بخش‌ها را انتخاب و ادغام می‌کند و دلیل هر حذف را ثبت می‌کند.'}
       </p>
     </div>
 
     <label class="field">
-      <span class="mono field-label">episode profile</span>
+      <span class="mono field-label">پروفایل اپیزود</span>
       <select class="mono" bind:value={profile} disabled={profilesLoading}>
-        <option value="">profile: mode default</option>
+        <option value="">پروفایل: پیش‌فرض حالت</option>
         {#each profiles as item (item.profile_id)}
           <option value={item.profile_id}>
-            {item.label.toLowerCase()} · {item.target_minutes} min · {item.speaker_mode}
+            {profileLabel(item)} · {item.target_minutes} دقیقه · {speakerModeLabel(item.speaker_mode)}
           </option>
         {/each}
       </select>
     </label>
 
     {#if profileError}
-      <p class="mono err" role="alert">could not load episode profiles: {profileError}</p>
-      <button type="button" class="quiet mono" onclick={() => void refreshProfiles()} disabled={profilesLoading}>retry profiles</button>
+      <p class="mono err" role="alert">بارگذاری پروفایل‌های اپیزود ناموفق بود: {profileError}</p>
+      <button type="button" class="quiet mono" onclick={() => void refreshProfiles()} disabled={profilesLoading}>تلاش دوباره برای پروفایل‌ها</button>
     {/if}
 
     <label class="field">
-      <span class="mono field-label">markdown source</span>
-      <textarea class="mono" dir="auto" rows="9" bind:value={markdown} placeholder="# chapter one&#10;&#10;paste the source here"></textarea>
+      <span class="mono field-label">منبع مارک‌داون</span>
+      <textarea class="mono" dir={markdown.trim() ? 'auto' : 'rtl'} rows="9" bind:this={sourceField} bind:value={markdown} placeholder="# فصل اول&#10;&#10;متن منبع را اینجا بچسبانید"></textarea>
     </label>
 
+    <DictationButton onstart={() => {
+      dictationRange = { start: sourceField.selectionStart, end: sourceField.selectionEnd }
+      dictationSource = markdown
+    }} ontext={text => {
+      if (markdown === dictationSource) {
+        markdown = markdown.slice(0, dictationRange.start) + text + markdown.slice(dictationRange.end)
+      } else {
+        markdown += (markdown ? '\n\n' : '') + text
+      }
+    }} />
+
     <label class="field">
-      <span class="mono field-label">or a file in the input folder</span>
-      <input class="mono" type="text" bind:value={sourcePath} placeholder="input/sample-podcast-source.md" />
+      <span class="mono field-label">یا یک فایل در پوشه ورودی</span>
+      <input class="mono path-input" type="text" dir="ltr" bind:value={sourcePath} placeholder="input/sample-podcast-source.md" />
     </label>
 
     <div class="actions">
       <button type="button" class="primary mono" onclick={start} disabled={busy}>
-        {busy ? 'starting...' : 'start run'}
+        {busy ? 'در حال شروع...' : 'شروع اجرا'}
       </button>
-      <button type="button" class="quiet mono" onclick={onback}>back</button>
+      <button type="button" class="quiet mono" onclick={onback}>بازگشت</button>
     </div>
 
     {#if error}
@@ -257,11 +334,11 @@
   </section>
 
   <section class="card" aria-labelledby="runs-h">
-    <h2 id="runs-h" class="mono card-h"><Icon name="history" size={18} /> runs</h2>
+    <h2 id="runs-h" class="mono card-h"><Icon name="history" size={18} /> اجراها</h2>
     {#if loading}
-      <p class="mono hint">// reading runs...</p>
+      <p class="mono hint">// در حال خواندن اجراها...</p>
     {:else if runs.length === 0}
-      <p class="mono hint">// no runs yet.</p>
+      <p class="mono hint">// هنوز اجرایی ثبت نشده.</p>
     {:else}
       <ul class="runs">
         {#each runs as run (run.id)}
@@ -272,8 +349,8 @@
               class:sel={selected?.id === run.id}
               onclick={() => void openRun(run.id)}
             >
-              <span class="run-id">{run.id}</span>
-              <span class="run-meta">{run.mode} · {statusLabel(run.status)}{run.current_stage ? ` · ${run.current_stage}` : ''}</span>
+              <span class="run-id" dir="ltr">{run.id}</span>
+              <span class="run-meta">{modeLabel(run.mode)} · {statusLabel(run.status)}{run.current_stage ? ` · ${stageLabel(run.current_stage)}` : ''}</span>
             </button>
           </li>
         {/each}
@@ -287,64 +364,64 @@
     {@const audio = audioRows(selected)}
     <section class="card" aria-labelledby="run-h">
       <div class="run-head">
-        <h2 id="run-h" class="mono card-h"><Icon name="sliders" size={18} /> {selected.id}</h2>
-        <span class="mono badge">{selected.mode}</span>
+        <h2 id="run-h" class="mono card-h"><Icon name="sliders" size={18} /> <span dir="ltr">{selected.id}</span></h2>
+        <span class="mono badge">{modeLabel(selected.mode)}</span>
         <span class="mono badge status">{statusLabel(selected.status)}</span>
       </div>
 
       <div class="facts mono">
-        <span>{selected.manifest.sections ?? 0} sections</span>
-        <span>{selected.manifest.chunks ?? 0} chunks</span>
-        <span>{selected.manifest.inventory_items ?? 0} coverage items</span>
-        <span>{selected.manifest.episodes?.length ?? 0} episodes</span>
+        <span>{selected.manifest.sections ?? 0} بخش</span>
+        <span>{selected.manifest.chunks ?? 0} قطعه</span>
+        <span>{selected.manifest.inventory_items ?? 0} مورد پوشش</span>
+        <span>{selected.manifest.episodes?.length ?? 0} اپیزود</span>
         {#if selected.manifest.profile}
-          <span>{selected.manifest.profile.label.toLowerCase()} · {selected.manifest.profile.target_minutes} min</span>
+          <span>{profileLabel(selected.manifest.profile)} · {selected.manifest.profile.target_minutes} دقیقه</span>
         {/if}
-        <span>{selected.manifest.segments ?? 0} script lines</span>
-        {#if selected.manifest.elapsed_s}<span>{selected.manifest.elapsed_s}s</span>{/if}
+        <span>{selected.manifest.segments ?? 0} خط سناریو</span>
+        {#if selected.manifest.elapsed_s}<span>{selected.manifest.elapsed_s} ثانیه</span>{/if}
       </div>
 
       <table class="stages mono">
         <thead>
-          <tr><th scope="col">stage</th><th scope="col">status</th><th scope="col">detail</th></tr>
+          <tr><th scope="col">مرحله</th><th scope="col">وضعیت</th><th scope="col">جزئیات</th></tr>
         </thead>
         <tbody>
           {#each stages as stage (stage.name)}
             <tr class:failed={stage.status === 'failed'}>
-              <td>{stage.name}</td>
-              <td>{stage.status}</td>
-              <td class="detail">{stage.detail}</td>
+              <td>{stageLabel(stage.name)}</td>
+              <td>{statusLabel(stage.status)}</td>
+              <td class="detail" dir="auto">{stage.detail}</td>
             </tr>
           {/each}
         </tbody>
       </table>
 
       {#if selected.manifest.error}
-        <p class="mono err" role="alert">{selected.manifest.error}</p>
+        <p class="mono err" role="alert">خطای اجرا: <span dir="ltr">{selected.manifest.error}</span></p>
       {/if}
 
       {#if selected.manifest.simulated_llm}
-        <p class="mono hint">writer: simulated. this run is not evidence of real model writing.</p>
+        <p class="mono hint">نویسنده: شبیه‌سازی‌شده. این اجرا شاهد نگارش واقعی مدل نیست.</p>
       {/if}
 
       {#if selected.manifest.audio_status === 'skipped'}
-        <p class="mono hint">{selected.manifest.audio_reason ?? 'audio was skipped'}</p>
+        <p class="mono hint" dir="auto">{selected.manifest.audio_reason ?? 'صدا رد شد'}</p>
       {/if}
 
       {#if coverage.length > 0}
-        <h3 class="mono sub-h">coverage</h3>
+        <h3 class="mono sub-h">پوشش</h3>
         <ul class="coverage mono">
           {#each coverage as row, index (row.episode_id ?? index)}
             <li>
-              <span>{row.episode_id ?? `episode ${index + 1}`}</span>
-              <span>{row.total_required ?? 0} required · {row.missed ?? 0} missed</span>
+              <span>{row.episode_id ?? `اپیزود ${index + 1}`}</span>
+              <span>{row.total_required ?? 0} الزامی · {row.missed ?? 0} جامانده</span>
             </li>
           {/each}
         </ul>
       {/if}
 
       {#if selected.manifest.omissions && selected.manifest.omissions.length > 0}
-        <h3 class="mono sub-h">recorded cuts</h3>
+        <h3 class="mono sub-h">حذف‌های ثبت‌شده</h3>
         <ul class="cuts mono">
           {#each selected.manifest.omissions as line, index (index)}
             <li>{line}</li>
@@ -353,37 +430,37 @@
       {/if}
 
       {#if audio.length > 0}
-        <h3 class="mono sub-h">audio</h3>
+        <h3 class="mono sub-h">صدا</h3>
         <ul class="audio-list">
           {#each audio as entry (entry.episode_id)}
             <li class="audio-row">
               <div class="audio-meta mono">
                 <span>{entry.episode_id}</span>
                 <span>
-                  {entry.script_lines ?? 0} lines
+                  {entry.script_lines ?? 0} خط
                   {#if entry.qa?.duration_s}· {clockLabel(entry.qa.duration_s)}{/if}
                   {#if entry.qa?.mean_volume_db != null}· {entry.qa.mean_volume_db.toFixed(1)} dBFS{/if}
                 </span>
               </div>
-               <audio aria-label={`audio for ${entry.episode_id}`} controls preload="none" src={contentAudioUrl(selected.id, entry.episode_id)}></audio>
+               <audio aria-label={`صدای ${entry.episode_id}`} controls preload="none" src={contentAudioUrl(selected.id, entry.episode_id)}></audio>
             </li>
           {/each}
         </ul>
       {/if}
 
-      <h3 class="mono sub-h">artifacts</h3>
+      <h3 class="mono sub-h">خروجی‌ها</h3>
       <div class="links">
         {#if selected.stages.package?.status === 'done'}
-          <a class="link mono" href={contentArtifactUrl(selected.id, 'report')} target="_blank" rel="noopener">report</a>
+          <a class="link mono" href={contentArtifactUrl(selected.id, 'report')} target="_blank" rel="noopener">گزارش</a>
         {/if}
         {#each artifactKeys(selected) as key (key)}
-          <a class="link mono" href={contentArtifactUrl(selected.id, key)} target="_blank" rel="noopener">{key}</a>
+          <a class="link mono" href={contentArtifactUrl(selected.id, key)} target="_blank" rel="noopener">{artifactLabel(key)}</a>
         {/each}
       </div>
 
         <div class="actions">
           <button type="button" class="primary mono" onclick={resume} disabled={busy || active}>
-            {busy ? 'resuming...' : 'resume run'}
+            {busy ? 'در حال ادامه...' : 'ادامه اجرا'}
           </button>
         </div>
     </section>
@@ -414,7 +491,7 @@
     gap: var(--space-2);
     margin: 0;
     font-size: 1rem;
-    letter-spacing: 0.02em;
+    letter-spacing: 0;
   }
 
   .mode-row {
@@ -472,11 +549,10 @@
   .field-label {
     font-size: var(--ui-size);
     color: var(--ink-soft);
-    letter-spacing: 0.04em;
+    letter-spacing: 0;
   }
 
   textarea,
-  select,
   input {
     width: 100%;
     box-sizing: border-box;
@@ -488,6 +564,24 @@
     border-radius: var(--radius);
     padding: 8px 12px;
     min-height: 44px;
+  }
+
+  select {
+    width: 100%;
+    box-sizing: border-box;
+    font-family: var(--font-mono);
+    font-size: var(--ui-size);
+    color: var(--ink);
+    background-color: color-mix(in srgb, var(--ink) 3%, var(--paper));
+    border: 1px solid color-mix(in srgb, var(--ink) 16%, var(--line));
+    border-radius: var(--radius);
+    padding: 8px 12px;
+    padding-inline-end: 34px;
+    min-height: 44px;
+  }
+
+  .path-input {
+    text-align: start;
   }
 
   textarea {
@@ -564,7 +658,7 @@
     justify-content: space-between;
     gap: var(--space-3);
     flex-wrap: wrap;
-    text-align: left;
+    text-align: start;
     background: transparent;
     border: 1px solid transparent;
     border-radius: var(--radius);
@@ -602,7 +696,7 @@
     padding: 1px 6px;
     border-radius: var(--radius);
     font-size: var(--ui-size);
-    letter-spacing: 0.06em;
+    letter-spacing: 0;
   }
 
   .badge.status {
@@ -627,7 +721,7 @@
 
   .stages th,
   .stages td {
-    text-align: left;
+    text-align: start;
     padding: 4px 8px;
     border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
     vertical-align: top;
@@ -651,7 +745,7 @@
     margin: var(--space-2) 0 0;
     font-size: var(--ui-size);
     color: var(--ink-soft);
-    letter-spacing: 0.04em;
+    letter-spacing: 0;
   }
 
   .coverage,

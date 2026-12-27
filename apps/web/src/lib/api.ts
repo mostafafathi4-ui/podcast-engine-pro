@@ -134,8 +134,9 @@ export interface ProviderStatus {
   default?: string
 }
 
-export async function fetchProviders(): Promise<ProviderStatus> {
-  return await get<ProviderStatus>('/providers')
+let discovery: Promise<ProviderStatus> | undefined
+export function fetchProviders(): Promise<ProviderStatus> {
+  return discovery ??= get<ProviderStatus>('/providers').finally(() => { discovery = undefined })
 }
 
 export interface LlmProbeResult {
@@ -628,7 +629,7 @@ export async function renameJob(id: string, title: string): Promise<Job> {
 }
 
 export async function cancelJob(id: string): Promise<Job> {
-  const res = await fetch(`${API_BASE}/jobs/${id}`, { method: 'DELETE' })
+  const res = await fetch(`${API_BASE}/jobs/${id}/cancel`, { method: 'POST' })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   return (await res.json()) as Job
 }
@@ -694,14 +695,14 @@ export function jobEvents(
 }
 
 export function formatWaitMs(ms: number | null | undefined): string {
-  if (ms == null || ms <= 0) return 'moments'
+  if (ms == null || ms <= 0) return 'چند لحظه'
   const s = Math.round(ms / 1000)
-  if (s < 45) return `${s}s`
+  if (s < 45) return `${s} ثانیه`
   const m = Math.round(s / 60)
-  if (m < 60) return `${m} min`
+  if (m < 60) return `${m} دقیقه`
   const h = Math.floor(m / 60)
   const rem = m % 60
-  return rem ? `${h}h ${rem}min` : `${h}h`
+  return rem ? `${h} ساعت و ${rem} دقیقه` : `${h} ساعت`
 }
 
 
@@ -1403,6 +1404,16 @@ export async function getContentRun(id: string): Promise<ContentRun> {
 export async function listContentProfiles(): Promise<ContentProfile[]> {
   const data = await get<{ profiles: ContentProfile[] }>('/content/profiles')
   return data.profiles ?? []
+}
+
+export async function createDictationSession(): Promise<{ value: string; url: string; expires_in_seconds: number }> {
+  const res = await fetch(`${API_BASE}/speech/speechify/dictation-session`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ formatting_style: 'formal' }), cache: 'no-store',
+    signal: AbortSignal.timeout(25000),
+  })
+  if (!res.ok) await throwApiError(res, `HTTP ${res.status}`)
+  return await res.json() as { value: string; url: string; expires_in_seconds: number }
 }
 
 export async function createContentRun(body: {

@@ -51,7 +51,8 @@ def test_manifest_names_brand_icons():
     manifest_file = PUBLIC / "manifest.webmanifest"
     assert manifest_file.exists(), "Missing manifest.webmanifest"
     data = json.loads(manifest_file.read_text(encoding="utf-8"))
-    assert data.get("name") == "Vozonda"
+    assert data.get("name") == "وزوندا · ساخت پادکست"
+    assert data.get("lang") == "fa" and data.get("dir") == "rtl"
     icons = data.get("icons", [])
     icon_srcs = {i.get("src") for i in icons}
     assert "/icon-192.png" in icon_srcs, "Missing /icon-192.png in manifest"

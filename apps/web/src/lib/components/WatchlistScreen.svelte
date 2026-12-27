@@ -25,15 +25,15 @@
   }
 
   const FEED_TEMPLATES: { label: string; context: string; values: TemplateValues }[] = [
-    { label: 'morning dispatch', context: '2 hosts (m/f · serious + calm) · serious', values: { style: 'serious', format: 'dialog', hosts: 2, explicit: false, voices: { a: 'dylan', b: 'sohee', a_emotion: 'serious', b_emotion: 'calm' } } },
-    { label: 'feature story', context: '2 hosts (m/f · neutral + warm) · balanced', values: { style: 'balanced', format: 'dialog', hosts: 2, explicit: false, voices: { a: 'dylan', b: 'sohee', a_emotion: 'neutral', b_emotion: 'warm' } } },
-    { label: 'trio roundtable', context: '3 hosts (2m/1f · energetic + dramatic + serious) · clash', values: { style: 'clash', format: 'dialog', hosts: 3, explicit: false, voices: { a: 'dylan', b: 'sohee', c: 'uncle_fu', a_emotion: 'energetic', b_emotion: 'dramatic', c_emotion: 'serious' } } },
-    { label: 'tech roast', context: '2 hosts (m/f · cheerful + energetic) · tech roast', values: { style: 'tech_roast', format: 'dialog', hosts: 2, explicit: false, voices: { a: 'dylan', b: 'sohee', a_emotion: 'cheerful', b_emotion: 'energetic' } } },
-    { label: 'true crime dossier', context: '2 hosts (m/f · dramatic + serious) · true crime', values: { style: 'true_crime', format: 'dialog', hosts: 2, explicit: false, voices: { a: 'dylan', b: 'sohee', a_emotion: 'dramatic', b_emotion: 'serious' } } },
-    { label: 'explainer lab', context: '2 hosts (m/f · cheerful + warm) · eli5', values: { style: 'eli5', format: 'dialog', hosts: 2, explicit: false, voices: { a: 'dylan', b: 'sohee', a_emotion: 'cheerful', b_emotion: 'warm' } } },
-    { label: 'socratic dialogue', context: '2 hosts (m/f · serious + calm) · socrates', values: { style: 'socrates', format: 'dialog', hosts: 2, explicit: false, voices: { a: 'dylan', b: 'sohee', a_emotion: 'serious', b_emotion: 'calm' } } },
-    { label: 'solo audio essay', context: '1 host (f · calm) · balanced', values: { style: 'balanced', format: 'narration', hosts: 1, explicit: false, voices: { solo: 'sohee', solo_emotion: 'calm' } } },
-    { label: 'zen meditation', context: '1 host (f · calm) · meditation', values: { style: 'meditation', format: 'narration', hosts: 1, explicit: false, voices: { solo: 'sohee', solo_emotion: 'calm' } } }
+    { label: 'خبر صبحگاهی', context: 'دو گوینده، سریع و جدی', values: { style: 'serious', format: 'dialog', hosts: 2, explicit: false, voices: { a: 'dylan', b: 'sohee', a_emotion: 'serious', b_emotion: 'calm' } } },
+    { label: 'گزارش روایی', context: 'گفت‌وگوی دو نفرهٔ طبیعی', values: { style: 'balanced', format: 'dialog', hosts: 2, explicit: false, voices: { a: 'dylan', b: 'sohee', a_emotion: 'neutral', b_emotion: 'warm' } } },
+    { label: 'میزگرد سه‌نفره', context: 'سه گوینده در یک بحث پرشور', values: { style: 'clash', format: 'dialog', hosts: 3, explicit: false, voices: { a: 'dylan', b: 'sohee', c: 'uncle_fu', a_emotion: 'energetic', b_emotion: 'dramatic', c_emotion: 'serious' } } },
+    { label: 'طنز فناوری', context: 'دو گوینده، سریع و شوخ', values: { style: 'tech_roast', format: 'dialog', hosts: 2, explicit: false, voices: { a: 'dylan', b: 'sohee', a_emotion: 'cheerful', b_emotion: 'energetic' } } },
+    { label: 'پروندهٔ جنایی', context: 'گفت‌وگوی دو نفرهٔ نمایشی', values: { style: 'true_crime', format: 'dialog', hosts: 2, explicit: false, voices: { a: 'dylan', b: 'sohee', a_emotion: 'dramatic', b_emotion: 'serious' } } },
+    { label: 'توضیح ساده', context: 'دو گوینده همراه با مثال', values: { style: 'eli5', format: 'dialog', hosts: 2, explicit: false, voices: { a: 'dylan', b: 'sohee', a_emotion: 'cheerful', b_emotion: 'warm' } } },
+    { label: 'گفت‌وگوی سقراطی', context: 'دو گوینده و پرسش‌های عمیق', values: { style: 'socrates', format: 'dialog', hosts: 2, explicit: false, voices: { a: 'dylan', b: 'sohee', a_emotion: 'serious', b_emotion: 'calm' } } },
+    { label: 'جستار صوتی', context: 'یک راوی با سرعت ثابت', values: { style: 'balanced', format: 'narration', hosts: 1, explicit: false, voices: { solo: 'sohee', solo_emotion: 'calm' } } },
+    { label: 'مراقبه', context: 'یک راوی با لحن آرام', values: { style: 'meditation', format: 'narration', hosts: 1, explicit: false, voices: { solo: 'sohee', solo_emotion: 'calm' } } }
   ]
 
   let {
@@ -278,7 +278,8 @@
     if (!url || busy) return
     // scheme-less pastes are valid feeds behind https; native url
     // validation would block them silently (same fix as compose)
-    if (!/^https?:\/\//i.test(url)) {
+    if (/^npub1/i.test(url)) url = `nostr:bookmarks:${url}`
+    if (!/^https?:\/\//i.test(url) && !url.startsWith('nostr:bookmarks:')) {
       url = `https://${url}`
       feedUrl = url
     }
@@ -351,7 +352,7 @@
     error = ''
     try {
       const r = await onDigestNow(id)
-      digestMsg[id] = `digest rendering: ${r.sources.length} stories · find it in recent when done`
+      digestMsg[id] = `در حال ساخت گزیده از ${r.sources.length} مطلب؛ نتیجه در قسمت‌های اخیر نمایش داده می‌شود.`
     } catch (err) {
       digestMsg[id] = ''
       error = err instanceof Error ? err.message : 'digest render failed'
@@ -378,7 +379,7 @@
     const stories = e.digest_sources?.length
     const n = stories ?? '?'
     const min = e.duration_ms ? `${Math.round(e.duration_ms / 60000)} min` : '?'
-    return `last digest: ${n} stories · ${min}`
+    return `آخرین گزیده: ${n} مطلب · ${min}`
   }
 
   const episodeCountByWatchlist = $derived.by(() => {
@@ -422,23 +423,23 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<main>
+<div class="watchlist-screen">
   <section class="ess add-section" aria-labelledby="wf-add-h">
-    <h2 id="wf-add-h" class="mono ess-h"><Icon name="plus" size={18} /> watch a feed</h2>
-    <p class="mono sec-help">new articles turn into episodes automatically. fine-tune voices, style and digest mode anytime.</p>
+    <h2 id="wf-add-h" class="mono ess-h"><Icon name="plus" size={18} /> پایش خوراک</h2>
+    <p class="mono sec-help">مقاله‌های تازه خودکار به پادکست تبدیل می‌شوند. صدا، سبک و حالت گزیده را می‌توانید تغییر دهید.</p>
     <form class="add-form" onsubmit={submit} novalidate>
       <div class="add-row">
         <label class="mono field" style="flex:1;">
-          <span>feed link</span>
+          <span>نشانی خوراک</span>
           <input
             type="url"
             bind:value={feedUrl}
-            placeholder="https://example.com/feed.xml"
-            aria-label="Feed URL"
+            placeholder="نشانی خوراک یا شناسهٔ عمومی نوستر"
+            aria-label="نشانی خوراک یا نشانک‌های عمومی نوستر (npub)"
             required
           />
         </label>
-        <button type="submit" disabled={busy} class="mono submit">{busy ? '···' : 'add feed'}</button>
+        <button type="submit" disabled={busy} class="mono submit">{busy ? '···' : 'افزودن خوراک'}</button>
       </div>
       {#if addedMsg}
         <p class="mono added" role="status" aria-live="polite">✓ {addedMsg}</p>
@@ -450,16 +451,16 @@
   </section>
 
   <section class="ess" aria-labelledby="wf-list-h">
-    <h2 id="wf-list-h" class="mono ess-h"><Icon name="rss" size={18} /> watched feeds ({watchlists.length})</h2>
-    <p class="mono sec-help">every finished episode lands in your podcast feed. point any podcast app at the url.</p>
+    <h2 id="wf-list-h" class="mono ess-h"><Icon name="rss" size={18} /> خوراک‌های تحت پایش ({watchlists.length})</h2>
+    <p class="mono sec-help">قسمت‌های کامل در خوراک شما قرار می‌گیرند. نشانی را به برنامهٔ پادکست خود بدهید.</p>
     <div class="feed-out">
-      <span class="mono fo-lab"><Icon name="rss" size={14} /> podcast feed</span>
+      <span class="mono fo-lab"><Icon name="rss" size={14} /> خوراک پادکست</span>
       <span class="mono fo-url" title={feedXmlUrl}>{feedXmlUrl}</span>
-      <button class="link mono copy-btn" onclick={() => void copyFeed()}>{copiedFeed ? 'copied!' : 'copy'}</button>
+      <button class="link mono copy-btn" onclick={() => void copyFeed()}>{copiedFeed ? 'کپی شد' : 'کپی'}</button>
     </div>
     {#if watchlists.length === 0}
       <p class="mono note" role="status" aria-live="polite">
-        // nothing yet. <button class="link mono" onclick={goToAdd}>add a feed above</button>
+        هنوز خوراکی ندارید. <button class="link mono" onclick={goToAdd}>بالا یک خوراک اضافه کنید</button>
       </p>
     {:else}
       <ul class="shelf">
@@ -468,7 +469,7 @@
             <!-- Header: Domain, Path, Status Pill & Polling Status Badge -->
             <div class="card-head">
               <div class="card-title-group">
-                <span class="mono card-domain" title={w.feed_url}>{domainOf(w.feed_url)}</span>
+                <span class="mono card-domain" title={w.feed_url}>{w.feed_url.startsWith('nostr:bookmarks:') ? 'نشانک‌های نوستر' : domainOf(w.feed_url)}</span>
                 {#if pathOf(w.feed_url)}
                   <span class="mono card-path" title={w.feed_url}>{pathOf(w.feed_url)}</span>
                 {/if}
@@ -478,7 +479,7 @@
                   <span class="freshness-dot"></span>
                   {freshnessLabel(freshnessState(w))}
                 </span>
-                <span class="mono badge">{w.enabled ? 'polling on' : 'polling paused'}</span>
+                <span class="mono badge">{w.enabled ? 'پایش فعال' : 'پایش متوقف'}</span>
               </div>
             </div>
 
@@ -487,19 +488,19 @@
               <div class="card-tags">
                 <span class="tag-pill">{w.style}</span>
                 <span class="tag-pill">{w.format === 'dialog' ? `${w.hosts} hosts` : 'narrator'}</span>
-                <span class="tag-pill">lang: {w.language}</span>
-                <span class="tag-pill">{w.digest_mode ? `digest: ${w.digest_count ?? 3} stories` : 'per story'}</span>
-                <span class="tag-pill">{episodeCountByWatchlist.get(w.id) ?? 0} eps</span>
+                <span class="tag-pill">زبان: {w.language}</span>
+                <span class="tag-pill">{w.digest_mode ? `گزیده: ${w.digest_count ?? 3} مطلب` : 'جداگانه'}</span>
+                <span class="tag-pill">{episodeCountByWatchlist.get(w.id) ?? 0} قسمت</span>
               </div>
               <span class="time-readout" role="status" aria-live="polite">
-                checked {dateLabel(w.last_checked)} · added {dateLabel(w.created_at)}
+                بررسی‌شده {dateLabel(w.last_checked)} · افزوده شد {dateLabel(w.created_at)}
               </span>
             </div>
 
             <div class="feed-out mono" style="margin-top: var(--space-2);">
-              <span class="fo-lab"><Icon name="rss" size={12} /> show rss</span>
+              <span class="fo-lab"><Icon name="rss" size={12} /> خوراک برنامه</span>
               <span class="fo-url" title={watchlistShowFeedUrl(w)}>{watchlistShowFeedUrl(w)}</span>
-              <button class="link mono copy-btn" onclick={() => void copyWatchlistFeed(w)}>{copiedWatchlistFeed === w.id ? 'copied!' : 'copy'}</button>
+              <button class="link mono copy-btn" onclick={() => void copyWatchlistFeed(w)}>{copiedWatchlistFeed === w.id ? 'کپی شد' : 'کپی'}</button>
             </div>
 
             {#if w.last_error}
@@ -510,12 +511,12 @@
             {#if w.digest_mode && lastDigestByWatchlist.get(w.id)}
               {@const d = lastDigestByWatchlist.get(w.id)!}
               <div class="dh-latest-bar">
-                <span class="mono dh-latest-label">latest digest:</span>
+                <span class="mono dh-latest-label">تازه‌ترین گزیده:</span>
                 <button
                   type="button"
                   class="link mono dh-latest-play"
                   onclick={() => onResume(d)}
-                  aria-label={`Play latest digest: ${d.title || 'Digest'}`}
+                  aria-label={`پخش آخرین گزیده: ${d.title || 'گزیده'}`}
                 >
                   <Icon name="playtri" size={11} />
                   <span class="dh-latest-title">{d.title || 'latest digest'}</span>
@@ -531,7 +532,7 @@
             <div class="card-actions">
               <button type="button" class="action-btn mono" onclick={() => openTuneModal(w)}>
                 <Icon name="sliders" size={13} />
-                <span>tune feed</span>
+                <span>تنظیم خوراک</span>
               </button>
               {#if w.digest_mode}
                 <button
@@ -541,7 +542,7 @@
                   onclick={() => void renderDigest(w.id)}
                 >
                   <Icon name="layers" size={13} />
-                  <span>{digestBusy === w.id ? 'bundling…' : `generate digest (${w.digest_count ?? 3})`}</span>
+                  <span>{digestBusy === w.id ? 'در حال ترکیب…' : `ساخت گزیده (${w.digest_count ?? 3})`}</span>
                 </button>
               {/if}
               <button
@@ -551,7 +552,7 @@
                 disabled={checking === w.id}
               >
                 <Icon name="refresh" size={13} />
-                <span>{checking === w.id ? 'syncing…' : 'sync feed'}</span>
+                <span>{checking === w.id ? 'در حال همگام‌سازی…' : 'همگام‌سازی خوراک'}</span>
               </button>
               <button
                 type="button"
@@ -562,7 +563,7 @@
                 onclick={() => void toggle(w.id, !w.enabled)}
               >
                 <Icon name={w.enabled ? 'pausebars' : 'playtri'} size={12} />
-                <span>{w.enabled ? 'pause polling' : 'resume polling'}</span>
+                <span>{w.enabled ? 'توقف موقت پایش' : 'ادامهٔ پایش'}</span>
               </button>
               <button
                 type="button"
@@ -570,7 +571,7 @@
                 onclick={() => void del(w.id)}
               >
                 <Icon name="trash" size={13} />
-                <span>unwatch</span>
+                <span>توقف پایش</span>
               </button>
             </div>
             {#if digestMsg[w.id]}
@@ -584,16 +585,16 @@
 
   <section class="ess" aria-labelledby="wf-auto-h">
     <div class="sec-head-row">
-      <h2 id="wf-auto-h" class="mono ess-h"><Icon name="playtri" size={18} /> auto episodes ({autoEpisodes.length})</h2>
+      <h2 id="wf-auto-h" class="mono ess-h"><Icon name="playtri" size={18} /> قسمت‌های خودکار ({autoEpisodes.length})</h2>
       {#if onLibrary && autoEpisodes.length > 5}
         <button type="button" class="link mono sec-head-link" onclick={onLibrary}>
-          view all in library ({autoEpisodes.length}) →
+          نمایش همه در کتابخانه ({autoEpisodes.length}) →
         </button>
       {/if}
     </div>
-    <p class="mono sec-help">rendered from your feeds automatically. showing the 5 most recent.</p>
+    <p class="mono sec-help">پنج قسمت تازهٔ ساخته‌شده از خوراک‌ها.</p>
     {#if autoEpisodes.length === 0}
-      <p class="mono note">// no auto-rendered episodes yet. add a feed or sync above.</p>
+      <p class="mono note">هنوز قسمتی ساخته نشده است. خوراک اضافه کنید یا همگام‌سازی را بزنید.</p>
     {:else}
       <ul class="shelf">
         {#each recentAutoEpisodes as e (e.id)}
@@ -601,7 +602,7 @@
             <button
               class="entry"
               onclick={() => onResume(e)}
-              aria-label={`Play auto episode: ${e.title || 'Untitled'}`}
+              aria-label={`پخش قسمت خودکار: ${e.title || 'بدون عنوان'}`}
             >
               <div class="etitle">{e.title || 'untitled episode'}</div>
               {#if e.description}
@@ -624,13 +625,13 @@
         <div class="more-row">
           <button type="button" class="action-btn mono" onclick={onLibrary}>
             <Icon name="history" size={13} />
-            <span>view all {autoEpisodes.length} episodes in library →</span>
+            <span>نمایش همهٔ {autoEpisodes.length} قسمت‌ها در کتابخانه ←</span>
           </button>
         </div>
       {/if}
     {/if}
   </section>
-</main>
+</div>
 
 {#if activeTuneFeed}
   <div class="tune-overlay" onclick={(e) => { if (e.target === e.currentTarget) closeTuneModal() }} role="presentation">
@@ -645,12 +646,12 @@
         <div class="td-title-group">
           <h2 id="tune-modal-h" class="mono td-title">
             <Icon name="sliders" size={18} />
-            tune feed · {domainOf(activeTuneFeed.feed_url)}
+            تنظیم خوراک · {domainOf(activeTuneFeed.feed_url)}
           </h2>
           <span class="mono td-url" title={activeTuneFeed.feed_url}>{activeTuneFeed.feed_url}</span>
         </div>
-        <button type="button" class="link mono td-close" onclick={closeTuneModal} aria-label="Close settings">
-          ✕ close
+        <button type="button" class="link mono td-close" onclick={closeTuneModal} aria-label="بستن تنظیمات">
+          بستن
         </button>
       </div>
 
@@ -664,7 +665,7 @@
             disabled={checking === activeTuneFeed.id}
           >
             <Icon name="refresh" size={13} />
-            <span>{checking === activeTuneFeed.id ? 'syncing…' : 'sync feed'}</span>
+            <span>{checking === activeTuneFeed.id ? 'در حال همگام‌سازی…' : 'همگام‌سازی خوراک'}</span>
           </button>
           <button
             type="button"
@@ -675,7 +676,7 @@
             onclick={() => void toggle(activeTuneFeed!.id, !activeTuneFeed!.enabled)}
           >
             <Icon name={activeTuneFeed.enabled ? 'pausebars' : 'playtri'} size={12} />
-            <span>{activeTuneFeed.enabled ? 'pause polling' : 'resume polling'}</span>
+            <span>{activeTuneFeed.enabled ? 'توقف موقت پایش' : 'ادامهٔ پایش'}</span>
           </button>
           <button
             type="button"
@@ -683,14 +684,14 @@
             onclick={() => { const id = activeTuneFeed!.id; closeTuneModal(); void del(id); }}
           >
             <Icon name="trash" size={13} />
-            <span>unwatch feed</span>
+            <span>توقف پایش خوراک</span>
           </button>
         </div>
 
         <!-- 2. Templates Section -->
         <section class="ess td-section" aria-labelledby="td-tpl-h">
-          <h3 id="td-tpl-h" class="mono ess-h"><Icon name="template" size={16} /> template</h3>
-          <p class="mono td-help">a template prefills style, format and voices for this feed; engine and pacing follow your global settings.</p>
+          <h3 id="td-tpl-h" class="mono ess-h"><Icon name="template" size={16} /> الگو</h3>
+          <p class="mono td-help">الگو، سبک و صدا و قالب را تعیین می‌کند. موتور و سرعت از تنظیمات اصلی می‌آیند.</p>
           <TemplateTiles
             activeEngine={meta?.runtime?.tts_engine ?? 'qwen_tts'}
             onPick={(v) => {
@@ -740,27 +741,27 @@
 
         <!-- 4. Render Mode Section: Instant (1:1) vs Digest Bundle -->
         <section class="ess td-section" aria-labelledby="td-mode-h">
-          <h3 id="td-mode-h" class="mono ess-h"><Icon name="brain" size={16} /> render mode</h3>
-          <div class="seg" role="radiogroup" aria-label="Render mode">
+          <h3 id="td-mode-h" class="mono ess-h"><Icon name="brain" size={16} /> حالت ساخت</h3>
+          <div class="seg" role="radiogroup" aria-label="حالت ساخت">
             <button
               type="button"
               role="radio"
               aria-checked={!activeTuneValues.digest_mode}
               class:sel={!activeTuneValues.digest_mode}
               onclick={() => (activeTuneValues.digest_mode = false)}
-            >per story</button>
+            >جداگانه</button>
             <button
               type="button"
               role="radio"
               aria-checked={activeTuneValues.digest_mode}
               class:sel={activeTuneValues.digest_mode}
               onclick={() => (activeTuneValues.digest_mode = true)}
-            >digest bundle</button>
+            >گزیدهٔ چندموضوعی</button>
           </div>
           {#if activeTuneValues.digest_mode}
             <div class="mode-bundle-box">
-              <span class="mono mode-count-title">stories per digest:</span>
-              <div class="seg" role="radiogroup" aria-label="Stories per digest">
+              <span class="mono mode-count-title">تعداد مطلب در هر گزیده:</span>
+              <div class="seg" role="radiogroup" aria-label="تعداد مطلب">
                 {#each [2, 3, 4, 5] as n (n)}
                   <button
                     type="button"
@@ -768,32 +769,32 @@
                     aria-checked={activeTuneValues.digest_count === n}
                     class:sel={activeTuneValues.digest_count === n}
                     onclick={() => (activeTuneValues.digest_count = n)}
-                  >{n} stories</button>
+                  >{n} مطلب</button>
                 {/each}
               </div>
             </div>
-            <p class="mono td-help">bundles up to {activeTuneValues.digest_count} new articles into a single multi-story overview episode.</p>
+            <p class="mono td-help">ترکیب حداکثر {activeTuneValues.digest_count} مطلب جدید در یک قسمت.</p>
           {:else}
-            <p class="mono td-help">renders each new article individually as its own separate podcast episode.</p>
+            <p class="mono td-help">برای هر مطلب یک قسمت جدا ساخته می‌شود.</p>
           {/if}
         </section>
 
         <!-- 5. Show reach: episodes inherit the show's reach -->
         <section class="ess td-section" aria-labelledby="td-show-h">
-          <h3 id="td-show-h" class="mono ess-h"><Icon name="rss" size={16} /> show</h3>
+          <h3 id="td-show-h" class="mono ess-h"><Icon name="rss" size={16} /> برنامه</h3>
           <label class="mono field">
-            <span>show</span>
+            <span>برنامه</span>
             <select
               bind:value={activeTuneValues.show_slug}
-              aria-label="Show"
+              aria-label="برنامه"
             >
-              <option value="">none</option>
+              <option value="">هیچ‌کدام</option>
               {#each shows as s (s.slug)}
                 <option value={s.slug === 'default' ? 'default' : s.slug.replace(/^s/, '')}>{s.name}</option>
               {/each}
             </select>
           </label>
-          <p class="mono td-help">episodes inherit the show's reach (rss, nostr) from settings · shows</p>
+          <p class="mono td-help">انتشار از تنظیمات برنامه پیروی می‌کند.</p>
         </section>
 
         <!-- 5. Save Feed Settings Action Bar -->
@@ -804,20 +805,20 @@
             disabled={savingSettings === activeTuneFeed.id}
             onclick={() => void saveActiveTune()}
           >
-            {savingSettings === activeTuneFeed.id ? 'saving…' : 'save feed settings'}
+            {savingSettings === activeTuneFeed.id ? 'در حال ذخیره…' : 'ذخیرهٔ تنظیمات خوراک'}
           </button>
           {#if activeSaveMsg}
             <span class="mono td-save-msg" role="status" aria-live="polite">{activeSaveMsg}</span>
           {/if}
-          <button type="button" class="link mono" onclick={closeTuneModal}>done</button>
+          <button type="button" class="link mono" onclick={closeTuneModal}>تأیید</button>
         </div>
 
         <!-- 5. Link to Advanced Settings -->
         <div class="settings-cta-row">
           <button type="button" class="settings-cta mono" onclick={() => { closeTuneModal(); onSettings(); }} aria-expanded="false">
-            <Icon name="sliders" size={18} /> advanced settings
+            <Icon name="sliders" size={18} /> تنظیمات پیشرفته
           </button>
-          <span class="mono cta-hint">sources · script · voice · shows · player · system</span>
+          <span class="mono cta-hint">منابع · متن · صدا · برنامه‌ها · پخش · سیستم</span>
         </div>
       </div>
     </div>
@@ -828,7 +829,7 @@
   /* this main nests inside App.svelte's main, which already applies
      max-width and padding - adding our own made the whole page narrower
      than compose (double constraint). stay unconstrained here. */
-  main {
+  .watchlist-screen {
     max-width: none;
     margin: 0;
     padding: 0;

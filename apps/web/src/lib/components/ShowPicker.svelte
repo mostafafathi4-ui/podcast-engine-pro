@@ -54,15 +54,15 @@
   const who = $derived.by(() => {
     const n = names.filter(Boolean)
     const many = sourceCount >= 2
-    const what = sourceCount === 2 ? 'both sources' : `all ${sourceCount} sources`
+    const what = sourceCount === 2 ? 'هر دو منبع' : `هر ${sourceCount} منبع`
     if (n.length <= 1) {
-      return { lead: n[0] ?? 'one voice', verb: many ? `reads ${what} to you` : 'reads it to you', rest: [] as string[] }
+      return { lead: n[0] ?? 'یک راوی', verb: many ? `${what} را می‌خواند` : 'متن را می‌خواند', rest: [] as string[] }
     }
-    const verb = !many ? 'talk it through' : selectedId === 'digest' ? 'take one story per source' : `talk through ${what}`
+    const verb = !many ? 'گفت‌وگو می‌کنند' : selectedId === 'digest' ? 'از هر منبع یک موضوع را بررسی می‌کنند' : `دربارهٔ ${what} گفت‌وگو می‌کنند`
     return { lead: n[0], verb, rest: n.slice(1) }
   })
 
-  const minutesText = $derived(`about ${Math.round(minutes)} ${Math.round(minutes) === 1 ? 'minute' : 'minutes'}`)
+  const minutesText = $derived(`حدود ${Math.round(minutes)} دقیقه`)
 
   // sample: honest about voices that differ from what this engine will produce
   const sampleOtherVoices = $derived(!!selected?.sample && selected.sample.engine !== engine)
@@ -101,10 +101,10 @@
 </script>
 
 <section class="ess show-section" aria-labelledby="show-h">
-  <h2 id="show-h" class="mono ess-h"><Icon name="style" size={18} /> show</h2>
-  <p class="mono help">pick how it should sound.</p>
+  <h2 id="show-h" class="mono ess-h"><Icon name="style" size={18} /> برنامه</h2>
+  <p class="mono help">صدای پادکست را انتخاب کنید.</p>
 
-  <div class="format-cards" role="radiogroup" aria-label="Show">
+  <div class="format-cards" role="radiogroup" aria-label="برنامه">
     {#each visible as s (s.id)}
       <button
         type="button"
@@ -122,32 +122,32 @@
   </div>
 
   <button type="button" class="link mono all-toggle" aria-expanded={showAll} onclick={toggleAll}>
-    {showAll ? 'show fewer' : `show all ${SHOWS.length}`}
+    {showAll ? 'نمایش کمتر' : `نمایش همهٔ ${SHOWS.length} الگو`}
   </button>
 
   <div class="summary" aria-live="polite">
     <p class="sum-line">
       <span class="sum-ic"><Icon name="voices" size={16} /></span>
       <span>
-        <b class="va">{who.lead}</b>{#each who.rest as n, i (i)}{i === who.rest.length - 1 ? ' and ' : ', '}<b class={i === 0 ? 'vb' : 'vc'}>{n}</b>{/each}
+        <b class="va">{who.lead}</b>{#each who.rest as n, i (i)}{i === who.rest.length - 1 ? ' و ' : '، '}<b class={i === 0 ? 'vb' : 'vc'}>{n}</b>{/each}
         {who.verb}
         <span class="dot">·</span> {paceWord(speed)}
         <span class="dot">·</span> {minutesText}
         {#if review || reviewScript}
-          <span class="dot">·</span> script comes to you first
+          <span class="dot">·</span> ابتدا متن را بازبینی کنید
         {/if}
       </span>
     </p>
     <div class="actions">
       {#if selected?.sample}
         <button type="button" class="sample-btn mono" class:playing onclick={toggleSample}
-          aria-label={playing ? `stop the ${selected.label} sample` : `hear a ${selected.label} sample`}>
+          aria-label={playing ? `توقف نمونهٔ ${selected.label}` : `شنیدن نمونهٔ ${selected.label}`}>
           <Icon name={playing ? 'pausebars' : 'playtri'} size={14} />
-          <span>{playing ? 'stop' : 'hear a'} <b>{selected.label}</b> sample{#if sampleOtherVoices}<span class="other">, other voices</span>{/if}</span>
+          <span>{playing ? 'توقف نمونهٔ' : 'شنیدن نمونهٔ'} <b>{selected.label}</b>{#if sampleOtherVoices}<span class="other">، صداهای دیگر</span>{/if}</span>
         </button>
       {/if}
       <button type="button" class="link mono customize-link" onclick={onCustomize}>
-        <Icon name="sliders" size={14} /> this episode: length, style, voices, script
+        <Icon name="sliders" size={14} /> مدت، سبک، صدا و متن این قسمت
       </button>
     </div>
   </div>

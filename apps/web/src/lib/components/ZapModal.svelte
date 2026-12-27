@@ -1,30 +1,19 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
-  import { getActiveIdentity, hasNip07Extension } from '../nostr'
+  import { hasNip07Extension } from '../nostr'
   import {
     PRESET_SATS,
     DEFAULT_RELAYS,
     MAX_COMMENT,
     isValidLightningAddress,
-    fetchLnurlPayParams,
-    validateLnurlForZap,
-    satsToMsats,
-    buildZapRequest,
-    signZapRequest,
-    buildCallbackUrl,
-    fetchInvoice,
+    prepareBoost,
     hasWebLN,
-    hasNWC,
+    hasLegacyConnection,
     payWithWebLN,
-    payWithNWC,
-    getNWCUri,
-    setNWCUri,
     clearNWCUri,
-    isValidNWCUri,
     copyInvoice,
     openLightningUri,
     listenForZapReceipts,
-    isValidBolt11,
     recordEpisodeBoost
   } from '../zaps'
 
@@ -57,40 +46,37 @@
   let comment = $state<string>('')
 
   let weblnActive = $state(false)
-  let nwcActive = $state(false)
-  let showNwcConfig = $state(false)
-  let nwcInput = $state('')
-  let nwcError = $state('')
+  let legacy = $state(false)
+  let receiptSeen = $state(false)
+  let generation = 0
 
   $effect(() => {
     if (open) {
+      reset()
+      customSats = ''
       if (initialSats) sats = initialSats
-      if (initialComment) comment = initialComment
+      comment = initialComment
       weblnActive = hasWebLN()
-      nwcActive = hasNWC()
-      if (nwcActive) nwcInput = getNWCUri() ?? ''
+      legacy = hasLegacyConnection()
+      return () => { generation++; stopListening?.() }
     }
   })
   let busy = $state(false)
   let error = $state('')
-  let step = $state<'idle' | 'fetching' | 'signing' | 'invoice' | 'pay' | 'waiting' | 'confirmed'>('idle')
+  let step = $state<'idle' | 'invoice' | 'pay' | 'waiting' | 'unknown' | 'confirmed'>('idle')
   let invoice = $state<string>('')
-  let zapConfirmed = $state(false)
   let zapAmount = $state<number | null>(null)
   let stopListening: (() => void) | null = null
   let copied = $state(false)
 
   const effectiveSats = $derived.by(() => {
-    if (customSats.trim()) {
-      const n = Number(customSats.trim())
-      if (!Number.isNaN(n) && n > 0) return Math.round(n)
-    }
+    if (customSats.trim()) return /^\d+$/.test(customSats) ? Number(customSats) : 0
     return sats
   })
 
   const commentLen = $derived(comment.length)
   const canZap = $derived(
-    !!lightningAddress && isValidLightningAddress(lightningAddress) && effectiveSats > 0 && commentLen <= MAX_COMMENT && !busy && step !== 'confirmed'
+    isValidLightningAddress(lightningAddress) && Number.isSafeInteger(effectiveSats * 1000) && effectiveSats > 0 && commentLen <= MAX_COMMENT && !busy && step === 'idle'
   )
 
   function closeIfBackdrop(e: MouseEvent) {
@@ -98,13 +84,9 @@
   }
 
   function handleClose() {
+    generation++
     stopListening?.()
     stopListening = null
-    showNwcConfig = false
-    nwcError = ''
-    if (step !== 'waiting' && step !== 'pay') {
-      // reset only if not in payment flow? keep invoice for copy
-    }
     onClose()
   }
 
@@ -113,30 +95,11 @@
     error = ''
     step = 'idle'
     invoice = ''
-    zapConfirmed = false
+    receiptSeen = false
     zapAmount = null
     copied = false
     stopListening?.()
     stopListening = null
-  }
-
-  function handleSaveNwc() {
-    nwcError = ''
-    const uri = nwcInput.trim()
-    if (!isValidNWCUri(uri)) {
-      nwcError = 'invalid NWC URI (must start with nostr+walletconnect://)'
-      return
-    }
-    setNWCUri(uri)
-    nwcActive = true
-    showNwcConfig = false
-  }
-
-  function handleDisconnectNwc() {
-    clearNWCUri()
-    nwcInput = ''
-    nwcActive = false
-    showNwcConfig = false
   }
 
   function handleOpenFaqGuide(e: MouseEvent) {
@@ -149,196 +112,52 @@
     }, 80)
   }
 
-  $effect(() => {
-    if (open) {
-      // when modal opens, reset to idle unless we show confirmed
-      if (step === 'confirmed') reset()
-      error = ''
-      // if recipientPubkey not provided, try to derive from LNURL fetch later
-    } else {
-      // keep state for a moment, but clean up relay
-      stopListening?.()
-    }
-  })
-
   async function startZap() {
+    if (!canZap) return
+    const version = ++generation
+    const id = jobId, amount = effectiveSats, note = comment, at = timestampSeconds
+    const target = lightningAddress
+    const active = () => version === generation && open && jobId === id && target === lightningAddress
     error = ''
-    const addr = lightningAddress.trim()
-    if (!isValidLightningAddress(addr)) { error = 'invalid lightning address'; return }
-    if (effectiveSats <= 0) { error = 'pick an amount'; return }
-    if (comment.length > MAX_COMMENT) { error = `comment too long (max ${MAX_COMMENT})`; return }
-
-    const active = getActiveIdentity()
-    const senderPubkey = active?.pubkey ?? ''
-    // Allow anon zap with ephemeral? For now require signer for NIP-57 signed zap
-    // If no signer, we will create unsigned zap and still request invoice (some LNURL allow anon)
-    // But spec says zap request must be signed. So warn if no extension.
-    const msats = satsToMsats(effectiveSats)
-
     busy = true
-    step = 'fetching'
+    step = 'invoice'
     try {
-      const params = await fetchLnurlPayParams(addr)
-      const zapErr = validateLnurlForZap(params)
-      if (zapErr) throw new Error(zapErr)
-      if (msats < params.minSendable || msats > params.maxSendable) {
-        throw new Error(`amount ${msats} msats outside range [${params.minSendable}, ${params.maxSendable}]`)
-      }
-      const allow = params.commentAllowed ?? MAX_COMMENT
-      if (comment.length > allow) throw new Error(`comment too long (allowed ${allow})`)
-
-      const recipient = params.nostrPubkey ?? recipientPubkey
-      if (!recipient || !/^[0-9a-f]{64}$/i.test(recipient)) throw new Error('missing recipient pubkey for zap')
-
-      step = 'signing'
-      let zapJson: string
-      if (hasNip07Extension() && senderPubkey && /^[0-9a-f]{64}$/i.test(senderPubkey)) {
-        const template = buildZapRequest({
-          senderPubkey,
-          recipientPubkey: recipient,
-          amountMsats: msats,
-          relays,
-          content: comment,
-          lnurl: addr,
-          eventId: jobId && /^[0-9a-f]{64}$/i.test(jobId) ? jobId : undefined
-        })
-        const signed = await signZapRequest(template)
-        zapJson = JSON.stringify(signed)
-      } else {
-        // anonymous or read-only: build unsigned template and use as nostr param
-        // Some providers accept unsigned? We still send a minimal request without sig
-        // For compliance, we warn and send unsigned
-        const template = buildZapRequest({
-          senderPubkey: senderPubkey && /^[0-9a-f]{64}$/i.test(senderPubkey) ? senderPubkey : '0'.repeat(64),
-          recipientPubkey: recipient,
-          amountMsats: msats,
-          relays,
-          content: comment,
-          lnurl: addr,
-          eventId: jobId && /^[0-9a-f]{64}$/i.test(jobId) ? jobId : undefined
-        })
-        // mark as unsigned but still valid JSON; LNURL server may accept
-        zapJson = JSON.stringify(template)
-        if (!hasNip07Extension()) {
-          // continue with unsigned, but note in error if needed
+      const eventId = /^[0-9a-f]{64}$/i.test(id) ? id : undefined
+      const result = await prepareBoost(target, amount, note, relays, recipientPubkey, eventId)
+      if (!active()) return
+      if (!weblnActive) {
+        invoice = result.pr
+        step = 'waiting'
+        if (result.signed) {
+          stopListening = listenForZapReceipts(relays, { recipientPubkey: result.recipient, eventId }, receipt => {
+            if (active() && receipt.bolt11 === invoice) {
+              receiptSeen = true
+              stopListening?.()
+            }
+          })
         }
+        return
       }
-
-      step = 'invoice'
-      const callbackUrl = buildCallbackUrl(params.callback, msats, zapJson, comment || undefined)
-      const inv = await fetchInvoice(callbackUrl)
-      invoice = inv.pr
-      if (!isValidBolt11(invoice)) throw new Error('invalid bolt11 returned')
-
       step = 'pay'
-      // try WebLN auto-pay, then NWC auto-pay
-      if (hasWebLN()) {
-        try {
-          await payWithWebLN(invoice)
-          // payment sent, now wait for receipt
-          step = 'waiting'
-          startReceiptListener(recipient, jobId)
-          return
-        } catch (e) {
-          // WebLN failed, fall back to manual
-          error = `WebLN: ${e instanceof Error ? e.message : String(e)} - copy invoice below`
-          step = 'pay'
-        }
-      } else if (hasNWC()) {
-        try {
-          await payWithNWC(invoice)
-          step = 'waiting'
-          startReceiptListener(recipient, jobId)
-          return
-        } catch (e) {
-          error = `NWC: ${e instanceof Error ? e.message : String(e)} - copy invoice below`
-          step = 'pay'
-        }
+      await payWithWebLN(result.pr, active)
+      if (id) recordEpisodeBoost({ id: `boost-${Date.now()}`, episodeId: id, sats: amount,
+        comment: note, timestampSeconds: at, createdAt: Date.now() })
+      if (!active()) return
+      zapAmount = amount
+      step = 'confirmed'
+      onZapSuccess?.(amount, note, at)
+    } catch {
+      if (!active()) return
+      if (step === 'pay') {
+        step = 'unknown'
+        error = 'payment unconfirmed. check your wallet before sending again.'
       } else {
-        step = 'pay'
+        error = 'صورت‌حساب در دسترس نیست. نشانی، مبلغ و دیدگاه را بررسی کنید.'
+        step = 'idle'
       }
-
-      // start listening even before manual pay, so confirmation appears after they pay externally
-      startReceiptListener(recipient, jobId)
-      if (step === 'pay') step = 'waiting'
-
-    } catch (e) {
-      error = e instanceof Error ? e.message : String(e)
-      step = 'idle'
     } finally {
-      busy = false
+      if (active()) busy = false
     }
-  }
-
-  function startReceiptListener(recipient: string, eventId?: string) {
-    stopListening?.()
-    zapConfirmed = false
-    const watchRelays = relays.length ? relays : DEFAULT_RELAYS
-    stopListening = listenForZapReceipts(
-      watchRelays,
-      { recipientPubkey: recipient, eventId: eventId && /^[0-9a-f]{64}$/i.test(eventId) ? eventId : undefined },
-      (receipt) => {
-        // basic check: receipt bolt11 matches our invoice or amount matches
-        if (receipt.bolt11 && receipt.bolt11 === invoice) {
-          zapConfirmed = true
-          zapAmount = receipt.amountMsats ? Math.round(receipt.amountMsats / 1000) : effectiveSats
-          step = 'confirmed'
-          stopListening?.()
-          if (jobId) {
-            recordEpisodeBoost({
-              id: `boost-${Date.now()}`,
-              episodeId: jobId,
-              sats: zapAmount ?? effectiveSats,
-              comment,
-              timestampSeconds,
-              createdAt: Date.now()
-            })
-          }
-          if (onZapSuccess) onZapSuccess(zapAmount ?? effectiveSats, comment, timestampSeconds)
-        } else if (receipt.amountMsats && Math.abs(receipt.amountMsats - satsToMsats(effectiveSats)) < 1000) {
-          // amount close enough
-          zapConfirmed = true
-          zapAmount = Math.round(receipt.amountMsats / 1000)
-          step = 'confirmed'
-          stopListening?.()
-          if (jobId) {
-            recordEpisodeBoost({
-              id: `boost-${Date.now()}`,
-              episodeId: jobId,
-              sats: zapAmount ?? effectiveSats,
-              comment,
-              timestampSeconds,
-              createdAt: Date.now()
-            })
-          }
-          if (onZapSuccess) onZapSuccess(zapAmount ?? effectiveSats, comment, timestampSeconds)
-        } else if (!receipt.bolt11) {
-          // any receipt for this recipient counts as confirmation in MVP
-          zapConfirmed = true
-          zapAmount = effectiveSats
-          step = 'confirmed'
-          stopListening?.()
-          if (jobId) {
-            recordEpisodeBoost({
-              id: `boost-${Date.now()}`,
-              episodeId: jobId,
-              sats: effectiveSats,
-              comment,
-              timestampSeconds,
-              createdAt: Date.now()
-            })
-          }
-          if (onZapSuccess) onZapSuccess(effectiveSats, comment, timestampSeconds)
-        }
-      },
-      () => { void 0 }
-    )
-    // auto-timeout after 90s
-    setTimeout(() => {
-      if (step === 'waiting' && !zapConfirmed) {
-        // keep waiting, but show hint
-      }
-    }, 90000)
   }
 
   async function handleCopy() {
@@ -360,116 +179,83 @@
   <div class="overlay" role="presentation" onclick={closeIfBackdrop}>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="zap-title">
       <div class="modal-head">
-        <h2 id="zap-title" class="mono"><Icon name="zap" size={16} /> boost episode (nostr zap)</h2>
-        <button class="close mono" onclick={handleClose} aria-label="Close">close</button>
+        <h2 id="zap-title" class="mono"><Icon name="zap" size={16} /> حمایت در نوستر</h2>
+        <button class="close mono" onclick={handleClose} aria-label="بستن">بستن</button>
       </div>
 
       {#if step === 'confirmed'}
         <div class="confirmed" role="status" aria-live="polite">
           <div class="confirmed-icon"><Icon name="check" size={22} /></div>
-          <p class="mono confirmed-text">boost confirmed{zapAmount ? ` · ${zapAmount} sats` : ''}</p>
-          <p class="mono confirmed-sub">receipt kind 9735 seen on relays. Thanks for the value.</p>
-          <button class="primary mono" onclick={handleClose}>done</button>
+          <p class="mono confirmed-text">حمایت تأیید شد{zapAmount ? ` · ${zapAmount} ساتوشی` : ''}</p>
+          <p class="mono confirmed-sub">گزارش پرداخت WebLN</p>
+          <button class="primary mono" onclick={handleClose}>تأیید</button>
         </div>
       {:else}
-        <div class="wallet-bar mono" class:wallet-bar-ok={weblnActive || nwcActive}>
+        <div class="wallet-bar mono" class:wallet-bar-ok={weblnActive}>
           {#if weblnActive}
             <span class="status-dot green" aria-hidden="true"></span>
-            <span class="wallet-status-txt">WebLN active · 1-click zap ready</span>
-          {:else if nwcActive}
-            <span class="status-dot green" aria-hidden="true"></span>
-            <span class="wallet-status-txt">NWC connected · remote zap ready</span>
-            <button type="button" class="wallet-bar-btn mono" onclick={handleDisconnectNwc}>disconnect</button>
+            <span class="wallet-status-txt">WebLN فعال است</span>
           {:else}
             <span class="status-dot muted" aria-hidden="true"></span>
-            <span class="wallet-status-txt">no wallet connected · QR or invoice fallback</span>
-            <button type="button" class="wallet-bar-btn mono" onclick={() => (showNwcConfig = !showNwcConfig)}>
-              {showNwcConfig ? 'close' : 'connect NWC'}
-            </button>
+            <span class="wallet-status-txt">صورت‌حساب دستی</span>
           {/if}
         </div>
 
-        {#if showNwcConfig && !nwcActive}
+        {#if legacy}
           <div class="nwc-box mono">
-            <label for="nwc-uri-input" class="nwc-label">nostr wallet connect (NWC) uri</label>
-            <div class="nwc-input-row">
-              <input
-                id="nwc-uri-input"
-                type="password"
-                class="text-in mono nwc-input"
-                placeholder="nostr+walletconnect://..."
-                bind:value={nwcInput}
-              />
-              <button type="button" class="secondary mono" onclick={handleSaveNwc}>save</button>
-            </div>
-            {#if nwcError}
-              <p class="err mono">{nwcError}</p>
-            {/if}
-            <p class="nwc-hint mono">Connects to Alby Hub, Mutiny, CoinOS, or any NWC-compatible lightning wallet for 1-click background boosts.</p>
+            <p>اتصال مستقیم NWC غیرفعال است. اتصال قدیمی را در کیف پول لغو و نسخهٔ محلی را حذف کنید.</p>
+            <button type="button" class="wallet-bar-btn mono" onclick={() => { clearNWCUri(); legacy = hasLegacyConnection() }}>حذف اتصال محلی</button>
           </div>
         {/if}
 
-        <p class="mono help">Send sats directly to creators via Podcasting 2.0 Value-for-Value. Signed with NIP-07 or Amber, paid via WebLN, NWC, or any lightning wallet.</p>
+        <p class="mono help">دیدگاه امضاشده ممکن است عمومی شود.</p>
 
-        <div class="chips" role="group" aria-label="Amount presets">
+        <div class="chips" role="group" aria-label="مبلغ‌های پیشنهادی">
           {#each PRESET_SATS as amt (amt)}
             <button
               type="button"
               class="chip mono"
+              disabled={step !== 'idle'}
               class:sel={sats === amt && !customSats.trim()}
               onclick={() => { sats = amt; customSats = '' }}
               aria-pressed={sats === amt && !customSats.trim()}
             >
-              {amt} sats
+              {amt} ساتوشی
             </button>
           {/each}
         </div>
 
         <div class="custom-row">
-          <label class="mono lab" for="zap-custom">custom sats</label>
-          <input id="zap-custom" class="mono text-in" type="number" min="1" inputmode="numeric" placeholder="e.g. 1000" bind:value={customSats} />
+          <label class="mono lab" for="zap-custom">ساتوشی دلخواه</label>
+          <input id="zap-custom" class="mono text-in" type="text" disabled={step !== 'idle'} inputmode="numeric" placeholder="e.g. 1000" bind:value={customSats} />
         </div>
 
         <div class="comment-row">
-          <label class="mono lab" for="zap-comment">comment (optional)</label>
-          <textarea id="zap-comment" class="mono text-area" placeholder="love this episode" rows={2} maxlength={MAX_COMMENT} bind:value={comment}></textarea>
+          <label class="mono lab" for="zap-comment">دیدگاه (اختیاری)</label>
+          <textarea id="zap-comment" disabled={step !== 'idle'} class="mono text-area" placeholder="این قسمت عالی بود" rows={2} maxlength={MAX_COMMENT} bind:value={comment}></textarea>
           <span class="mono counter" class:warn={commentLen > MAX_COMMENT} class:near={commentLen > MAX_COMMENT * 0.8 && commentLen <= MAX_COMMENT}>{commentLen}/{MAX_COMMENT}</span>
         </div>
 
         <div class="addr-row mono">
-          <span class="addr-label">to</span>
+          <span class="addr-label">به</span>
           <span class="addr-value" title={lightningAddress}>{lightningAddress || 'no lightning address set'}</span>
-          {#if !hasNip07Extension()}
-            <span class="addr-hint">no signer detected · zap will be sent unsigned (Amber/WebLN available for signing)</span>
+          {#if !recipientPubkey || !hasNip07Extension()}
+            <span class="addr-hint">پرداخت لایتنینگ؛ دیدگاه به گیرنده بستگی دارد.</span>
           {/if}
         </div>
 
-        {#if step === 'pay' || step === 'waiting' || invoice}
+        {#if step === 'waiting' && invoice}
           <div class="invoice-card">
-            <p class="mono invoice-label">invoice {step === 'waiting' ? '· waiting for receipt (kind 9735)' : ''}</p>
+            <p class="mono invoice-label">پرداخت را در کیف پول بررسی کنید</p>
             <code class="mono invoice-pr" title={invoice}>{invoice.slice(0, 42)}...{invoice.slice(-12)}</code>
             <div class="invoice-actions">
-              <button type="button" class="secondary mono" onclick={handleCopy}>{copied ? 'copied!' : 'copy invoice'}</button>
-              <button type="button" class="secondary mono" onclick={handleOpenWallet}>open wallet</button>
-              {#if hasWebLN() && invoice}
-                <button type="button" class="secondary mono" onclick={async () => {
-                  try { await payWithWebLN(invoice); step='waiting'; } catch(e){ error = e instanceof Error ? e.message : String(e) }
-                }}>pay with WebLN</button>
-              {/if}
-              {#if hasNWC() && invoice}
-                <button type="button" class="secondary mono" onclick={async () => {
-                  try { await payWithNWC(invoice); step='waiting'; } catch(e){ error = e instanceof Error ? e.message : String(e) }
-                }}>pay with NWC</button>
-              {/if}
+              <button type="button" class="secondary mono" onclick={handleCopy}>{copied ? 'کپی شد' : 'کپی صورت‌حساب'}</button>
+              <button type="button" class="secondary mono" onclick={handleOpenWallet}>باز کردن کیف پول</button>
             </div>
-            {#if step === 'waiting'}
-              <p class="mono waiting-hint"><Icon name="pulse" size={12} /> listening for kind 9735 on {relays[0] ?? DEFAULT_RELAYS[0]} ...</p>
+            {#if receiptSeen}
+              <p class="mono waiting-hint" role="status">رسید مشابه پیدا شد (تأییدنشده)</p>
             {/if}
           </div>
-        {/if}
-
-        {#if zapConfirmed}
-          <p class="mono ok" role="status" aria-live="polite">zap receipt seen · thank you</p>
         {/if}
 
         {#if error}
@@ -477,34 +263,33 @@
         {/if}
 
         <div class="actions">
-          {#if step === 'idle' || step === 'fetching' || step === 'signing' || step === 'invoice'}
+          {#if step === 'idle' || busy}
             <button type="button" class="primary mono" disabled={!canZap || busy} onclick={() => void startZap()}>
               {#if busy}
-                {step === 'fetching' ? 'fetching lnurl...' : step === 'signing' ? 'signing 9734...' : step === 'invoice' ? 'requesting invoice...' : 'working...'}
+                {step === 'invoice' ? 'در حال دریافت صورت‌حساب…' : 'در انتظار کیف پول…'}
               {:else}
-                zap {effectiveSats} sats
+                {weblnActive ? 'پرداخت' : 'درخواست صورت‌حساب برای'} {effectiveSats} ساتوشی
               {/if}
             </button>
-          {:else if step === 'pay' || step === 'waiting'}
-            <button type="button" class="primary mono" onclick={handleClose}>close</button>
+          {:else}
+            <button type="button" class="primary mono" onclick={handleClose}>بستن</button>
           {/if}
-          <button type="button" class="quiet mono" onclick={reset} disabled={busy}>reset</button>
         </div>
 
         <div class="v4v-guide-box mono">
           <div class="v4v-guide-title">
             <Icon name="zap" size={12} />
-            <span>how value for value works</span>
+            <span>راهنمای حمایت</span>
           </div>
           <p class="v4v-guide-body">
-            Boosts and streaming send Bitcoin sats directly to creators with cryptographic NIP-57 receipts on Nostr relays. No intermediaries, no advertisements, no subscriptions.
+            حمایت از طریق لایتنینگ انجام می‌شود. رسید امضاشده می‌تواند در نوستر منتشر شود.
           </p>
           <a
             href="#faq#nostr-section"
             class="v4v-guide-faq-link mono"
             onclick={handleOpenFaqGuide}
           >
-            read full boost & zap guide in FAQ →
+            راهنمای کامل حمایت ←
           </a>
         </div>
       {/if}
@@ -579,25 +364,6 @@
     gap: 6px;
     font-size: calc(var(--ui-size) * .84);
   }
-  .nwc-label {
-    color: var(--ink-soft);
-    font-size: calc(var(--ui-size) * .82);
-  }
-  .nwc-input-row {
-    display: flex;
-    gap: var(--space-2);
-  }
-  .nwc-input {
-    flex: 1;
-    font-size: calc(var(--ui-size) * .82);
-    min-height: 36px;
-  }
-  .nwc-hint {
-    margin: 0;
-    color: var(--ink-soft);
-    font-size: calc(var(--ui-size) * .78);
-    line-height: 1.35;
-  }
   .help { color: var(--ink-soft); font-size: calc(var(--ui-size) * .9); margin: 0; line-height: 1.45; }
   .chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   .chip { background: color-mix(in srgb, var(--ink) 4%, var(--paper)); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 10px; cursor: pointer; min-height: 38px; font-size: var(--ui-size); color: var(--ink); transition: background var(--dur-fast) ease-out, border-color var(--dur-fast) ease-out; }
@@ -628,11 +394,7 @@
   .primary { background: var(--green); color: var(--paper); border: 1px solid var(--green); border-radius: var(--radius); padding: var(--space-2) var(--space-4); font-family: var(--font-mono); font-size: var(--ui-size); cursor: pointer; min-height: 42px; font-weight: 600; transition: background var(--dur-fast) ease-out, border-color var(--dur-fast) ease-out; }
   .primary:disabled { opacity: .5; cursor: not-allowed; }
   .primary:hover:not(:disabled) { background: color-mix(in srgb, var(--green) 85%, var(--ink)); border-color: var(--green); color: var(--paper); }
-  .quiet { background: transparent; border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 10px; cursor: pointer; min-height: 36px; color: var(--ink-soft); }
-  .quiet:hover { border-color: var(--ink); color: var(--ink); }
-  .quiet:disabled { opacity: .4; }
   .err { color: #c53030; white-space: pre-wrap; margin: 0; }
-  .ok { color: var(--green); margin: 0; }
   .v4v-guide-box {
     margin-top: var(--space-1);
     padding: var(--space-3);

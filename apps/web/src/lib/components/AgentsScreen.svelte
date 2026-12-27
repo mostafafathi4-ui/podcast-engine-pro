@@ -58,91 +58,88 @@
     2
   )
 
-  const prompt1 = 'make a 10-minute episode from https://example.com/article'
+  const prompt1 = 'از این مقاله یک قسمت ده دقیقه‌ای بساز: https://example.com/article'
   const prompt2 =
-    'combine these three links into one episode: https://example.com/part1, https://example.com/part2, https://example.com/part3'
-  const prompt3 = 'what did you make today?'
+    'از این سه پیوند یک قسمت بساز: https://example.com/part1, https://example.com/part2, https://example.com/part3'
+  const prompt3 = 'امروز چه قسمت‌هایی ساختی؟'
   const prompt4 =
-    'watch https://example.com/feed.xml and make me a morning digest every weekday at 7, Berlin time'
+    'خوراک https://example.com/feed.xml را پایش کن و روزهای کاری ساعت ۷ صبح به وقت برلین یک گزیده بساز.'
 </script>
 
 <div class="agents-page">
   <div class="top-nav">
     <button type="button" class="link mono back-link" onclick={onback}>
       <Icon name="back" size={13} />
-      <span>back to compose</span>
+      <span>بازگشت به ساخت</span>
     </button>
 
-    <div class="seg-wrap" role="group" aria-label="section filter">
+    <div class="seg-wrap" role="group" aria-label="فیلتر بخش‌ها">
       <div class="seg">
         <button
           type="button"
           class:sel={viewMode === 'all'}
           onclick={() => (viewMode = 'all')}
         >
-          all
+          همه
         </button>
         <button
           type="button"
           class:sel={viewMode === 'people'}
           onclick={() => (viewMode = 'people')}
         >
-          for people
+          برای کاربران
         </button>
         <button
           type="button"
           class:sel={viewMode === 'agents'}
           onclick={() => (viewMode = 'agents')}
         >
-          for agents
+          برای دستیارها
         </button>
       </div>
     </div>
   </div>
 
   <div class="scope-banner mono">
-    <span class="scope-tag">// self-hosted scope</span>
+    <span class="scope-tag">میزبانی شخصی</span>
     <p class="scope-text">
-      vozonda runs on your own machine or private tailnet. there is no hosted public endpoint yet.
-      your documents, transcripts, and audio files remain strictly on your hardware.
+      وزوندا روی دستگاه یا سرور خصوصی شما اجرا می‌شود.
     </p>
   </div>
 
   {#if viewMode === 'all' || viewMode === 'people'}
     <section class="part-sec" id="for-people" aria-labelledby="h-for-people">
       <div class="sec-header">
-        <h2 id="h-for-people" class="mono sec-title">for people</h2>
-        <span class="mono sec-tag">// your assistant makes the podcast</span>
+        <h2 id="h-for-people" class="mono sec-title">برای کاربران</h2>
+        <span class="mono sec-tag">ساخت پادکست با دستیار</span>
       </div>
 
       <p class="lede-copy">
-        your assistant turns links into episodes that land in your podcast feed. vozonda reads the sources,
-        writes balanced dialogue, performs every turn with local voices, and publishes the finished audio straight
-        to your library and personal rss feed.
+        با دستیار خود لینک‌ها را به قسمت تبدیل کنید.
       </p>
 
       <div class="sub-block">
-        <h3 class="mono sub-title">how to connect</h3>
+        <h3 class="mono sub-title">روش اتصال</h3>
         <p class="sub-help mono">
-          choose your assistant or client below. make sure the vozonda api service is running (default port 8787).
+          راهنمای ابزار خود را انتخاب کنید.
         </p>
 
         <div class="client-tabs">
           <div class="code-box">
             <div class="code-head">
-              <span class="code-label mono">claude code (cli)</span>
+              <span class="code-label mono">خط فرمان Claude Code</span>
               <button
                 type="button"
                 class="copy-btn mono"
                 onclick={() => copySnippet('claude-code', claudeCodeCmd)}
-                aria-label="copy claude code configuration command"
+                aria-label="کپی دستور پیکربندی"
               >
                 {#if copiedId === 'claude-code'}
                   <Icon name="check" size={13} />
-                  <span>copied</span>
+                  <span>کپی شد</span>
                 {:else}
                   <Icon name="copy" size={13} />
-                  <span>copy</span>
+                  <span>کپی</span>
                 {/if}
               </button>
             </div>
@@ -151,19 +148,19 @@
 
           <div class="code-box">
             <div class="code-head">
-              <span class="code-label mono">claude desktop & json mcp clients</span>
+              <span class="code-label mono">کلاینت‌های JSON و Claude Desktop</span>
               <button
                 type="button"
                 class="copy-btn mono"
                 onclick={() => copySnippet('claude-desktop', claudeDesktopSnippet)}
-                aria-label="copy claude desktop json snippet"
+                aria-label="کپی تنظیمات JSON"
               >
                 {#if copiedId === 'claude-desktop'}
                   <Icon name="check" size={13} />
-                  <span>copied</span>
+                  <span>کپی شد</span>
                 {:else}
                   <Icon name="copy" size={13} />
-                  <span>copy</span>
+                  <span>کپی</span>
                 {/if}
               </button>
             </div>
@@ -172,19 +169,19 @@
 
           <div class="code-box">
             <div class="code-head">
-              <span class="code-label mono">streamable http transport (start server)</span>
+              <span class="code-label mono">راه‌اندازی سرور HTTP جریانی</span>
               <button
                 type="button"
                 class="copy-btn mono"
                 onclick={() => copySnippet('http-start', httpStartCmd)}
-                aria-label="copy streamable http start command"
+                aria-label="کپی دستور اجرا"
               >
                 {#if copiedId === 'http-start'}
                   <Icon name="check" size={13} />
-                  <span>copied</span>
+                  <span>کپی شد</span>
                 {:else}
                   <Icon name="copy" size={13} />
-                  <span>copy</span>
+                  <span>کپی</span>
                 {/if}
               </button>
             </div>
@@ -193,19 +190,19 @@
 
           <div class="code-box">
             <div class="code-head">
-              <span class="code-label mono">streamable http client config (endpoint: /mcp)</span>
+              <span class="code-label mono">پیکربندی کلاینت HTTP جریانی (نشانی:</span>
               <button
                 type="button"
                 class="copy-btn mono"
                 onclick={() => copySnippet('http-client', httpClientSnippet)}
-                aria-label="copy streamable http client configuration snippet"
+                aria-label="کپی پیکربندی کلاینت"
               >
                 {#if copiedId === 'http-client'}
                   <Icon name="check" size={13} />
-                  <span>copied</span>
+                  <span>کپی شد</span>
                 {:else}
                   <Icon name="copy" size={13} />
-                  <span>copy</span>
+                  <span>کپی</span>
                 {/if}
               </button>
             </div>
@@ -215,92 +212,92 @@
       </div>
 
       <div class="sub-block">
-        <h3 class="mono sub-title">example prompts to try</h3>
+        <h3 class="mono sub-title">نمونهٔ درخواست</h3>
         <p class="sub-help mono">
-          once connected, talk to your assistant naturally. here are four common workflows:
+          پس از اتصال، درخواست خود را به دستیار بگویید.
         </p>
 
         <div class="prompt-grid">
           <div class="prompt-card">
             <div class="prompt-body">
-              <span class="prompt-label mono">// single article</span>
+              <span class="prompt-label mono">یک مقاله</span>
               <p class="prompt-text mono">{prompt1}</p>
             </div>
             <button
               type="button"
               class="copy-btn mono"
               onclick={() => copySnippet('p1', prompt1)}
-              aria-label="copy single article prompt"
+              aria-label="کپی درخواست مقاله"
             >
               {#if copiedId === 'p1'}
                 <Icon name="check" size={13} />
-                <span>copied</span>
+                <span>کپی شد</span>
               {:else}
                 <Icon name="copy" size={13} />
-                <span>copy</span>
+                <span>کپی</span>
               {/if}
             </button>
           </div>
 
           <div class="prompt-card">
             <div class="prompt-body">
-              <span class="prompt-label mono">// multi-source synthesis</span>
+              <span class="prompt-label mono">ترکیب چند منبع</span>
               <p class="prompt-text mono">{prompt2}</p>
             </div>
             <button
               type="button"
               class="copy-btn mono"
               onclick={() => copySnippet('p2', prompt2)}
-              aria-label="copy multi-source prompt"
+              aria-label="کپی درخواست ترکیب منابع"
             >
               {#if copiedId === 'p2'}
                 <Icon name="check" size={13} />
-                <span>copied</span>
+                <span>کپی شد</span>
               {:else}
                 <Icon name="copy" size={13} />
-                <span>copy</span>
+                <span>کپی</span>
               {/if}
             </button>
           </div>
 
           <div class="prompt-card">
             <div class="prompt-body">
-              <span class="prompt-label mono">// query recent creations</span>
+              <span class="prompt-label mono">نمایش آخرین قسمت‌ها</span>
               <p class="prompt-text mono">{prompt3}</p>
             </div>
             <button
               type="button"
               class="copy-btn mono"
               onclick={() => copySnippet('p3', prompt3)}
-              aria-label="copy query creations prompt"
+              aria-label="کپی درخواست فهرست"
             >
               {#if copiedId === 'p3'}
                 <Icon name="check" size={13} />
-                <span>copied</span>
+                <span>کپی شد</span>
               {:else}
                 <Icon name="copy" size={13} />
-                <span>copy</span>
+                <span>کپی</span>
               {/if}
             </button>
           </div>
 
           <div class="prompt-card">
             <div class="prompt-body">
-              <span class="prompt-label mono">// a feed that becomes a podcast</span>
+              <span class="prompt-label mono">تبدیل خوراک به پادکست</span>
               <p class="prompt-text mono">{prompt4}</p>
             </div>
             <button
               type="button"
               class="copy-btn mono"
               onclick={() => copySnippet('p4', prompt4)}
-              aria-label="copy watchlist prompt"
+              aria-label="کپی درخواست پایش"
             >
               {#if copiedId === 'p4'}
                 <Icon name="check" size={13} />
-                <span>copied</span>
+                <span>کپی شد</span>
               {:else}
                 <Icon name="copy" size={13} />
-                <span>copy</span>
+                <span>کپی</span>
               {/if}
             </button>
           </div>
@@ -308,20 +305,18 @@
       </div>
 
       <div class="sub-block">
-        <h3 class="mono sub-title">where episodes appear</h3>
+        <h3 class="mono sub-title">قسمت‌ها کجا هستند؟</h3>
         <p class="fact-body">
-          every episode completed by an agent immediately lands in your vozonda <a href="#library" class="link mono">library</a>
-          with its full transcript and playback controls. it also automatically appears in your personal podcast feed at
-          <code>/feed.xml</code>. add the feed to pocket casts, overcast, apple podcasts, antenna pod, or any podcatcher
-          to listen during your commute.
+          قسمت‌های تکمیل‌شده بلافاصله در <a href="#library" class="link mono">کتابخانه</a>
+          همراه متن و ابزار پخش نمایش داده می‌شوند.
+          <code>/feed.xml</code>. نشانی خوراک را به برنامهٔ شنیدن پادکست بدهید.
         </p>
       </div>
 
       <div class="sub-block">
-        <h3 class="mono sub-title">sovereign & private</h3>
+        <h3 class="mono sub-title">حریم خصوصی</h3>
         <p class="fact-body">
-          runs on your own machine. local speech models synthesize audio without sending text to third-party cloud tts
-          providers. no tracking, no external accounts, and no data leaves your control.
+          در حالت محلی، پردازش روی دستگاه شماست.
         </p>
       </div>
     </section>
@@ -330,55 +325,55 @@
   {#if viewMode === 'all' || viewMode === 'agents'}
     <section class="part-sec" id="for-agents" aria-labelledby="h-for-agents">
       <div class="sec-header">
-        <h2 id="h-for-agents" class="mono sec-title">for agents</h2>
-        <span class="mono sec-tag">// deterministic tools & http contract</span>
+        <h2 id="h-for-agents" class="mono sec-title">برای دستیارها</h2>
+        <span class="mono sec-tag">ابزارها و قرارداد HTTP</span>
       </div>
 
       <p class="lede-copy">
-        plain structure and deterministic specifications for ai agents invoking vozonda tools or calling the http api directly.
+        ساختار ورودی و خروجی ابزارها
       </p>
 
       <div class="sub-block">
-        <h3 class="mono sub-title">configuration by environment</h3>
-        <p class="sub-help mono">the mcp server reads configuration exclusively from environment variables:</p>
+        <h3 class="mono sub-title">تنظیمات محیطی</h3>
+        <p class="sub-help mono">سرور MCP تنظیمات را از محیط می‌خواند.</p>
         <dl class="mono spec-dl">
           <div>
             <dt>VOZONDA_API</dt>
-            <dd>http api base url (default: <code>http://127.0.0.1:8787</code>)</dd>
+            <dd>نشانی پایهٔ رابط (پیش‌فرض: <code>http://127.0.0.1:8787</code>)</dd>
           </div>
           <div>
             <dt>VOZONDA_TOKEN</dt>
-            <dd>bearer auth token. sent in authorization header on write requests when the api enforces write auth</dd>
+            <dd>توکن احراز هویت در سرآیند درخواست</dd>
           </div>
         </dl>
       </div>
 
       <div class="sub-block">
-        <h3 class="mono sub-title">mcp tool list</h3>
+        <h3 class="mono sub-title">فهرست ابزارهای MCP</h3>
         <div class="tools-grid">
           <div class="tool-card">
             <div class="tool-head mono">
               <span class="tool-name">create_episode</span>
-              <span class="tool-kind">tool</span>
+              <span class="tool-kind">ابزار</span>
             </div>
-            <p class="tool-desc">create a new podcast episode from one or more urls or raw pasted text.</p>
+            <p class="tool-desc">ساخت قسمت از یک یا چند منبع</p>
             <div class="param-group mono">
-              <span class="param-title">// arguments:</span>
+              <span class="param-title">پارامترها:</span>
               <ul class="param-list">
-                <li><code>sources: list[str] | null</code>: 1 url creates a single-source episode; 2+ urls create a combined conversation.</li>
-                <li><code>text: str | null</code>: pasted article text (min 150 chars). provide either sources or text.</li>
-                <li><code>minutes: float | null</code>: target episode length in minutes (1 to 60).</li>
-                <li><code>style: str</code>: dialogue style id (default "balanced"). query list_styles for choices.</li>
-                <li><code>language: str</code>: output language code (default "auto" for source language detection).</li>
-                <li><code>focus: str | null</code>: steer emphasis without adding ungrounded facts.</li>
+                <li><code>sources: list[str] | null</code>: یک یا چند نشانی منبع</li>
+                <li><code>text: str | null</code>: متن مقاله، حداقل ۱۵۰ نویسه</li>
+                <li><code>minutes: float | null</code>: مدت هدف به دقیقه</li>
+                <li><code>style: str</code>: شناسهٔ سبک</li>
+                <li><code>language: str</code>: کد زبان خروجی یا تشخیص خودکار</li>
+                <li><code>focus: str | null</code>: تعیین تمرکز بر مبنای منبع</li>
               </ul>
             </div>
             <div class="param-group mono">
-              <span class="param-title">// returns:</span>
+              <span class="param-title">خروجی:</span>
               <pre><code>{`{
   "id": "2026-09-25-example-id",
   "state": "queued",
-  "status_hint": "call get_episode(id) until state is done"
+  "status_hint": "تا زمانی که مقدار state برابر done شود، get_episode(id) را فراخوانی کنید."
 }`}</code></pre>
             </div>
           </div>
@@ -386,47 +381,47 @@
           <div class="tool-card">
             <div class="tool-head mono">
               <span class="tool-name">get_episode</span>
-              <span class="tool-kind">tool</span>
+              <span class="tool-kind">ابزار</span>
             </div>
-            <p class="tool-desc">get episode status, metadata, duration, and audio url when done.</p>
+            <p class="tool-desc">دریافت وضعیت، زمان و مشخصات قسمت</p>
             <div class="param-group mono">
-              <span class="param-title">// arguments:</span>
+              <span class="param-title">پارامترها:</span>
               <ul class="param-list">
-                <li><code>job_id: str</code>: unique job identifier returned by create_episode.</li>
+                <li><code>job_id: str</code>: شناسهٔ یکتای کار</li>
               </ul>
             </div>
             <div class="param-group mono">
-              <span class="param-title">// returns:</span>
+              <span class="param-title">خروجی:</span>
               <pre><code>{`{
   "id": "2026-09-25-example-id",
   "state": "done",
-  "title": "Why Compilers Matter",
+  "title": "چرا کامپایلرها مهم‌اند؟",
   "duration_ms": 482000,
   "error": "",
   "audio_url": "http://127.0.0.1:8787/audio/2026-09-25-example-id.mp3"
 }`}</code></pre>
             </div>
-            <p class="sub-help mono">note: audio_url is only present when state equals "done".</p>
+            <p class="sub-help mono">پیوند صوت پس از تکمیل در دسترس است.</p>
           </div>
 
           <div class="tool-card">
             <div class="tool-head mono">
               <span class="tool-name">list_episodes</span>
-              <span class="tool-kind">tool</span>
+              <span class="tool-kind">ابزار</span>
             </div>
-            <p class="tool-desc">list recent episodes with id, title, state, and created_at timestamp.</p>
+            <p class="tool-desc">فهرست قسمت‌های اخیر همراه عنوان و وضعیت</p>
             <div class="param-group mono">
-              <span class="param-title">// arguments:</span>
+              <span class="param-title">پارامترها:</span>
               <ul class="param-list">
-                <li><code>limit: int</code>: maximum episodes to return (default 10).</li>
+                <li><code>limit: int</code>: حداکثر تعداد، پیش‌فرض ۱۰</li>
               </ul>
             </div>
             <div class="param-group mono">
-              <span class="param-title">// returns:</span>
+              <span class="param-title">خروجی:</span>
               <pre><code>{`[
   {
     "id": "2026-09-25-example-id",
-    "title": "Why Compilers Matter",
+    "title": "چرا کامپایلرها مهم‌اند؟",
     "state": "done",
     "created_at": 1790322600
   }
@@ -437,15 +432,15 @@
           <div class="tool-card">
             <div class="tool-head mono">
               <span class="tool-name">list_styles</span>
-              <span class="tool-kind">tool</span>
+              <span class="tool-kind">ابزار</span>
             </div>
-            <p class="tool-desc">list available dialogue styles with a one-line description each.</p>
+            <p class="tool-desc">سبک‌های قابل انتخاب و شرح آن‌ها</p>
             <div class="param-group mono">
-              <span class="param-title">// returns:</span>
+              <span class="param-title">خروجی:</span>
               <pre><code>{`[
-  {"id": "balanced", "description": "Balanced tour: curious host, expert guest."},
-  {"id": "debate", "description": "Sharp pro/contra from the same source; ends in shared ground."},
-  {"id": "eli5", "description": "A five-year-old gets it wrong in creative ways; B fixes the picture, not the kid."}
+  {"id": "balanced", "description": "مرور متعادل با مجری کنجکاو و مهمان متخصص."},
+  {"id": "debate", "description": "موافق و مخالف از یک منبع بحث می‌کنند و به نقاط مشترک می‌رسند."},
+  {"id": "eli5", "description": "اصلاح برداشت کودک با مثالی ساده و بدون سرزنش."}
 ]`}</code></pre>
             </div>
           </div>
@@ -453,11 +448,11 @@
           <div class="tool-card">
             <div class="tool-head mono">
               <span class="tool-name">get_feed_url</span>
-              <span class="tool-kind">tool</span>
+              <span class="tool-kind">ابزار</span>
             </div>
-            <p class="tool-desc">get the rss podcast feed url containing all completed episodes.</p>
+            <p class="tool-desc">نشانی خوراک پادکست</p>
             <div class="param-group mono">
-              <span class="param-title">// returns:</span>
+              <span class="param-title">خروجی:</span>
               <pre><code>"http://127.0.0.1:8787/feed.xml"</code></pre>
             </div>
           </div>
@@ -465,11 +460,11 @@
           <div class="tool-card">
             <div class="tool-head mono">
               <span class="tool-name">list_watchlists</span>
-              <span class="tool-kind">tool</span>
+              <span class="tool-kind">ابزار</span>
             </div>
-            <p class="tool-desc">list every watched feed with its schedule and status; use it to find a watchlist id.</p>
+            <p class="tool-desc">فهرست خوراک‌های تحت پایش و زمان‌بندی</p>
             <div class="param-group mono">
-              <span class="param-title">// returns:</span>
+              <span class="param-title">خروجی:</span>
               <pre><code>[&#123; id, feed_url, style, language, schedule, schedule_tz, enabled, last_checked &#125;]</code></pre>
             </div>
           </div>
@@ -477,18 +472,18 @@
           <div class="tool-card">
             <div class="tool-head mono">
               <span class="tool-name">create_watchlist</span>
-              <span class="tool-kind">tool</span>
+              <span class="tool-kind">ابزار</span>
             </div>
-            <p class="tool-desc">watch an rss or atom feed so new articles become episodes on their own, one per article or bundled into a digest.</p>
+            <p class="tool-desc">افزودن خوراک برای ساخت خودکار قسمت</p>
             <div class="param-group mono">
-              <span class="param-title">// arguments:</span>
+              <span class="param-title">پارامترها:</span>
               <ul class="param-list">
-                <li><code>feed_url: str</code>: the feed to watch.</li>
-                <li><code>style: str</code>: a style id from list_styles; default 'balanced'.</li>
-                <li><code>language: str</code>: 'auto' or a language code.</li>
-                <li><code>digest_mode / digest_count: int | null</code>: bundle entries into one digest episode and how many.</li>
-                <li><code>schedule: str | null</code>: 'daily@HH:MM' or 'weekly@mon..sun@HH:MM'; none renders new entries as they arrive.</li>
-                <li><code>schedule_tz: str</code>: IANA timezone, e.g. 'Europe/Berlin'; default 'UTC'.</li>
+                <li><code>feed_url: str</code>: نشانی خوراک</li>
+                <li><code>style: str</code>: شناسهٔ سبک</li>
+                <li><code>language: str</code>: خودکار یا کد زبان</li>
+                <li><code>digest_mode / digest_count: int | null</code>: ترکیب مطالب در یک قسمت</li>
+                <li><code>schedule: str | null</code>: برنامهٔ روزانه یا هفتگی</li>
+                <li><code>schedule_tz: str</code>: منطقهٔ زمانی استاندارد</li>
               </ul>
             </div>
           </div>
@@ -496,15 +491,15 @@
           <div class="tool-card">
             <div class="tool-head mono">
               <span class="tool-name">set_watchlist_schedule</span>
-              <span class="tool-kind">tool</span>
+              <span class="tool-kind">ابزار</span>
             </div>
-            <p class="tool-desc">set or clear when a watched feed renders its digest episode.</p>
+            <p class="tool-desc">تعیین یا لغو زمان‌بندی خوراک</p>
             <div class="param-group mono">
-              <span class="param-title">// arguments:</span>
+              <span class="param-title">پارامترها:</span>
               <ul class="param-list">
-                <li><code>watchlist_id: str</code>: id from list_watchlists or create_watchlist.</li>
-                <li><code>schedule: str | null</code>: 'daily@HH:MM' or 'weekly@mon..sun@HH:MM'; none renders new entries as they arrive.</li>
-                <li><code>schedule_tz: str</code>: IANA timezone, e.g. 'Europe/Berlin'; default 'UTC'.</li>
+                <li><code>watchlist_id: str</code>: شناسهٔ خوراک</li>
+                <li><code>schedule: str | null</code>: برنامهٔ روزانه یا هفتگی</li>
+                <li><code>schedule_tz: str</code>: منطقهٔ زمانی استاندارد</li>
               </ul>
             </div>
           </div>
@@ -512,17 +507,17 @@
           <div class="tool-card">
             <div class="tool-head mono">
               <span class="tool-name">check_watchlist</span>
-              <span class="tool-kind">tool</span>
+              <span class="tool-kind">ابزار</span>
             </div>
-            <p class="tool-desc">poll a watched feed right now and render new entries.</p>
+            <p class="tool-desc">بررسی فوری مطالب تازه</p>
             <div class="param-group mono">
-              <span class="param-title">// arguments:</span>
+              <span class="param-title">پارامترها:</span>
               <ul class="param-list">
-                <li><code>watchlist_id: str</code>: id from list_watchlists or create_watchlist.</li>
+                <li><code>watchlist_id: str</code>: شناسهٔ خوراک</li>
               </ul>
             </div>
             <div class="param-group mono">
-              <span class="param-title">// returns:</span>
+              <span class="param-title">خروجی:</span>
               <pre><code>&#123; checked: watchlist_id, created: [job_id, ...], error?: str &#125;</code></pre>
             </div>
           </div>
@@ -530,13 +525,13 @@
           <div class="tool-card">
             <div class="tool-head mono">
               <span class="tool-name">render_digest</span>
-              <span class="tool-kind">tool</span>
+              <span class="tool-kind">ابزار</span>
             </div>
-            <p class="tool-desc">bundle the newest fresh entries of a feed into one episode now; needs at least two fresh entries (422 otherwise).</p>
+            <p class="tool-desc">ساخت یک قسمت از جدیدترین مطالب</p>
             <div class="param-group mono">
-              <span class="param-title">// arguments:</span>
+              <span class="param-title">پارامترها:</span>
               <ul class="param-list">
-                <li><code>watchlist_id: str</code>: id from list_watchlists or create_watchlist.</li>
+                <li><code>watchlist_id: str</code>: شناسهٔ خوراک</li>
               </ul>
             </div>
           </div>
@@ -544,13 +539,13 @@
           <div class="tool-card">
             <div class="tool-head mono">
               <span class="tool-name">delete_watchlist</span>
-              <span class="tool-kind">tool</span>
+              <span class="tool-kind">ابزار</span>
             </div>
-            <p class="tool-desc">stop watching a feed; episodes already made stay.</p>
+            <p class="tool-desc">توقف پایش با حفظ قسمت‌های قبلی</p>
             <div class="param-group mono">
-              <span class="param-title">// arguments:</span>
+              <span class="param-title">پارامترها:</span>
               <ul class="param-list">
-                <li><code>watchlist_id: str</code>: id from list_watchlists or create_watchlist.</li>
+                <li><code>watchlist_id: str</code>: شناسهٔ خوراک</li>
               </ul>
             </div>
           </div>
@@ -558,75 +553,71 @@
       </div>
 
       <div class="sub-block">
-        <h3 class="mono sub-title">agent lifecycle flow</h3>
+        <h3 class="mono sub-title">چرخهٔ کار دستیار</h3>
         <ol class="flow-steps mono">
           <li>
-            <span class="step-num">1. create</span>
-            <span class="step-desc">call <code>create_episode(...)</code> with url(s) or text. receive job id and state "queued".</span>
+            <span class="step-num">۱. ایجاد</span>
+            <span class="step-desc">فراخوانی <code>create_episode(...)</code> با نشانی یا متن برای دریافت شناسهٔ کار.</span>
           </li>
           <li>
-            <span class="step-num">2. poll</span>
-            <span class="step-desc">poll <code>get_episode(job_id)</code> every 5-10s. states transition: queued → running → done (or failed).</span>
+            <span class="step-num">۲. بررسی وضعیت</span>
+            <span class="step-desc">فراخوانی <code>get_episode(job_id)</code> هر ۵ تا ۱۰ ثانیه تا پایان ساخت.</span>
           </li>
           <li>
-            <span class="step-num">3. audio</span>
-            <span class="step-desc">once state is "done", extract <code>audio_url</code> for mp3 playback or download.</span>
+            <span class="step-num">۳. صدا</span>
+            <span class="step-desc">پس از تکمیل، مقدار <code>audio_url</code> را برای پخش یا دریافت استفاده کنید.</span>
           </li>
         </ol>
       </div>
 
       <div class="sub-block">
-        <h3 class="mono sub-title">webhook notifications (no polling)</h3>
+        <h3 class="mono sub-title">اعلان وب‌هوک</h3>
         <p class="fact-body">
-          agents invoking <code>POST /jobs</code> directly can provide a <code>callback_url</code>.
-          upon completion (state "done" or "failed"), vozonda sends a POST to the callback url with the job json payload.
+          هنگام فراخوانی مستقیم <code>POST /jobs</code> می‌توانید پارامتر <code>callback_url</code>را برای اعلان پایان کار مشخص کنید.
         </p>
         <p class="fact-body">
-          when <code>VOZONDA_WEBHOOK_SECRET</code> is configured on the api server, the webhook request includes the
-          header <code>X-Vozonda-Signature: sha256=&lt;hmac&gt;</code> computed using HMAC-SHA256 over the raw request body.
+          در صورت تنظیم <code>VOZONDA_WEBHOOK_SECRET</code> در سرور، امضا با <code>X-Vozonda-Signature: sha256=&lt;hmac&gt;</code> روی بدنهٔ خام درخواست محاسبه می‌شود.
         </p>
       </div>
 
       <div class="sub-block">
-        <h3 class="mono sub-title">idempotency</h3>
+        <h3 class="mono sub-title">جلوگیری از اجرای تکراری</h3>
         <p class="fact-body">
-          on <code>POST /jobs</code>, include the <code>Idempotency-Key: &lt;unique-key&gt;</code> header (up to 200 characters).
-          requests reusing the same key within 24 hours return the previously created job immediately, avoiding duplicate
-          synthesis and duplicate billing deductions.
+          برای <code>POST /jobs</code>، از سرآیند <code>Idempotency-Key: &lt;unique-key&gt;</code> با حداکثر ۲۰۰ نویسه استفاده کنید.
         </p>
       </div>
 
       <div class="sub-block">
-        <h3 class="mono sub-title">error codes</h3>
+        <h3 class="mono sub-title">کدهای خطا</h3>
         <dl class="mono spec-dl">
           <div>
-            <dt>402 Payment Required</dt>
-            <dd>billing is enabled (VOZONDA_ENABLE_BILLING=true) and token is invalid or has insufficient funds. detail contains estimated price.</dd>
+            <dt>۴۰۲ نیاز به پرداخت</dt>
+            <dd>هنگام فعال بودن صورتحساب و کافی نبودن اعتبار</dd>
           </div>
           <div>
-            <dt>422 Unprocessable Entity</dt>
-            <dd>input validation failure: text under 20 chars, unreadable url, unknown style id, invalid format, or callback_url exceeding 2048 chars.</dd>
+            <dt>۴۲۲ دادهٔ نامعتبر</dt>
+            <dd>ورودی را از نظر طول متن و نشانی‌ها بررسی کنید.</dd>
           </div>
           <div>
-            <dt>404 Not Found</dt>
-            <dd>requested job id does not exist in the database.</dd>
+            <dt>۴۰۴ پیدا نشد</dt>
+            <dd>شناسهٔ کار وجود ندارد.</dd>
           </div>
         </dl>
       </div>
 
       <div class="sub-block">
-        <h3 class="mono sub-title">machine-readable api references</h3>
+        <h3 class="mono sub-title">مراجع ماشینی</h3>
         <p class="fact-body">
-          agents can inspect endpoints directly via standard specification files:
+          دستیارها می‌توانند قراردادها را مستقیماً بخوانند.
         </p>
         <div class="links-row mono">
           <a href="/llms.txt" class="doc-link">
             <Icon name="file-text" size={14} />
-            <span>/llms.txt (plain text documentation)</span>
+            <span>راهنمای متنی</span>
           </a>
           <a href="/openapi.json" class="doc-link">
             <Icon name="link" size={14} />
-            <span>/openapi.json (openapi 3.1 specification)</span>
+            <span>مشخصات OpenAPI</span>
           </a>
         </div>
       </div>
@@ -636,7 +627,7 @@
   <div class="bottom-bar">
     <button type="button" class="link mono" onclick={onback}>
       <Icon name="back" size={13} />
-      <span>back to compose</span>
+      <span>بازگشت به ساخت</span>
     </button>
   </div>
 </div>
@@ -851,7 +842,8 @@
     font-size: calc(var(--ui-size) * 0.85);
     line-height: 1.45;
     color: var(--ink);
-    white-space: pre;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   .copy-btn {
@@ -982,7 +974,7 @@
 
   .param-list {
     margin: 0;
-    padding-left: var(--space-3);
+    padding-inline-start: var(--space-3);
     font-size: calc(var(--ui-size) * 0.82);
     color: var(--ink);
     line-height: 1.5;
@@ -999,6 +991,8 @@
   }
 
   .tool-card pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
     margin: 0;
     padding: var(--space-2) var(--space-3);
     background: color-mix(in srgb, var(--ink) 4%, var(--paper));

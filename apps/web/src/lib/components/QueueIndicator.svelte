@@ -47,26 +47,26 @@
 
   // Determine what to show for the ahead title
   // In billing mode with different user, aheadTitle is null from API
-  const effectiveAheadTitle = $derived(billingEnabled && aheadTitle === null ? 'another episode' : displayAheadTitle)
+  const effectiveAheadTitle = $derived(billingEnabled && aheadTitle === null ? 'یک قسمت دیگر' : displayAheadTitle)
 
   // Build the queue message
-  const queueMessage = $derived(() => {
+  const queueMessage = $derived.by(() => {
     if (!showQueue) return ''
 
-    const waitPart = `approx. ${waitLabel} wait`
+    const waitPart = `حدود ${displayWait} انتظار`
 
     if (effectiveAheadTitle) {
       if (aheadCount > 0) {
-        return `waiting for "${effectiveAheadTitle}" and ${aheadCount} more &middot; ${waitPart}`
+        return `در انتظار «${effectiveAheadTitle}» و ${aheadCount} قسمت دیگر · ${waitPart}`
       } else {
-        return `waiting for "${effectiveAheadTitle}" to finish &middot; then yours &middot; ${waitPart}`
+        return `پس از پایان «${effectiveAheadTitle}» نوبت شماست · ${waitPart}`
       }
     } else {
       // No running job ahead, just queued jobs
       if (aheadCount > 0) {
-        return `waiting for ${aheadCount} episode${aheadCount > 1 ? 's' : ''} ahead &middot; ${waitPart}`
+        return `${aheadCount} قسمت پیش از شما · ${waitPart}`
       } else {
-        return `// in queue &middot; position #${queuePosition} &middot; ${waitPart}`
+        return `جایگاه در صف: ${queuePosition} · ${waitPart}`
       }
     }
   })
@@ -86,7 +86,7 @@
   })
 
   $effect(() => {
-    if (tickMs == null || !isQueued) {
+    if (tickMs == null || tickMs <= 0 || !isQueued) {
       if (tickTimer) clearInterval(tickTimer)
       tickTimer = null
       return
@@ -135,21 +135,21 @@
   >
     {#if streamError}
       <span class="qi-error" role="alert">
-        connection lost, retrying
+        اتصال قطع شد؛ تلاش دوباره…
       </span>
       <span class="qi-sep" aria-hidden="true">&middot;</span>
     {/if}
 
     {#if showQueue}
-      <span class="qi-pos">{@html queueMessage}</span>
+      <span class="qi-pos">{queueMessage}</span>
     {:else if showWaiting}
-      <span class="qi-pos">// in queue &middot; waiting for slot</span>
+      <span class="qi-pos">در صف · منتظر نوبت</span>
       {#if estimatedWaitMs != null}
         <span class="qi-sep" aria-hidden="true">&middot;</span>
-        <span class="qi-wait">approx. {displayWait} wait</span>
+        <span class="qi-wait">حدود {displayWait} انتظار</span>
       {/if}
     {:else}
-      <span class="qi-pos">// in queue</span>
+      <span class="qi-pos">در صف</span>
     {/if}
 
     <span class="qi-dot" aria-hidden="true"></span>
@@ -159,24 +159,24 @@
         class="qi-cancel mono"
         onclick={requestCancel}
         disabled={cancelPending}
-        aria-label={`Cancel "${jobTitle}"`}
+        aria-label={`توقف «${jobTitle}»`}
       >
-        cancel
+        توقف
       </button>
     {/if}
   </div>
 {:else if isRunning}
   <!-- running jobs need no queue badge, but keep live region for a11y transition -->
   <div class="queue-indicator mono is-running" role="status" aria-live="polite" data-testid="queue-indicator-running">
-    <span class="qi-pos">// rendering now</span>
+    <span class="qi-pos">در حال ساخت</span>
     <span class="qi-dot live" aria-hidden="true"></span>
     {#if onCancel && jobId}
       {#if cancelConfirm && voiceStageStarted}
         <span class="qi-cancel-confirm mono">
-          cancel render? &nbsp;
-          <button type="button" class="qi-cancel-btn mono" onclick={handleCancel} disabled={cancelPending} aria-label={`Confirm cancel "${jobTitle}"`}>yes</button>
+          ساخت متوقف شود؟
+          <button type="button" class="qi-cancel-btn mono" onclick={handleCancel} disabled={cancelPending} aria-label={`بله، توقف «${jobTitle}»`}>بله</button>
           <span class="qi-sep" aria-hidden="true">&middot;</span>
-          <button type="button" class="qi-cancel-btn mono" onclick={() => (cancelConfirm = false)} aria-label={`Keep rendering "${jobTitle}"`}>no</button>
+          <button type="button" class="qi-cancel-btn mono" disabled={cancelPending} onclick={() => (cancelConfirm = false)} aria-label={`خیر، ادامهٔ ساخت «${jobTitle}»`}>خیر</button>
         </span>
       {:else}
         <button
@@ -184,16 +184,16 @@
           class="qi-cancel mono"
           onclick={requestCancel}
           disabled={cancelPending}
-          aria-label={`Cancel "${jobTitle}"`}
+          aria-label={`توقف «${jobTitle}»`}
         >
-          cancel
+          توقف
         </button>
       {/if}
     {/if}
   </div>
 {:else if streamError}
   <div class="queue-indicator mono has-error" role="alert" aria-live="assertive" data-testid="queue-indicator-error">
-    <span class="qi-error">connection lost, retrying</span>
+    <span class="qi-error">اتصال قطع شد؛ تلاش دوباره…</span>
   </div>
 {/if}
 

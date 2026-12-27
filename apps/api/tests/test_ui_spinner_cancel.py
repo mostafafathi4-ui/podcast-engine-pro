@@ -64,7 +64,7 @@ def test_queue_indicator_has_cancel_button():
 def test_queue_indicator_cancel_aria_label_with_title():
     content = read(WEB_SRC / "lib" / "components" / "QueueIndicator.svelte")
     # aria-label with jobTitle interpolation
-    assert re.search(r'aria-label=\{`Cancel ".*\$\{jobTitle\}"`\}', content)
+    assert re.search(r'aria-label=\{`توقف «\$\{jobTitle\}»`\}', content)
 
 
 def test_queue_indicator_cancel_disabled_while_in_flight():
@@ -75,8 +75,8 @@ def test_queue_indicator_cancel_disabled_while_in_flight():
 def test_queue_indicator_inline_confirm_for_running_with_voice_stage():
     content = read(WEB_SRC / "lib" / "components" / "QueueIndicator.svelte")
     assert "cancelConfirm && voiceStageStarted" in content
-    assert "cancel render?" in content
-    assert "yes" in content and "no" in content
+    assert "ساخت متوقف شود؟" in content
+    assert "بله" in content and "خیر" in content
 
 
 def test_queue_indicator_no_confirm_for_queued():

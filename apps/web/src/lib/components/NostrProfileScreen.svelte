@@ -228,15 +228,15 @@
 
 <main class="profile-screen" aria-labelledby="profile-heading">
   <div class="back-row">
-    <button type="button" class="back mono" onclick={onback} aria-label="Back to previous screen">
-      <Icon name="back" size={14} /> back
+    <button type="button" class="back mono" onclick={onback} aria-label="بازگشت به صفحهٔ قبل">
+      <Icon name="back" size={14} /> بازگشت
     </button>
     <span class="mono crumb">{isOwn ? 'my account' : 'nostr profile'}</span>
   </div>
 
   {#if loading && !profile}
     <div class="ess loading mono" role="status" aria-live="polite">
-      <Icon name="pulse" size={14} /> fetching kind 0 from relays...
+      <Icon name="pulse" size={14} /> در حال دریافت نمایه…
     </div>
   {/if}
 
@@ -245,7 +245,7 @@
       <div class="hero-top">
         <div class="avatar-wrap">
           {#if profile?.picture}
-            <img class="avatar" src={profile.picture} alt="{displayName} avatar" loading="lazy" onerror={(e)=>{(e.currentTarget as HTMLImageElement).style.display='none'}} />
+            <img class="avatar" src={profile.picture} alt="{displayName} تصویر نمایه" loading="lazy" onerror={(e)=>{(e.currentTarget as HTMLImageElement).style.display='none'}} />
           {:else}
             <div class="avatar fallback" aria-hidden="true">
               <span class="fallback-initial">{ (displayName || 'N').slice(0,1).toUpperCase()}</span>
@@ -263,9 +263,9 @@
             <p class="mono nip05" class:valid={profile.nip05Valid===true} class:invalid={profile.nip05Valid===false}>
               <Icon name={profile.nip05Valid===true ? 'check' : profile.nip05Valid===false ? 'cross' : 'info'} size={12} />
               {profile.nip05}
-              {#if profile.nip05Valid===true} <span class="badge ok">verified</span>
-              {:else if profile.nip05Valid===false} <span class="badge bad">not verified</span>
-              {:else if nip05Checked} <span class="badge">checked</span>
+              {#if profile.nip05Valid===true} <span class="badge ok">تأییدشده</span>
+              {:else if profile.nip05Valid===false} <span class="badge bad">تأییدنشده</span>
+              {:else if nip05Checked} <span class="badge">بررسی‌شده</span>
               {/if}
             </p>
           {/if}
@@ -280,9 +280,9 @@
               <span class="chip-lud"><Icon name="zap" size={12} /> {profile.lud16}</span>
             {/if}
             {#if isOwn}
-              <span class="chip-own"><Icon name="check" size={12} /> you · {hasSigner ? 'NIP-07 ready' : 'read-only'}</span>
+              <span class="chip-own"><Icon name="check" size={12} /> شما · {hasSigner ? 'NIP-07 ready' : 'read-only'}</span>
             {:else if hasSigner}
-              <span class="chip-signer">NIP-07 available</span>
+              <span class="chip-signer">افزونهٔ امضا موجود است</span>
             {/if}
           </div>
         </div>
@@ -292,36 +292,36 @@
         <div class="npub-box">
           <span class="label">npub</span>
           <code class="code" title={profile?.npub ?? (hexPubkey ? hexToNpub(hexPubkey) : '')}>{short}</code>
-          <button type="button" class="mini mono" onclick={copyNpub} aria-label="Copy npub">{copiedNpub ? 'copied' : 'copy'}</button>
+          <button type="button" class="mini mono" onclick={copyNpub} aria-label="کپی شناسه">{copiedNpub ? 'copied' : 'copy'}</button>
         </div>
         <div class="npub-box">
-          <span class="label">hex</span>
+          <span class="label">هگز</span>
           <code class="code" title={hexPubkey}>{hexPubkey ? `${hexPubkey.slice(0,16)}...${hexPubkey.slice(-8)}` : ''}</code>
-          <button type="button" class="mini mono" onclick={copyHex} aria-label="Copy hex">{copiedHex ? 'copied' : 'copy'}</button>
+          <button type="button" class="mini mono" onclick={copyHex} aria-label="کپی هگز">{copiedHex ? 'copied' : 'copy'}</button>
         </div>
       </div>
 
       <div class="stats mono" role="status" aria-live="polite">
-        <span class="stat"><Icon name="zap" size={12} /> {zaps.length} zaps ({totalSats.toLocaleString()} sats){zapLoading ? ' loading...' : ''}</span>
+        <span class="stat"><Icon name="zap" size={12} /> {zaps.length} حمایت‌ها ({totalSats.toLocaleString()} ساتوشی){zapLoading ? ' loading...' : ''}</span>
         <span class="dot" aria-hidden="true">·</span>
-        <span class="stat"><Icon name="highlighter" size={12} /> {highlights.length} highlights {hlLoading ? '(loading...)' : ''}</span>
+        <span class="stat"><Icon name="highlighter" size={12} /> {highlights.length} برگزیده‌ها {hlLoading ? '(loading...)' : ''}</span>
         <span class="dot" aria-hidden="true">·</span>
-        <span class="stat">{relays.length} relays</span>
+        <span class="stat">{relays.length} رله</span>
       </div>
 
       <div class="profile-actions mono">
-        <button type="button" class="mini mono" onclick={refreshProfile} disabled={loading} aria-label="Refresh profile metadata">
-          <Icon name="rss" size={12} /> refresh
+        <button type="button" class="mini mono" onclick={refreshProfile} disabled={loading} aria-label="دریافت دوبارهٔ نمایه">
+          <Icon name="rss" size={12} /> تازه‌سازی
         </button>
         {#if isOwn && activeIdentity}
-          <button type="button" class="mini mono danger" onclick={handleLogout} aria-label="Disconnect nostr identity">
-            <Icon name="cross" size={12} /> disconnect / logout
+          <button type="button" class="mini mono danger" onclick={handleLogout} aria-label="قطع اتصال نوستر">
+            <Icon name="cross" size={12} /> قطع اتصال و خروج
           </button>
         {/if}
       </div>
 
       <div class="signer-box mono" role="status" aria-live="polite">
-        <span class="label">signer</span>
+        <span class="label">امضاکننده</span>
         <span class="signer-text">{signerLabel}</span>
         {#if activeIdentity}
           <span class="signer-id">{nostrShort(activeIdentity.npub)} ({activeIdentity.signer})</span>
@@ -329,28 +329,28 @@
       </div>
     </section>
 
-    <div class="tabs mono" role="tablist" aria-label="Activity and feeds">
+    <div class="tabs mono" role="tablist" aria-label="فعالیت و خوراک‌ها">
       <button role="tab" aria-selected={activeTab==='highlights'} class:sel={activeTab==='highlights'} onclick={()=>activeTab='highlights'}>
-        <Icon name="highlighter" size={12} /> highlights {highlights.length ? `(${highlights.length})` : ''}
+        <Icon name="highlighter" size={12} /> برگزیده‌ها {highlights.length ? `(${highlights.length})` : ''}
       </button>
       <button role="tab" aria-selected={activeTab==='zaps'} class:sel={activeTab==='zaps'} onclick={()=>activeTab='zaps'}>
-        <Icon name="zap" size={12} /> zaps {zaps.length ? `(${zaps.length})` : ''}
+        <Icon name="zap" size={12} /> حمایت‌ها {zaps.length ? `(${zaps.length})` : ''}
       </button>
       {#if isOwn}
         <button role="tab" aria-selected={activeTab==='feeds'} class:sel={activeTab==='feeds'} onclick={()=>activeTab='feeds'}>
-          <Icon name="rss" size={12} /> podcast feeds {shows.length ? `(${shows.length + 1})` : ''}
+          <Icon name="rss" size={12} /> خوراک‌های پادکست {shows.length ? `(${shows.length + 1})` : ''}
         </button>
       {/if}
     </div>
 
     {#if activeTab==='highlights'}
       <section class="ess activity" aria-labelledby="hl-h">
-        <h2 id="hl-h" class="mono ess-h"><Icon name="highlighter" size={18} /> public highlights</h2>
-        <p class="mono help">kind 9802 events authored by this pubkey, fetched live from relays. NIP-84 quotes travel with the user, tap a quote to jump to episode if the source is a vozonda episode.</p>
+        <h2 id="hl-h" class="mono ess-h"><Icon name="highlighter" size={18} /> برگزیده‌های عمومی</h2>
+        <p class="mono help">برگزیده‌های عمومی این شناسه از رله‌ها</p>
         {#if hlLoading && highlights.length===0}
-          <p class="mono sub">loading highlights from relays...</p>
+          <p class="mono sub">در حال دریافت برگزیده‌ها…</p>
         {:else if highlights.length===0}
-          <p class="mono sub">no public highlights found on {relays[0]}. Try again or check another relay.</p>
+          <p class="mono sub">برگزیده‌ای پیدا نشد در {relays[0]}. دوباره تلاش کنید یا رله را تغییر دهید.</p>
         {:else}
           <ul class="hl-list">
             {#each highlights as h (h.id)}
@@ -359,7 +359,7 @@
                 <div class="mono hl-meta">
                   {#if h.rTag}
                     {#if h.rTag.includes('#e=') || h.rTag.includes('/audio/') || h.rTag.includes('vozonda')}
-                      <a class="link" href={h.rTag.includes('#e=') ? h.rTag.slice(h.rTag.indexOf('#e=')) : h.rTag} >{h.rTag.slice(0,48)}{h.rTag.length>48 ? '...' : ''} (open episode)</a>
+                      <a class="link" href={h.rTag.includes('#e=') ? h.rTag.slice(h.rTag.indexOf('#e=')) : h.rTag} >{h.rTag.slice(0,48)}{h.rTag.length>48 ? '...' : ''} (باز کردن قسمت)</a>
                     {:else}
                       <a class="link" href={h.rTag} target="_blank" rel="noopener noreferrer">{h.rTag.slice(0,48)}{h.rTag.length>48 ? '...' : ''}</a>
                     {/if}
@@ -374,12 +374,12 @@
       </section>
     {:else if activeTab==='zaps'}
       <section class="ess activity" aria-labelledby="zap-h">
-        <h2 id="zap-h" class="mono ess-h"><Icon name="zap" size={18} /> zap history</h2>
-        <p class="mono help">kind 9735 receipts where this user is recipient (p tag). Live from relays, NIP-57.</p>
+        <h2 id="zap-h" class="mono ess-h"><Icon name="zap" size={18} /> تاریخچهٔ حمایت</h2>
+        <p class="mono help">رسیدهای پرداخت به این کاربر</p>
         {#if zapLoading && zaps.length===0}
-          <p class="mono sub">listening for zap receipts...</p>
+          <p class="mono sub">در انتظار رسیدها…</p>
         {:else if zaps.length===0}
-          <p class="mono sub">no zaps found yet. Zaps appear after someone sends sats via NIP-57 to this npub.</p>
+          <p class="mono sub">هنوز حمایتی ثبت نشده است.</p>
         {:else}
           <ul class="zap-list">
             {#each zaps as z (z.id)}
@@ -389,7 +389,7 @@
                 <div class="mono zap-meta">
                   <span class="date">{fmtDate(z.created_at)}</span>
                   {#if z.zapRequest && typeof (z.zapRequest as any).pubkey === 'string'} <!-- ts-any-ok: Nostr relay data is untyped JSON -->
-                    <span class="from" title={(z.zapRequest as any).pubkey as string}>from {shortNpub(hexToNpub(String((z.zapRequest as any).pubkey)))} </span> <!-- ts-any-ok -->
+                    <span class="from" title={(z.zapRequest as any).pubkey as string}>از {shortNpub(hexToNpub(String((z.zapRequest as any).pubkey)))} </span> <!-- ts-any-ok -->
                   {/if}
                   {#if z.bolt11}<code class="bolt-code" title={z.bolt11}>{z.bolt11.slice(0,28)}...</code>{/if}
                 </div>
@@ -400,25 +400,25 @@
       </section>
     {:else if activeTab==='feeds' && isOwn}
       <section class="ess activity" aria-labelledby="feeds-h">
-        <h2 id="feeds-h" class="mono ess-h"><Icon name="rss" size={18} /> your podcast output feeds</h2>
-        <p class="mono help">Private, self-hosted RSS feeds generated by your sovereign instance. Subscribe in any podcast app with 1-click.</p>
+        <h2 id="feeds-h" class="mono ess-h"><Icon name="rss" size={18} /> خوراک‌های خروجی شما</h2>
+        <p class="mono help">خوراک‌های شخصی روی میزبان شما</p>
 
         <div class="feed-cards">
           <!-- Master Feed -->
           <div class="feed-card">
             <div class="feed-card-header">
               <div>
-                <span class="mono feed-tag">master feed · {masterCategory}</span>
+                <span class="mono feed-tag">خوراک اصلی · {masterCategory}</span>
                 <h3 class="feed-card-title">{masterTitle}</h3>
               </div>
-              <button type="button" class="mini mono copy-feed-btn" onclick={() => copyFeedUrl(masterFeedUrl, 'master')} aria-label="Copy master feed RSS link">
+              <button type="button" class="mini mono copy-feed-btn" onclick={() => copyFeedUrl(masterFeedUrl, 'master')} aria-label="کپی پیوند خوراک اصلی">
                 <Icon name={copiedFeed === 'master' ? 'check' : 'rss'} size={12} />
                 {copiedFeed === 'master' ? 'copied!' : 'copy rss'}
               </button>
             </div>
             <p class="mono feed-desc">{masterDesc}</p>
             {#if masterAuthor}
-              <p class="mono feed-desc" style="font-size: calc(var(--ui-size) * .78); color: var(--ink-soft);">Host / author: {masterAuthor}</p>
+              <p class="mono feed-desc" style="font-size: calc(var(--ui-size) * .78); color: var(--ink-soft);">میزبان یا نویسنده: {masterAuthor}</p>
             {/if}
             <code class="mono feed-url">{masterFeedUrl}</code>
           </div>
@@ -430,7 +430,7 @@
               <div class="feed-card">
                 <div class="feed-card-header">
                   <div>
-                    <span class="mono feed-tag">series sub-feed · {s.category || 'general'}</span>
+                    <span class="mono feed-tag">خوراک مجموعه · {s.category || 'general'}</span>
                     <h3 class="feed-card-title">{s.name}</h3>
                   </div>
                   <button type="button" class="mini mono copy-feed-btn" onclick={() => copyFeedUrl(showUrl, s.slug)} aria-label={`Copy ${s.name} feed RSS link`}>
@@ -439,14 +439,14 @@
                   </button>
                 </div>
                 {#if s.author}
-                  <p class="mono feed-desc">Host / author: {s.author}</p>
+                  <p class="mono feed-desc">میزبان یا نویسنده: {s.author}</p>
                 {/if}
                 <code class="mono feed-url">{showUrl}</code>
               </div>
             {/each}
           {:else}
             <div class="feed-empty mono">
-              <p class="help">No dedicated series configured yet. When you define a series or playlist name in episode options, its isolated sub-feed appears here automatically.</p>
+              <p class="help">هنوز مجموعه‌ای تنظیم نشده است.</p>
             </div>
           {/if}
         </div>
@@ -454,25 +454,25 @@
     {/if}
 
     <section class="ess relays-ctrl" aria-labelledby="relays-h">
-      <h2 id="relays-h" class="mono ess-h"><Icon name="rss" size={18} /> relays</h2>
-      <p class="mono help">profile and activity are fetched directly from nostr relays (no vozonda backend). Add or remove relays to improve coverage.</p>
+      <h2 id="relays-h" class="mono ess-h"><Icon name="rss" size={18} /> رله</h2>
+      <p class="mono help">اطلاعات نمایه و فعالیت مستقیم از رله‌ها می‌آید.</p>
       <div class="relay-chips mono">
         {#each relays as r,i (r)}
           <span class="chip-relay">{r} <button type="button" class="x" onclick={()=>{ relays=relays.filter((_,ix)=>ix!==i) }} aria-label={`Remove ${r}`}>×</button></span>
         {/each}
       </div>
       <form class="relay-add" onsubmit={(e)=>{ e.preventDefault(); const f=(e.currentTarget as HTMLFormElement); const inp=(f.elements.namedItem('relay') as HTMLInputElement); const v=inp.value.trim(); if(v && v.startsWith('wss://') && !relays.includes(v)){ relays=[...relays,v]; inp.value=''}}}>
-        <input name="relay" class="mono text-in" placeholder="wss://relay.example.com" aria-label="Add relay" />
-        <button type="submit" class="mini mono">add</button>
+        <input name="relay" class="mono text-in" placeholder="wss://relay.example.com" aria-label="افزودن رله" />
+        <button type="submit" class="mini mono">افزودن</button>
       </form>
       <div class="mono help" style="margin-top: 8px;">
-        active signer: {signerLabel}
+        امضاکنندهٔ فعال: {signerLabel}
         {#if activeIdentity}
-          · {nostrShort(activeIdentity.npub)} via {activeIdentity.signer}
+          · {nostrShort(activeIdentity.npub)} از طریق {activeIdentity.signer}
         {/if}
       </div>
       {#if getStoredIdentities().length > 1}
-        <div class="mono sub" style="margin-top: 8px;">fast switch:</div>
+        <div class="mono sub" style="margin-top: 8px;">تغییر سریع:</div>
         <div class="relay-chips mono">
           {#each getStoredIdentities() as sid (sid.pubkey)}
             <button type="button" class="chip-relay" style="cursor:pointer" onclick={()=>switchToStored(sid.pubkey)} aria-label={`Switch to ${nostrShort(sid.npub)}`}>
@@ -487,16 +487,16 @@
     <details class="lookup-drawer mono">
       <summary class="lookup-sum">
         <Icon name="search" size={13} />
-        <span>look up another nostr profile</span>
+        <span>جست‌وجوی نمایهٔ دیگر</span>
       </summary>
       <div class="lookup-body">
-        <p class="help">paste npub, hex 64, or nip05 (name@domain) to explore another creator's highlights and zaps.</p>
+        <p class="help">شناسهٔ عمومی، هگز یا نشانی نوستر را وارد کنید.</p>
         <form class="resolve-form" onsubmit={onSubmit}>
           <input
             class="mono text-in"
             type="text"
-            placeholder="npub1... or 64 hex or alice@example.com"
-            aria-label="Nostr identifier"
+            placeholder="شناسهٔ عمومی یا نشانی نوستر"
+            aria-label="شناسهٔ نوستر"
             bind:value={query}
             spellcheck="false"
             autocomplete="off"
@@ -511,14 +511,14 @@
   {:else}
     <!-- No profile loaded and not logged in: prominent search box -->
     <section class="ess resolver" aria-labelledby="resolve-h">
-      <h2 id="resolve-h" class="mono ess-h"><Icon name="search" size={18} /> find profile</h2>
-      <p class="mono help">paste npub, hex 64, or nip05 (name@domain) to view avatar, highlights, and zaps live from relays.</p>
+      <h2 id="resolve-h" class="mono ess-h"><Icon name="search" size={18} /> یافتن نمایه</h2>
+      <p class="mono help">شناسهٔ عمومی، هگز یا نشانی نوستر را وارد کنید.</p>
       <form class="resolve-form" onsubmit={onSubmit}>
         <input
           class="mono text-in"
           type="text"
-          placeholder="npub1... or 64 hex or alice@example.com"
-          aria-label="Nostr identifier"
+          placeholder="شناسهٔ عمومی یا نشانی نوستر"
+          aria-label="شناسهٔ نوستر"
           bind:value={query}
           spellcheck="false"
           autocomplete="off"
@@ -529,7 +529,7 @@
         <p class="mono err" role="alert">// {error}</p>
       {/if}
       {#if query.trim() && classifyInput(query)==='invalid' && query.trim().length>6}
-        <p class="mono hint">tip: nip05 looks like name@domain, npub starts with npub1, hex is 64 chars</p>
+        <p class="mono hint">نمونهٔ نشانی: name@domain</p>
       {/if}
     </section>
   {/if}

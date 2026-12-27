@@ -39,7 +39,7 @@ async function accessibility(page, label) {
 
 (async () => {
   save();
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
@@ -53,41 +53,49 @@ async function accessibility(page, label) {
   page.on('requestfailed', request => result.requests.push({ url: request.url(), failure: request.failure() }));
   try {
     await page.goto(`${BASE}/#content`);
-    await page.getByRole('heading', { name: 'new content run' }).waitFor();
+    await page.getByRole('heading', { name: 'اجرای محتوای جدید' }).waitFor();
+    const locale = await page.evaluate(() => ({ dir: document.documentElement.dir, lang: document.documentElement.lang }));
+    check('content screen is RTL Persian', locale.dir === 'rtl' && locale.lang === 'fa');
+    check('content layout computes right-to-left', await page.locator('.content-layout').evaluate(el => getComputedStyle(el).direction === 'rtl'));
+    const markdownField = page.locator('.content-layout textarea');
+    for (const [label, value, direction] of [['empty', '', 'rtl'], ['English', '# Chapter', 'ltr'], ['Persian', '# فصل', 'rtl'], ['cleared', '', 'rtl']]) {
+      await markdownField.fill(value);
+      check(`Markdown direction: ${label}`, await markdownField.evaluate(el => getComputedStyle(el).direction) === direction);
+    }
     const profilesResponse = await context.request.get(`${BASE}/content/profiles`);
     result.profile_api = { status: profilesResponse.status(), body: (await profilesResponse.text()).slice(0, 250) };
-    await page.getByText('// no runs yet.', { exact: true }).waitFor();
+    await page.getByText('// هنوز اجرایی ثبت نشده.', { exact: true }).waitFor();
     check('one main landmark', await page.locator('main').count() === 1);
     check('one page heading', await page.locator('h1').count() === 1);
-    await page.getByRole('radio', { name: 'full content', exact: true }).focus();
+    await page.getByRole('radio', { name: 'محتوای کامل', exact: true }).focus();
     await page.keyboard.press('ArrowRight');
-    check('arrow key selects book', await page.getByRole('radio', { name: 'book adaptation' }).getAttribute('aria-checked') === 'true');
+    check('arrow key selects book', await page.getByRole('radio', { name: 'اقتباس کتاب' }).getAttribute('aria-checked') === 'true');
     await page.keyboard.press('Home');
-    check('Home selects full', await page.getByRole('radio', { name: 'full content', exact: true }).getAttribute('aria-checked') === 'true');
-    await page.getByRole('button', { name: 'start run', exact: true }).click();
-    await page.getByRole('alert').filter({ hasText: 'paste markdown' }).waitFor();
+    check('Home selects full', await page.getByRole('radio', { name: 'محتوای کامل', exact: true }).getAttribute('aria-checked') === 'true');
+    await page.getByRole('button', { name: 'شروع اجرا', exact: true }).click();
+    await page.getByRole('alert').filter({ hasText: 'متن مارک‌داون را بچسبانید' }).waitFor();
     check('empty input gives visible error', true);
-    await page.getByLabel('episode profile').selectOption('brief');
+    await page.getByLabel('پروفایل اپیزود').selectOption('brief');
 
     for (const mode of ['full', 'book']) {
-      await page.getByRole('radio', { name: mode === 'full' ? 'full content' : 'book adaptation', exact: true }).click();
+      await page.getByRole('radio', { name: mode === 'full' ? 'محتوای کامل' : 'اقتباس کتاب', exact: true }).click();
       const text = `# پژوهش ${mode === 'full' ? 'پاسخ‌گویی' : 'کتاب'}\n\n## روش کار\n\nگروه پژوهش زمان پاسخ‌گویی تیم کوچک را ثبت کرد و یافته‌های بررسی را در گزارش نوشت.\n\n## محدودیت\n\nاین بررسی فقط درباره تیم کوچک بود و نتیجه آن به تیم بزرگ تعمیم داده نمی‌شود.\n` + (mode === 'book' ? '\n## Acknowledgements\n\nThanks to the editorial team.\n' : '');
-      await page.getByLabel('markdown source', { exact: true }).fill(text);
+      await page.getByLabel('منبع مارک‌داون', { exact: true }).fill(text);
       const accepted = page.waitForResponse(r => r.url().endsWith('/content/runs') && r.request().method() === 'POST');
-      await page.getByRole('button', { name: 'start run', exact: true }).click();
+      await page.getByRole('button', { name: 'شروع اجرا', exact: true }).click();
       const response = await accepted;
       assert.equal(response.status(), 202);
       const { run_id: id } = await response.json();
       await page.getByRole('heading', { name: id, exact: true }).waitFor();
-      await page.locator('.run-head .status').filter({ hasText: requireAudio ? /^done$/ : /done|script ready/ }).waitFor({ timeout: 180000 });
+      await page.locator('.run-head .status').filter({ hasText: requireAudio ? /^انجام‌شده$/ : /انجام‌شده|سناریو آماده/ }).waitFor({ timeout: 180000 });
       const runResponse = await context.request.get(`${BASE}/content/runs/${id}`);
       const run = await runResponse.json();
       check(`${mode}: real persisted run completed`, run.status === (requireAudio ? 'done' : 'script_ready'));
       check(`${mode}: selected profile persisted`, run.settings.profile_id === 'brief' && run.manifest.profile.profile_id === 'brief');
       check(`${mode}: coverage passed`, run.manifest.coverage.length > 0 && run.manifest.coverage.every(r => r.ok));
-      check(`${mode}: simulation explicitly labelled`, await page.getByText('writer: simulated.', { exact: false }).isVisible());
-      check(`${mode}: completed run can resume`, await page.getByRole('button', { name: 'resume run', exact: true }).isEnabled());
-      if (mode === 'full') check('full does not link nonexistent Book artifacts', await page.getByRole('link', { name: 'book-charter', exact: true }).count() === 0);
+      check(`${mode}: simulation explicitly labelled`, await page.getByText('نویسنده: شبیه‌سازی‌شده.', { exact: false }).isVisible());
+      check(`${mode}: completed run can resume`, await page.getByRole('button', { name: 'ادامه اجرا', exact: true }).isEnabled());
+      if (mode === 'full') check('full does not link nonexistent Book artifacts', await page.getByRole('link', { name: 'منشور کتاب', exact: true }).count() === 0);
       for (const link of await page.locator('.links a').all()) {
         const href = await link.getAttribute('href');
         const artifact = await context.request.get(new URL(href, BASE).href);
@@ -109,10 +117,10 @@ async function accessibility(page, label) {
       const script = await context.request.get(`${BASE}/content/runs/${id}/artifacts/script`);
       const scriptHash = hash(await script.body());
       const resumed = page.waitForResponse(r => r.url().endsWith(`/content/runs/${id}/resume`) && r.request().method() === 'POST');
-      await page.getByRole('button', { name: 'resume run', exact: true }).click();
+      await page.getByRole('button', { name: 'ادامه اجرا', exact: true }).click();
       assert.equal((await resumed).status(), 202);
-      await page.getByRole('button', { name: 'resume run', exact: true }).click({ trial: true, timeout: 180000 });
-      await page.locator('.run-head .status').filter({ hasText: requireAudio ? /^done$/ : /script ready/ }).waitFor({ timeout: 180000 });
+      await page.getByRole('button', { name: 'ادامه اجرا', exact: true }).click({ trial: true, timeout: 180000 });
+      await page.locator('.run-head .status').filter({ hasText: requireAudio ? /^انجام‌شده$/ : /سناریو آماده/ }).waitFor({ timeout: 180000 });
       const after = await (await context.request.get(`${BASE}/content/runs/${id}`)).json();
       check(`${mode}: resume retains profile and clears errors`, after.manifest.profile.profile_id === 'brief' && !after.manifest.error);
       check(`${mode}: resume preserves script bytes`, hash(await (await context.request.get(`${BASE}/content/runs/${id}/artifacts/script`)).body()) === scriptHash);
@@ -126,7 +134,7 @@ async function accessibility(page, label) {
       await accessibility(page, `book-mobile-${color}`);
     }
     await page.reload();
-    await page.getByRole('heading', { name: 'runs', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'اجراها', exact: true }).waitFor();
     await page.locator('.run-row').nth(1).waitFor();
     check('runs survive reload', await page.locator('.run-row').count() === 2);
     // Fault injection is separate from the real-service-worker integration.
@@ -134,12 +142,12 @@ async function accessibility(page, label) {
     const faultPage = await faultContext.newPage();
     await faultPage.route('**/content/profiles', route => route.abort('failed'));
     await faultPage.goto(`${BASE}/#content`);
-    await faultPage.getByRole('alert').filter({ hasText: 'could not load episode profiles' }).waitFor();
+    await faultPage.getByRole('alert').filter({ hasText: 'بارگذاری پروفایل‌های اپیزود ناموفق بود' }).waitFor();
     check('profile-load fault is visible rather than an empty picker', true);
     await faultPage.unroute('**/content/profiles');
-    await faultPage.getByRole('button', { name: 'retry profiles', exact: true }).click();
-    await faultPage.getByLabel('episode profile').selectOption('brief');
-    check('profile retry recovers after a network fault', await faultPage.getByRole('button', { name: 'retry profiles', exact: true }).count() === 0);
+    await faultPage.getByRole('button', { name: 'تلاش دوباره برای پروفایل‌ها', exact: true }).click();
+    await faultPage.getByLabel('پروفایل اپیزود').selectOption('brief');
+    check('profile retry recovers after a network fault', await faultPage.getByRole('button', { name: 'تلاش دوباره برای پروفایل‌ها', exact: true }).count() === 0);
     await faultContext.close();
     check('no uncaught browser errors', result.errors.length === 0);
     result.status = 'passed';

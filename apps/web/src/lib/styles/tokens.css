@@ -20,6 +20,7 @@
   --font-serif: 'Source Serif 4 Variable', Georgia, 'Times New Roman', serif;
   --ui-size: 0.95rem;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
+  --font-persian: 'Vazirmatn', 'Vazir', 'IRANSans', 'Noto Sans Arabic', 'Segoe UI', Tahoma, sans-serif;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -86,6 +87,45 @@ html {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Persian screens set dir="rtl" and lang="fa" on the document root. */
+html[dir='rtl'] {
+  --font-serif: var(--font-persian);
+  --font-mono: var(--font-persian);
+  --h1-line-height: 1.55;
+  --h2-line-height: 1.5;
+  --h1-letter-spacing: 0;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+
+html[dir='rtl'] :is(input[type='url'], input[type='email'], input[type='number'], input[type='password'], input[type='range'], pre, code, audio, time, .waveform) {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+html[dir='rtl'] :is(input, select, textarea) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+html[dir='rtl'] :is(input, textarea)::placeholder {
+  direction: rtl;
+  text-align: start;
+}
+
+html[dir='rtl'] :is(h1, h2, h3, button, label, .mono, input, select, textarea) {
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+html[dir='rtl'] .mono,
+html[dir='rtl'] .field-label,
+html[dir='rtl'] .sub-h,
+html[dir='rtl'] .badge,
+html[dir='rtl'] .header-action {
+  letter-spacing: 0;
+}
+
 body {
   margin: 0;
   min-height: 100dvh;
@@ -131,6 +171,10 @@ body {
 
 *::-webkit-scrollbar-thumb:hover {
   background: var(--ink-soft);
+}
+
+html[dir='rtl'] select {
+  background-position: left 12px center;
 }
 
 select {

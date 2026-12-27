@@ -77,68 +77,68 @@
 
   // one plain line: who can listen, and a warning when the choice cannot work from this address
   const status = $derived.by((): { text: string; warn: boolean } => {
-    if (level === 'vozonda') return { text: 'episodes stay in the web ui; no feed, nothing published.', warn: false }
+    if (level === 'vozonda') return { text: 'قسمت‌ها فقط در این برنامه می‌مانند. خوراک و انتشار غیرفعال است.', warn: false }
     if (level === 'podcast') {
       if (address.scope === 'this-computer')
-        return { text: "your phone cannot reach this address; set it under 'base url'.", warn: true }
+        return { text: "گوشی شما به این نشانی دسترسی ندارد. نشانی پایه را تنظیم کنید.", warn: true }
       if (address.scope === 'private-network')
-        return { text: `your own devices reach the feed at ${host}; anyone with the link (it carries a key) can listen.`, warn: false }
-      return { text: 'anyone with the link can listen: it carries the key, so keep it on your own devices.', warn: false }
+        return { text: `نشانی ${host} در شبکهٔ شما در دسترس است. هر کس پیوند حاوی کلید را داشته باشد می‌تواند گوش کند.`, warn: false }
+      return { text: 'پیوند حاوی کلید است. هر کس آن را داشته باشد می‌تواند گوش کند.', warn: false }
     }
     if (rssOn && ownDevicesOnly)
-      return { text: `apple and spotify cannot reach ${host}: only your own devices do.`, warn: true }
-    if (rssOn) return { text: 'anyone can listen: the feed is open and can be listed in podcast directories.', warn: false }
-    return { text: 'public on nostr: the episodes are on relays and blossom servers; podcast apps do not see them.', warn: false }
+      return { text: `اپل و اسپاتیفای به ${host} دسترسی ندارند. این نشانی فقط برای دستگاه‌های شماست.`, warn: true }
+    if (rssOn) return { text: 'خوراک عمومی است و پخش‌کننده‌ها می‌توانند آن را فهرست کنند.', warn: false }
+    return { text: 'قسمت‌ها در نوستر و بلوسوم عمومی هستند و در پخش‌کننده‌ها نمایش داده نمی‌شوند.', warn: false }
   })
 </script>
 
 <div class="reach-card">
-  <p class="lab mono reach-q" id={`reach-q-${show.slug}`}>who can listen to {show.name}?</p>
+  <p class="lab mono reach-q" id={`reach-q-${show.slug}`}>چه کسانی می‌توانند {show.name} را بشنوند؟</p>
   <div class="seg reach-seg" role="radiogroup" aria-labelledby={`reach-q-${show.slug}`}>
     <button type="button" role="radio" aria-checked={level === 'vozonda'} class:sel={level === 'vozonda'}
-      disabled={busy} onclick={() => choose('vozonda')}>internal only</button>
+      disabled={busy} onclick={() => choose('vozonda')}>فقط داخلی</button>
     <button type="button" role="radio" aria-checked={level === 'podcast'} class:sel={level === 'podcast'}
-      disabled={busy} onclick={() => choose('podcast')}>private link</button>
+      disabled={busy} onclick={() => choose('podcast')}>پیوند خصوصی</button>
     <button type="button" role="radio" aria-checked={level === 'public' || asking} class:sel={level === 'public'}
-      class:pending={asking} disabled={busy} onclick={() => choose('public')}>public directory</button>
+      class:pending={asking} disabled={busy} onclick={() => choose('public')}>فهرست عمومی</button>
   </div>
 
   {#if asking}
     <div class="confirm-box" role="dialog" aria-modal="false" aria-labelledby={`pub-h-${show.slug}`} tabindex="-1"
       onkeydown={(e) => { if (e.key === 'Escape') asking = false }}>
-      <p id={`pub-h-${show.slug}`} class="mono confirm-title">make {show.name} public?</p>
-      <p class="help">anyone can listen; directories and apps may keep copies.</p>
+      <p id={`pub-h-${show.slug}`} class="mono confirm-title">انتشار {show.name} به‌صورت عمومی؟</p>
+      <p class="help">همه می‌توانند بشنوند. فهرست‌ها و برنامه‌ها ممکن است نسخه‌ای را نگه دارند.</p>
       <label class="reach-check"><input type="checkbox" bind:checked={draftRss} />
-        <span>rss feed: apple, spotify, every app; needs an internet address</span></label>
+        <span>خوراک برای اپل و اسپاتیفای نیازمند نشانی عمومی است.</span></label>
       <label class="reach-check"><input type="checkbox" bind:checked={draftNostr} disabled={noNostr} />
-        <span>nostr: no server of your own; audio on blossom, public; mainstream podcast apps do not read it</span></label>
-      {#if noNostr}<p class="help">no nostr here: the default show has no nostr key of its own.</p>{/if}
+        <span>در نوستر، صدا روی سرورهای بلوسوم منتشر می‌شود.</span></label>
+      {#if noNostr}<p class="help">نوستر برای برنامهٔ پیش‌فرض در دسترس نیست.</p>{/if}
       <div class="confirm-actions">
         <button type="button" class="probe-btn mono active" bind:this={confirmBtn} disabled={!draftRss && !draftNostr}
-          onclick={confirmPublic}>make it public</button>
-        <button type="button" class="link mono" onclick={() => (asking = false)}>cancel</button>
+          onclick={confirmPublic}>انتشار عمومی</button>
+        <button type="button" class="link mono" onclick={() => (asking = false)}>انصراف</button>
       </div>
     </div>
   {:else if level === 'public'}
     <div class="reach-channels">
       <label class="reach-check"><input type="checkbox" checked={rssOn} disabled={busy || (rssOn && !nostrOn)}
         onchange={(e) => setChannel('rss', e.currentTarget.checked)} />
-        <span>rss feed: apple, spotify, every app; needs an internet address</span></label>
+        <span>خوراک برای اپل و اسپاتیفای نیازمند نشانی عمومی است.</span></label>
       <label class="reach-check"><input type="checkbox" checked={nostrOn} disabled={busy || noNostr || (nostrOn && !rssOn)}
         onchange={(e) => setChannel('nostr', e.currentTarget.checked)} />
-        <span>nostr: no server of your own; audio on blossom, public; mainstream podcast apps do not read it</span></label>
-      {#if noNostr}<p class="help">no nostr here: the default show has no nostr key of its own.</p>{/if}
+        <span>در نوستر، صدا روی سرورهای بلوسوم منتشر می‌شود.</span></label>
+      {#if noNostr}<p class="help">نوستر برای برنامهٔ پیش‌فرض در دسترس نیست.</p>{/if}
     </div>
   {/if}
 
   <p class="mono reach-status" class:warn={status.warn}>{status.text}</p>
 
   {#if level === 'public' && rssOn && !asking}
-    <ul class="reach-checklist mono" aria-label="Ready for apple podcasts and spotify?">
-      <li class:ok={address.scope === 'internet'}>{address.scope === 'internet' ? '✓' : '✗'} an internet address</li>
-      <li class:ok={address.answers === true}>{address.answers === true ? '✓' : address.answers === false ? '✗' : '·'} it answers</li>
-      <li>· square cover, owner e-mail, explicit flag:
-        <a href="https://github.com/Vozonda/vozonda/issues/58" target="_blank" rel="noopener noreferrer">not yet supported</a></li>
+    <ul class="reach-checklist mono" aria-label="آمادهٔ انتشار در اپل و اسپاتیفای؟">
+      <li class:ok={address.scope === 'internet'}>{address.scope === 'internet' ? '✓' : '✗'} نشانی اینترنتی</li>
+      <li class:ok={address.answers === true}>{address.answers === true ? '✓' : address.answers === false ? '✗' : '·'} پاسخ‌گو</li>
+      <li>· جلد مربعی، ایمیل مالک و رده‌بندی:
+        <a href="https://github.com/Vozonda/vozonda/issues/58" target="_blank" rel="noopener noreferrer">هنوز پشتیبانی نمی‌شود</a></li>
     </ul>
   {/if}
 </div>

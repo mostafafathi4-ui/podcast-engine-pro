@@ -124,7 +124,7 @@ class TestMixedSourceChips:
             "Expected chip rendering for URL sources with remove capability."
         )
         assert (
-            'aria-label={`remove source' in app_source
+            'aria-label={`حذف منبع' in app_source
             or 'aria-label={`remove ${' in app_source
             or 'aria-label="remove' in app_source
             or 'aria-label={`delete' in app_source

@@ -260,6 +260,7 @@ export function fetchHighlights(
   timeoutMs = 5000
 ): () => void {
   const filter = buildHighlightFilter(sourceUrl)
+  const seen = new Set<string>()
   const subId = `vozonda-hl-${Math.random().toString(36).slice(2, 7)}`
   const req = JSON.stringify(['REQ', subId, filter])
   const close = JSON.stringify(['CLOSE', subId])
@@ -292,7 +293,11 @@ export function fetchHighlights(
           const msg = JSON.parse(ev.data as string)
           if (Array.isArray(msg) && msg[0] === 'EVENT' && msg[1] === subId) {
             const parsed = parseHighlight(msg[2] as Record<string, unknown>)
-            if (parsed) onHighlight(parsed)
+            if (finished || !parsed || parsed.sourceUrl !== cleanHighlightUrl(sourceUrl)) return
+            const key = parsed.id || JSON.stringify([parsed.pubkey, parsed.createdAt, parsed.content])
+            if (seen.has(key)) return
+            seen.add(key)
+            onHighlight(parsed)
           } else if (Array.isArray(msg) && msg[0] === 'EOSE' && msg[1] === subId) {
             eoseCount++
             if (eoseCount >= sockets.length) finish()

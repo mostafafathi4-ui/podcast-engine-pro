@@ -1,0 +1,96 @@
+// Use only against a disposable loopback server: exercises settings persistence.
+const { chromium } = require('playwright')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const base = process.env.CONTENT_AUDIT_BASE
+const out = process.env.CONTENT_AUDIT_OUT
+assert(out && /^http:\/\/127\.0\.0\.1:\d+$/.test(base))
+const errors = [], checks = [], scans = []
+const report = () => fs.writeFileSync(path.join(out, 'fa.json'), JSON.stringify({ checks, errors, scans }, null, 2))
+function check(name, ok) { (ok ? checks : errors).push(name); report() }
+async function main() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+  try {
+    for (const width of [1280, 360]) for (const colorScheme of ['light', 'dark']) {
+      const page = await browser.newPage({ viewport: { width, height: 820 }, colorScheme, locale: 'fa-IR', reducedMotion: 'reduce', serviceWorkers: 'block' })
+      page.setDefaultTimeout(12000)
+      page.on('pageerror', err => errors.push(err.message))
+      await page.route('**/*', r => new URL(r.request().url()).origin === base ? r.continue() : r.abort())
+      await page.routeWebSocket(/.*/, ws => ws.close())
+      await page.addInitScript(() => {
+        new PerformanceObserver(list => { window.lcp = list.getEntries().at(-1).startTime }).observe({ type: 'largest-contentful-paint', buffered: true })
+      })
+      await page.goto(base, { waitUntil: 'networkidle' })
+      await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') })
+      check(`${width} initial LCP under 1s`, await page.evaluate(() => window.lcp > 0 && window.lcp < 1000))
+      async function scan(route) {
+          const data = await page.evaluate(async () => {
+            await document.fonts.ready
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+            await Promise.allSettled(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished))
+            const root = document.documentElement
+            const { violations } = await axe.run(document)
+            return {
+              rtl: root.lang === 'fa' && getComputedStyle(document.querySelector('main')).direction === 'rtl',
+              overflow: root.scrollWidth - root.clientWidth,
+              outside: [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().left < -1 && e.getBoundingClientRect().width > 0).slice(0, 8).map(e => e.tagName + '.' + e.className),
+              headings: document.querySelectorAll('h1').length,
+              violations: violations.map(v => [v.id, v.nodes.map(n => n.target.join(' ')), v.nodes[0].failureSummary]),
+              english: [...new Set(document.body.innerText.match(/[a-zA-Z]{3,}(?: [a-zA-Z]{2,})+/g) || [])], lcp: window.lcp
+            }
+          })
+          const id = `${width}/${route}/${colorScheme}`
+          scans.push({ id, ...data })
+          check(id, data.rtl && !data.overflow && !data.violations.length && data.headings === 1)
+      }
+      await scan('compose')
+      await page.locator('.all-toggle').press('Enter')
+      check('expand templates', await page.locator('.format-card').count() > 8)
+      await page.locator('.format-card').nth(1).press('Space')
+      check('select template', await page.locator('.format-card').nth(1).getAttribute('aria-checked') === 'true')
+      await page.locator('.customize-link').click()
+      await page.locator('#ess-style-h').waitFor()
+      await scan('customize')
+      for (const [label, selector, route] of [
+        ['کتابخانه', '.library-screen:not(.loading-screen)', 'library'], ['پایش خوراک‌ها', 'input[aria-label*="خوراک"]', 'watchlist'],
+        ['متن و کتاب', '.content-layout', 'content'], ['پرسش‌های رایج', '.faq-page', 'faq'], ['دستیارها', '.agents-page', 'agents'],
+        ['درباره', '.about-page', 'about'], ['تنظیمات', '#s-player-speed', 'settings']
+      ]) {
+        if (route === 'settings') await page.route('**/settings', r => r.fulfill({ status: 503, json: {} }), { times: 1 })
+        await page.locator('.foot-nav').getByText(label, { exact: true }).press('Enter')
+        if (route === 'settings') {
+          await page.getByText(/دریافت تنظیمات ممکن نشد/).waitFor()
+          check('no false defaults', await page.locator('#s-player-speed').count() === 0)
+          await page.getByText('تلاش دوباره', { exact: true }).click()
+        }
+        await page.locator(selector).first().waitFor()
+        check(route + ' hash', page.url().endsWith('#' + route))
+        await page.locator('.skip-link').press('Enter')
+        check(route + ' skip', await page.evaluate(() => document.activeElement.id === 'main-content') && page.url().endsWith('#' + route))
+        await scan(route)
+      }
+      const speed = page.locator('#s-player-speed button')
+      const before = await page.locator('#s-player-speed .sel').innerText()
+      await page.route('**/settings/player.default_speed', r => r.fulfill({ status: 422, json: {} }), { times: 1 })
+      await speed.first().click()
+      await page.locator('.save-note').filter({ hasText: 'ذخیره نشد' }).waitFor()
+      check('rollback failed save', await page.locator('#s-player-speed .sel').innerText() === before)
+      await speed.nth(2).click()
+      await speed.nth(3).click()
+      await page.locator('.save-note').filter({ hasText: 'ذخیره شد' }).waitFor()
+      await page.reload({ waitUntil: 'networkidle' })
+      check('persist latest write', await page.locator('#s-player-speed .sel').innerText() === '1.5x' && await page.evaluate(() => localStorage.getItem('vozonda_player_speed')) === '1.5')
+      await page.route('**/auth/session', r => r.request().method() === 'POST' ? r.fulfill({ status: 401, json: {} }) : r.fulfill({ json: { required: true, token_configured: true, authenticated: false } }))
+      await page.reload()
+      await page.locator('#gate-token').fill('invalid-fixture')
+      await page.locator('#gate-token').press('Enter')
+      await page.locator('.gate [role=alert]').filter({ hasText: 'توکن درست نیست' }).waitFor()
+      check('login rejection', await page.locator('.gate').isVisible())
+      await page.close()
+    }
+  } finally { report(); await browser.close() }
+  console.log(checks.length, 'passed;', errors)
+  assert.equal(errors.length, 0)
+}
+main().catch(err => { console.error(err); process.exitCode = 1 })

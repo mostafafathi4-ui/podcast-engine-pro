@@ -48,11 +48,11 @@
 
 <article class="pub">
   {#if onBack}
-    <button class="mono back" onclick={onBack}><Icon name="back" size={13} /> back</button>
+    <button class="mono back" onclick={onBack}><Icon name="back" size={13} /> بازگشت</button>
   {/if}
-  <p class="mono kicker">// vozonda · shared episode</p>
+  <p class="mono kicker">وزوندا · قسمت اشتراکی</p>
   <h1>{title}</h1>
-  <p class="mono meta">{dateLabel} · {lines.length} turns</p>
+  <p class="mono meta">{dateLabel} · {lines.length} نوبت</p>
 
   <div class="player">
     <button class="play" onclick={toggle} aria-label={playing ? 'Pause' : 'Play'}>
@@ -63,14 +63,14 @@
   </div>
 
   <div class="actions mono">
-    <button type="button" class="chip zap-chip" onclick={() => (zapOpen = true)} aria-label="Zap this episode">
-      <Icon name="zap" size={13} /> zap the maker
+    <button type="button" class="chip zap-chip" onclick={() => (zapOpen = true)} aria-label="حمایت از این قسمت">
+      <Icon name="zap" size={13} /> حمایت از سازنده
     </button>
-    <a href={src} download class="chip">download mp3</a>
-    <span class="hint">NIP-57 zap via LNURL, signed with NIP-07 or Amber, paid via WebLN</span>
+    <a href={src} download class="chip">دریافت MP3</a>
+    <span class="hint">حمایت امضاشده از طریق نوستر</span>
   </div>
 
-  <ol class="transcript" aria-label="Episode transcript">
+  <ol class="transcript" aria-label="متن قسمت">
     {#each lines as line, i (i)}
       <li>
         <span class="speaker mono">{line.name ?? line.speaker}</span>
@@ -79,7 +79,7 @@
     {/each}
   </ol>
 
-  <footer class="mono foot">Created with vozonda · Sovereign AI · <a href="/">make your own</a></footer>
+  <footer class="mono foot">ساخته‌شده با وزوندا · <a href="/">ساخت پادکست خودتان</a></footer>
 </article>
 
 <ZapModal

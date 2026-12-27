@@ -25,7 +25,7 @@ def test_source_tray_block_in_sec_sources_with_both_keys():
     sec = text.index('id="sec-sources"')
     end = text.index('id="sec-script"')
     block = text[sec:end]
-    assert "source tray" in block, "'source tray' block missing in #sec-sources"
+    assert "سبد منابع" in block, "'source tray' block missing in #sec-sources"
     assert "source.max_sources" in block, "source.max_sources missing in #sec-sources"
     assert "source.max_chars" in block, "source.max_chars missing in #sec-sources"
 
@@ -42,7 +42,7 @@ def test_faq_honest_numbers_no_fixed_60000():
     assert "60,000" not in text, "fixed '60,000' must go, the FAQ shows the /meta values"
     assert "max_source_chars" in text, "FaqScreen must read max_source_chars from /meta"
     assert "max_sources" in text, "FaqScreen must read max_sources from /meta"
-    assert "condensed, not cut" in text, "FAQ must say longer sources are condensed, not cut"
+    assert "خلاصه می‌شوند، نه بریده" in text, "FAQ must say longer sources are condensed, not cut"
 
 
 def test_meta_type_has_tray_fields():

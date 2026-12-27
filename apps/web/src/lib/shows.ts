@@ -45,12 +45,12 @@ export interface TemplateItem {
 export const TEMPLATES: TemplateItem[] = [
   {
     id: 'morning_dispatch',
-    label: 'morning dispatch',
+    label: 'خبر صبحگاهی',
     teaserTitle: 'sample · news',
     teaserDuration: '27s',
     icon: 'serious',
     engineName: 'voxtral',
-    summary: 'conversation · 2 hosts · crisp pace',
+    summary: 'دو گوینده، سریع و جدی',
     details: '2 hosts (m/f · serious + calm) · serious · direct research · 1.05x · 300ms gap',
     values: {
       style: 'serious',
@@ -68,12 +68,12 @@ export const TEMPLATES: TemplateItem[] = [
   },
   {
     id: 'feature_story',
-    label: 'feature story',
+    label: 'گزارش روایی',
     teaserTitle: 'sample · story',
     teaserDuration: '60s',
     icon: 'balanced',
     engineName: 'qwen',
-    summary: 'conversation · 2 hosts · natural pace',
+    summary: 'گفت‌وگوی دو نفرهٔ طبیعی',
     details: '2 hosts (m/f · neutral + warm) · balanced · deep-page research · 1.00x · 380ms gap',
     values: {
       style: 'balanced',
@@ -91,12 +91,12 @@ export const TEMPLATES: TemplateItem[] = [
   },
   {
     id: 'trio_roundtable',
-    label: 'trio roundtable',
+    label: 'میزگرد سه‌نفره',
     teaserTitle: 'sample · 3-way',
     teaserDuration: '30s',
     icon: 'clash',
     engineName: 'kokoro',
-    summary: 'roundtable panel · 3 hosts · lively debate',
+    summary: 'سه گوینده در یک بحث پرشور',
     details: '3 hosts (2m/1f · energetic + dramatic + serious) · clash · contrast research · 1.02x · 280ms gap',
     values: {
       style: 'clash',
@@ -114,12 +114,12 @@ export const TEMPLATES: TemplateItem[] = [
   },
   {
     id: 'tech_roast',
-    label: 'tech roast',
+    label: 'طنز فناوری',
     teaserTitle: 'sample · roast',
     teaserDuration: '21s',
     icon: 'witty',
     engineName: 'kokoro',
-    summary: 'conversation · 2 hosts · fast banter',
+    summary: 'دو گوینده، سریع و شوخ',
     details: '2 hosts (m/f · cheerful + energetic) · tech roast · direct research · 1.08x · 220ms gap',
     values: {
       style: 'tech_roast',
@@ -137,12 +137,12 @@ export const TEMPLATES: TemplateItem[] = [
   },
   {
     id: 'true_crime_dossier',
-    label: 'true crime dossier',
+    label: 'پروندهٔ جنایی',
     teaserTitle: 'sample · crime',
     teaserDuration: '33s',
     icon: 'storyteller',
     engineName: 'voxtral',
-    summary: 'conversation · 2 hosts · dramatic pace',
+    summary: 'گفت‌وگوی دو نفرهٔ نمایشی',
     details: '2 hosts (m/f · dramatic + serious) · true crime · fact-check research · 0.95x · 450ms gap',
     values: {
       style: 'true_crime',
@@ -160,12 +160,12 @@ export const TEMPLATES: TemplateItem[] = [
   },
   {
     id: 'explainer_lab',
-    label: 'explainer lab',
+    label: 'توضیح ساده',
     teaserTitle: 'sample · eli5',
     teaserDuration: '37s',
     icon: 'eli5',
     engineName: 'qwen',
-    summary: 'conversation · 2 hosts · clear analogies',
+    summary: 'دو گوینده همراه با مثال',
     details: '2 hosts (m/f · cheerful + warm) · eli5 · deep-page research · 0.98x · 340ms gap',
     values: {
       style: 'eli5',
@@ -183,12 +183,12 @@ export const TEMPLATES: TemplateItem[] = [
   },
   {
     id: 'socratic_dialogue',
-    label: 'socratic dialogue',
+    label: 'گفت‌وگوی سقراطی',
     teaserTitle: 'sample · inquiry',
     teaserDuration: '31s',
     icon: 'socrates',
     engineName: 'voxtral',
-    summary: 'conversation · 2 hosts · deep inquiry',
+    summary: 'دو گوینده و پرسش‌های عمیق',
     details: '2 hosts (m/f · serious + calm) · socrates · contrast research · 0.92x · 480ms gap',
     values: {
       style: 'socrates',
@@ -206,12 +206,12 @@ export const TEMPLATES: TemplateItem[] = [
   },
   {
     id: 'solo_audio_essay',
-    label: 'solo audio essay',
+    label: 'جستار صوتی',
     teaserTitle: 'sample · essay',
     teaserDuration: '17s',
     icon: 'balanced',
     engineName: 'piper',
-    summary: 'read aloud · 1 host · steady pace',
+    summary: 'یک راوی با سرعت ثابت',
     details: '1 host (f · calm) · balanced · deep-page research · 0.95x · 400ms gap',
     values: {
       style: 'balanced',
@@ -229,12 +229,12 @@ export const TEMPLATES: TemplateItem[] = [
   },
   {
     id: 'zen_meditation',
-    label: 'zen meditation',
+    label: 'مراقبه',
     teaserTitle: 'sample · zen',
     teaserDuration: '22s',
     icon: 'meditation',
     engineName: 'piper',
-    summary: 'read aloud · 1 host · soothing pace',
+    summary: 'یک راوی با لحن آرام',
     details: '1 host (f · calm) · meditation · direct research · 0.85x · 600ms gap',
     values: {
       style: 'meditation',
@@ -277,10 +277,10 @@ export interface Show {
 }
 
 const CLASSICS: Show[] = [
-  { id: 'deep_dive', label: 'deep dive', icon: 'balanced', desc: 'thorough conversation, full context', category: null, style: 'balanced', format: 'dialog', hosts: 2, explicit: false },
-  { id: 'brief', label: 'brief', icon: 'serious', desc: 'short and precise, just the facts', category: null, style: 'serious', format: 'dialog', hosts: 2, explicit: false },
-  { id: 'debate', label: 'debate', icon: 'debate', desc: 'pro and contra, sharp but fair', category: null, style: 'debate', format: 'dialog', hosts: 2, explicit: false },
-  { id: 'critique', label: 'critique', icon: 'socrates', desc: 'questions that take the argument apart', category: null, style: 'socrates', format: 'dialog', hosts: 2, explicit: false }
+  { id: 'deep_dive', label: 'بررسی عمیق', icon: 'balanced', desc: 'گفت‌وگوی مفصل با جزئیات', category: null, style: 'balanced', format: 'dialog', hosts: 2, explicit: false },
+  { id: 'brief', label: 'مرور کوتاه', icon: 'serious', desc: 'کوتاه، دقیق و مستند', category: null, style: 'serious', format: 'dialog', hosts: 2, explicit: false },
+  { id: 'debate', label: 'مناظره', icon: 'debate', desc: 'رویارویی منصفانهٔ دو دیدگاه', category: null, style: 'debate', format: 'dialog', hosts: 2, explicit: false },
+  { id: 'critique', label: 'نقد', icon: 'socrates', desc: 'سنجش استدلال‌ها با پرسش', category: null, style: 'socrates', format: 'dialog', hosts: 2, explicit: false }
 ]
 
 // order after the classics; the first four fill the visible 4x2 grid
@@ -290,15 +290,15 @@ const CURATED_ORDER = [
 ]
 
 const CURATED_COPY: Record<string, { desc: string; category: ShowCategory }> = {
-  morning_dispatch: { desc: 'the news of your link, crisp and to the point', category: 'learn' },
-  feature_story: { desc: 'a narrative arc with chapters and a twist', category: 'drama' },
-  explainer_lab: { desc: 'a curious host and an expert who makes it click', category: 'learn' },
-  trio_roundtable: { desc: 'three voices, three angles, one table', category: 'play' },
-  tech_roast: { desc: 'sharp, witty and allergic to hype', category: 'play' },
-  true_crime_dossier: { desc: 'slow suspense, evidence first', category: 'drama' },
-  socratic_dialogue: { desc: 'one asks, one answers, both think harder', category: 'learn' },
-  solo_audio_essay: { desc: 'one calm voice reads it to you', category: 'mood' },
-  zen_meditation: { desc: 'slow, soft and soothing', category: 'mood' }
+  morning_dispatch: { desc: 'خلاصهٔ روشن خبرها', category: 'learn' },
+  feature_story: { desc: 'روایتی فصل‌بندی‌شده با پایانی غیرمنتظره', category: 'drama' },
+  explainer_lab: { desc: 'پرسش‌های کنجکاوانه و پاسخ کارشناس', category: 'learn' },
+  trio_roundtable: { desc: 'سه صدا با سه دیدگاه', category: 'play' },
+  tech_roast: { desc: 'نقد شوخ‌طبعانه و تیزبینانه', category: 'play' },
+  true_crime_dossier: { desc: 'تعلیق و بررسی شواهد', category: 'drama' },
+  socratic_dialogue: { desc: 'پرسش و پاسخ برای تفکر بیشتر', category: 'learn' },
+  solo_audio_essay: { desc: 'خوانش متن با صدایی آرام', category: 'mood' },
+  zen_meditation: { desc: 'آهسته، نرم و آرامش‌بخش', category: 'mood' }
 }
 
 const ENGINE_ID: Record<TemplateItem['engineName'], string> = {
@@ -328,7 +328,7 @@ function fromTemplate(t: TemplateItem): Show {
 // With 2+ sources compose makes ONE conversation; this show asks for the
 // per-source digest instead (one story per source, chapters, transitions).
 export const DIGEST_SHOW: Show = {
-  id: 'digest', label: 'digest', icon: 'history', desc: 'one story per source, with chapters',
+  id: 'digest', label: 'گزیده', icon: 'history', desc: 'برای هر منبع یک فصل',
   category: 'learn', style: 'balanced', format: 'dialog', hosts: 2, explicit: false
 }
 
@@ -362,9 +362,9 @@ export function showVoicePatch(show: Show, engine: string): Record<string, strin
 
 /** Human pace word for a speed factor. */
 export function paceWord(speed: number | undefined): string {
-  if (speed === undefined || Number.isNaN(speed)) return 'natural pace'
-  if (speed < 0.9) return 'slow, calm pace'
-  if (speed < 0.97) return 'relaxed pace'
-  if (speed > 1.04) return 'brisk pace'
-  return 'natural pace'
+  if (speed === undefined || Number.isNaN(speed)) return 'سرعت طبیعی'
+  if (speed < 0.9) return 'آرام و آهسته'
+  if (speed < 0.97) return 'آهسته'
+  if (speed > 1.04) return 'سریع'
+  return 'سرعت طبیعی'
 }

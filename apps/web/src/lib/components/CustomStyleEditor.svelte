@@ -139,80 +139,80 @@
   onkeydown={(e) => { if (e.key === 'Escape') onclose() }}
 >
   <div class="opt">
-    <label class="lab mono" for="cs-name">name</label>
+    <label class="lab mono" for="cs-name">نام</label>
     <input
       id="cs-name"
       class="mono text-in"
       type="text"
       maxlength="40"
-      placeholder="my evening debate"
+      placeholder="گفت‌وگوی عصرانه"
       bind:this={nameEl}
       bind:value={name}
       disabled={busy}
-      aria-label="style name"
+      aria-label="نام سبک"
     />
-    <p class="help">max 40 characters. the id becomes custom_slug from this name.</p>
+    <p class="help">حداکثر ۴۰ نویسه؛ شناسه از نام ساخته می‌شود.</p>
   </div>
   <div class="opt">
-    <label class="lab mono" for="cs-doc">one-line description</label>
+    <label class="lab mono" for="cs-doc">توضیح یک‌خطی</label>
     <input
       id="cs-doc"
       class="mono text-in"
       type="text"
       maxlength="120"
-      placeholder="two friends argue gently about the news"
+      placeholder="گفت‌وگوی دوستانه دربارهٔ اخبار"
       bind:value={doc}
       disabled={busy}
-      aria-label="one-line description"
+      aria-label="توضیح یک‌خطی"
     />
-    <p class="help">max 120 characters. shown under the style in the picker.</p>
+    <p class="help">حداکثر ۱۲۰ نویسه؛ زیر نام سبک نمایش داده می‌شود.</p>
   </div>
   <div class="opt">
-    <label class="lab mono" for="cs-role-a">host A role</label>
+    <label class="lab mono" for="cs-role-a">نقش گویندهٔ اول</label>
     <textarea
       id="cs-role-a"
       class="mono text-in role-ta"
       rows="3"
       maxlength="400"
       spellcheck="false"
-      placeholder="a curious host who asks short questions"
+      placeholder="میزبان کنجکاوی که کوتاه می‌پرسد"
       bind:value={roleA}
       disabled={busy}
-      aria-label="host A role"
+      aria-label="نقش گویندهٔ اول"
     ></textarea>
-    <p class="help">max 400 characters. who host A is and how they talk.</p>
+    <p class="help">شخصیت و شیوهٔ گفتار گویندهٔ اول، حداکثر ۴۰۰ نویسه.</p>
   </div>
   <div class="opt">
-    <label class="lab mono" for="cs-role-b">host B role</label>
+    <label class="lab mono" for="cs-role-b">نقش گویندهٔ دوم</label>
     <textarea
       id="cs-role-b"
       class="mono text-in role-ta"
       rows="3"
       maxlength="400"
       spellcheck="false"
-      placeholder="an expert guest who explains with examples"
+      placeholder="کارشناسی که با مثال توضیح می‌دهد"
       bind:value={roleB}
       disabled={busy}
-      aria-label="host B role"
+      aria-label="نقش گویندهٔ دوم"
     ></textarea>
-    <p class="help">max 400 characters. who host B is and how they answer.</p>
+    <p class="help">شخصیت و شیوهٔ پاسخ گویندهٔ دوم، حداکثر ۴۰۰ نویسه.</p>
   </div>
   <div class="opt">
-    <label class="lab mono" for="cs-tone">tone</label>
+    <label class="lab mono" for="cs-tone">لحن</label>
     <input
       id="cs-tone"
       class="mono text-in"
       type="text"
       maxlength="300"
-      placeholder="warm, a little witty, never snarky"
+      placeholder="گرم و شوخ، بدون کنایه"
       bind:value={tone}
       disabled={busy}
-      aria-label="tone"
+      aria-label="لحن"
     />
-    <p class="help">max 300 characters. optional overall tone.</p>
+    <p class="help">اختیاری، حداکثر ۳۰۰ نویسه.</p>
   </div>
   <div class="opt">
-    <span class="lab mono" id="cs-rhythm-lab">rhythm type</span>
+    <span class="lab mono" id="cs-rhythm-lab">نوع ریتم</span>
     <div class="seg seg-wrap" role="radiogroup" aria-labelledby="cs-rhythm-lab" tabindex="0" onkeydown={handleRhythmKeydown}>
       {#each RHYTHM_TYPES as r (r.id)}
         <button
@@ -227,7 +227,7 @@
       {/each}
     </div>
     <p class="help">{RHYTHM_TYPES.find((r) => r.id === rhythm)?.desc ?? ''}</p>
-    <ul class="rhythm-list mono" aria-label="rhythm types">
+    <ul class="rhythm-list mono" aria-label="انواع ریتم">
       {#each RHYTHM_TYPES as r (r.id)}
         <li class:sel={rhythm === r.id}><span class="rhythm-id">{r.id}</span><span class="rhythm-desc">{r.desc}</span></li>
       {/each}
@@ -240,7 +240,7 @@
     <button type="button" class="save-btn mono" disabled={busy} onclick={() => void save()}>
       {busy ? 'saving...' : editing ? 'save changes' : 'create style'}
     </button>
-    <button type="button" class="link mono" disabled={busy} onclick={onclose}>cancel</button>
+    <button type="button" class="link mono" disabled={busy} onclick={onclose}>انصراف</button>
   </div>
 </div>
 

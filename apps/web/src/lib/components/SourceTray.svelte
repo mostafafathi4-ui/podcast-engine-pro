@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte'
+  import { languageName } from '../styles'
   import Icon from './Icon.svelte'
   import SourceInput from './SourceInput.svelte'
   import {
@@ -45,6 +47,10 @@
   let lnErrors = $state<Record<string, string>>({})
   let confirmBypassFailures = $state(false)
   let sourceInputComp = $state<SourceInput | null>(null)
+  let submitting = $state(false)
+  let trayError = $state('')
+  let disposed = false
+  onDestroy(() => { disposed = true })
 
   // Load persisted tray on mount
   $effect(() => {
@@ -93,6 +99,7 @@
     const reading = sources.filter((s) => s.status === 'reading')
     if (reading.length === 0) return
 
+    let stale = false
     const interval = setInterval(async () => {
       let changed = false
       const updated = await Promise.all(
@@ -111,13 +118,13 @@
           return s
         })
       )
-      if (changed) {
+      if (changed && !stale) {
         sources = updated
         syncStorage()
       }
     }, 1000)
 
-    return () => clearInterval(interval)
+    return () => { stale = true; clearInterval(interval) }
   })
 
   // Derived state
@@ -145,7 +152,7 @@
 
   // Source Add handlers
   async function handleAddUrl(url: string) {
-    if (sources.length >= maxSources) return
+    if (sources.length >= maxSources) throw new RangeError()
     const src = await addSource({ url })
     sources = [...sources, { ...src, role: 'main' }]
     confirmBypassFailures = false
@@ -153,7 +160,7 @@
   }
 
   async function handleAddNote(text: string) {
-    if (sources.length >= maxSources) return
+    if (sources.length >= maxSources) throw new RangeError()
     const src = await addSource({ text })
     sources = [...sources, { ...src, role: 'main' }]
     confirmBypassFailures = false
@@ -161,7 +168,7 @@
   }
 
   async function handleUploadFile(file: File) {
-    if (sources.length >= maxSources) return
+    if (sources.length >= maxSources) throw new RangeError()
     const buf = await file.arrayBuffer()
     const src = await uploadSource(buf, file.type || undefined)
     sources = [...sources, { ...src, role: 'main' }]
@@ -196,7 +203,7 @@
         sources = sources.map((s) => (s.id === source.id ? { ...updated, role: s.role || 'main' } : s))
         syncStorage()
       } catch {
-        // keep old title on error
+        trayError = 'عنوان جدید ذخیره نشد.'
       }
     }
   }
@@ -223,22 +230,33 @@
       sources = sources.map((s) => (s.id === source.id ? { ...retrying, role: s.role || 'main' } : s))
       syncStorage()
     } catch {
-      // ignore
+      trayError = 'خواندن دوبارهٔ منبع انجام نشد.'
     }
   }
 
-  async function triggerSubmit() {
-    if (busy) return
-    // Flush any remaining text in the input first
-    if (sourceInputComp) {
-      await sourceInputComp.flushRemaining()
+  export async function triggerSubmit(bypass = false) {
+    if (busy || submitting || disposed) return
+    const flushed = sourceInputComp?.flushRemaining()
+    submitting = true
+    trayError = ''
+    try {
+      if (await flushed) await submitReady(bypass)
+    } finally {
+      submitting = false
     }
+  }
+
+  async function submitReady(bypass: boolean) {
     // a link pasted and started at once is still being read: wait for it (max 2 min)
-    for (let i = 0; i < 240 && sources.some((s) => s.status === 'reading'); i++) {
+    for (let i = 0; !disposed && i < 240 && readingSources.length; i++) {
       await new Promise((r) => setTimeout(r, 500))
     }
-
-    if (failedSources.length > 0 && !confirmBypassFailures) {
+    if (disposed) return
+    if (readingSources.length) {
+      trayError = 'خواندن منابع هنوز تمام نشده است. پس از پایان دوباره تلاش کنید.'
+      return
+    }
+    if (failedSources.length > 0 && !(bypass && confirmBypassFailures)) {
       // First click with failures: show inline confirmation
       confirmBypassFailures = true
       return
@@ -250,6 +268,8 @@
 
     await onSubmit(targets.map((s) => ({ id: s.id, role: s.role || 'main' })))
   }
+
+  const kindNames: Record<string, string> = { article: 'مقاله', note: 'یادداشت', image: 'تصویر', 'file-text': 'متن', audio: 'صدا', youtube: 'یوتیوب', pdf: 'PDF' }
 
   // Kind icon helper
   function kindIcon(kind: string): string {
@@ -278,14 +298,16 @@
     onUploadFile={handleUploadFile}
     onSubmitReady={() => void triggerSubmit()}
     canSubmit={canSubmit}
-    {busy}
+    busy={busy || submitting}
     flash={goFlash}
-    disabled={busy || sources.length >= maxSources}
+    disabled={busy || submitting}
     bind:inputEl
   />
+  {#if sources.length >= maxSources}<p class="mono" role="status">حداکثر {maxSources} منبع مجاز است.</p>{/if}
+  {#if trayError}<p class="mono" role="alert">{trayError}</p>{/if}
 
   {#if sources.length > 0}
-    <ul class="source-tray-list" aria-label="sources">
+    <ul class="source-tray-list" aria-label="منابع">
       {#each sources as s (s.id)}
         <li
           class="source-card"
@@ -296,12 +318,12 @@
           <div class="card-header">
             <span class="kind-badge mono">
               <Icon name={kindIcon(s.kind)} size={12} />
-              {s.kind}
+              {kindNames[s.kind] ?? s.kind}
             </span>
 
             <div class="card-tools">
               <!-- Role toggle (main / context) -->
-              <div class="seg role-seg" role="radiogroup" aria-label="Source role">
+              <div class="seg role-seg" role="radiogroup" aria-label="نقش منبع">
                 <button
                   type="button"
                   role="radio"
@@ -310,7 +332,7 @@
                   disabled={s.status === 'failed' || busy}
                   onclick={() => handleToggleRole(s, 'main')}
                 >
-                  main
+                  اصلی
                 </button>
                 <button
                   type="button"
@@ -320,7 +342,7 @@
                   disabled={s.status === 'failed' || busy}
                   onclick={() => handleToggleRole(s, 'context')}
                 >
-                  context
+                  تکمیلی
                 </button>
               </div>
 
@@ -328,7 +350,7 @@
                 type="button"
                 class="remove-btn mono"
                 onclick={() => void handleRemove(s.id)}
-                aria-label={`remove source ${s.title || s.kind}`}
+                aria-label={`حذف منبع ${s.title || kindNames[s.kind] || s.kind}`}
                 disabled={busy}
               >
                 ×
@@ -348,23 +370,23 @@
                   if (e.key === 'Escape') editingId = null
                 }}
                 maxlength={200}
-                aria-label="Edit source title"
+                aria-label="ویرایش عنوان منبع"
               />
             {:else}
               <div class="title-row">
                 <span
                   class="source-title mono"
-                  title={s.title || s.origin_url || 'untitled source'}
+                  title={s.title || s.origin_url || 'منبع بدون عنوان'}
                 >
-                  {s.title || s.origin_url || 'untitled source'}
+                  {s.title || s.origin_url || 'منبع بدون عنوان'}
                 </span>
                 {#if !s.origin_url && s.status === 'ready'}
                   <button
                     type="button"
                     class="edit-title-btn"
                     onclick={() => startEditing(s)}
-                    aria-label="Rename source"
-                    title="Rename source"
+                    aria-label="تغییر نام منبع"
+                    title="تغییر نام منبع"
                   >
                     <Icon name="slice" size={10} />
                   </button>
@@ -387,13 +409,13 @@
             {#if s.status === 'reading'}
               <div class="status-reading mono">
                 <Icon name="pulse" size={12} />
-                <span>reading source…</span>
+                <span>در حال خواندن منبع…</span>
               </div>
             {:else if s.status === 'failed'}
               <div class="status-failed mono">
                 <span class="fail-hint">
                   <Icon name="warn" size={12} />
-                  {s.error?.hint || 'could not read this source.'}
+                  {s.error?.hint && /[آ-ی]/.test(s.error.hint) ? s.error.hint : 'خواندن منبع ممکن نشد.'}
                 </span>
                 {#if s.error?.retryable && s.origin_url}
                   <button
@@ -401,42 +423,42 @@
                     class="retry-btn mono"
                     onclick={() => void handleRetry(s)}
                     disabled={busy}
-                    aria-label="Retry reading source"
+                    aria-label="خواندن دوبارهٔ منبع"
                   >
                     <Icon name="refresh" size={12} />
-                    <span>retry</span>
+                    <span>تلاش دوباره</span>
                   </button>
                 {/if}
               </div>
             {:else}
               <div class="card-meta mono">
                 {#if s.words}
-                  <span>{formatNumber(s.words)} words</span>
+                  <span>{formatNumber(s.words)} واژه</span>
                 {/if}
                 {#if s.chars}
                   <span class="sep">·</span>
-                  <span>{formatNumber(s.chars)} chars</span>
+                  <span>{formatNumber(s.chars)} نویسه</span>
                 {/if}
                 {#if s.language}
                   <span class="sep">·</span>
-                  <span class="lang-tag">{s.language}</span>
+                  <span class="lang-tag">{languageName(s.language)}</span>
                 {/if}
               </div>
               <div class="source-ln-row mono">
-                <span class="ln-label">Lightning:</span>
+                <span class="ln-label">لایتنینگ:</span>
                 <span class="ln-val" class:empty-ln={!s.lightning_address}>
-                  {s.lightning_address || 'No Lightning address found'}
+                  {s.lightning_address || 'نشانی لایتنینگ پیدا نشد'}
                 </span>
                 <input
                   type="text"
                   class="ln-input mono"
-                  placeholder="edit address"
+                  placeholder="ویرایش نشانی"
                   value={s.lightning_address || ''}
                   onchange={(e) => void handleUpdateLightning(s, e.currentTarget)}
                   onkeydown={(e) => {
                     if (e.key === 'Enter') e.currentTarget.blur()
                   }}
-                  aria-label="Edit Lightning address"
+                  aria-label="ویرایش نشانی لایتنینگ"
                   disabled={busy}
                 />
                 {#if lnErrors[s.id]}
@@ -454,23 +476,23 @@
   <div class="tray-footer">
     {#if sources.length > 0}
       <div class="tray-stats mono">
-        <span>{sources.length} / {maxSources} sources</span>
+        <span>{sources.length} / {maxSources} منابع</span>
         <span class="sep">·</span>
-        <span>{formatNumber(totalChars)} of {formatNumber(maxSourceChars)} chars</span>
+        <span>{formatNumber(totalChars)} از {formatNumber(maxSourceChars)} نویسه</span>
       </div>
     {/if}
 
     {#if showPrivacyNotice}
       <div class="privacy-notice mono">
         <Icon name="lock" size={12} />
-        <span>uploaded files will be sent to {scriptEngineProvider || 'cloud'}</span>
+        <span>فایل‌های بارگذاری‌شده ارسال می‌شوند به {scriptEngineProvider || 'cloud'}</span>
         <label class="privacy-opt">
           <input
             type="checkbox"
             checked={!allowCloudForUploads}
             onchange={(e) => (allowCloudForUploads = !e.currentTarget.checked)}
           />
-          <span>use local model for this episode</span>
+          <span>استفاده از مدل محلی برای این قسمت</span>
         </label>
       </div>
     {/if}
@@ -480,23 +502,23 @@
       <div class="fail-confirm-bar mono" role="alert">
         <span class="fail-msg">
           <Icon name="warn" size={12} />
-          {failedSources.length === 1 ? "1 source can't be read" : `${failedSources.length} sources can't be read`}
+          خواندن {failedSources.length} منبع ممکن نشد.
         </span>
         <div class="fail-actions">
           <button
             type="button"
             class="bypass-btn mono"
-            onclick={() => void triggerSubmit()}
-            disabled={busy || readyMainSources.length === 0}
+            onclick={() => void triggerSubmit(true)}
+            disabled={busy || submitting || readyMainSources.length === 0}
           >
-            make it talk without it
+            ساخت بدون این منبع
           </button>
           <button
             type="button"
             class="cancel-bypass-btn mono"
             onclick={() => (confirmBypassFailures = false)}
           >
-            fix first
+            ابتدا اصلاح کنید
           </button>
         </div>
       </div>

@@ -18,26 +18,26 @@ def _read(p: Path) -> str:
 def test_address_card_saves_via_saveSetting_and_has_origin_button():
     text = _read(ADDRESS_CARD)
     assert "saveSetting('address.public'" in text, "AddressCard must save via saveSetting('address.public')"
-    assert "use the address you are on now" in text, "'use the address you are on now' missing in AddressCard.svelte"
+    assert "استفاده از نشانی فعلی" in text, "'استفاده از نشانی فعلی' missing in AddressCard.svelte"
     assert "location.origin" in text, "location.origin missing in AddressCard.svelte"
 
 
 def test_address_card_has_scope_texts():
     text = _read(ADDRESS_CARD)
-    assert "only this computer reaches it: your phone and apps cannot" in text
-    assert "only your own devices on your network or vpn reach it (tailscale, lan): fine for your phone, not for apple or spotify" in text
-    assert "anyone on the internet can reach it" in text
+    assert "از گوشی یا دستگاه دیگری در دسترس نیست" in text
+    assert "فقط دستگاه‌های متصل به شبکهٔ خصوصی شما دسترسی دارند، نه اپل و اسپاتیفای" in text
+    assert "هر کاربر اینترنت می‌تواند به این نشانی دسترسی پیدا کند" in text
 
 
 def test_address_card_has_answers_line():
     text = _read(ADDRESS_CARD)
-    assert "answers" in text, "answers text missing in AddressCard.svelte"
-    assert "does not answer from this server" in text
+    assert "پاسخ‌گو" in text, "answers text missing in AddressCard.svelte"
+    assert "از این سرور پاسخی دریافت نشد" in text
 
 
 def test_address_card_has_env_note():
     text = _read(ADDRESS_CARD)
-    assert "set in .env as VOZONDA_PUBLIC_URL" in text
+    assert "نشانی از متغیر VOZONDA_PUBLIC_URL خوانده می‌شود" in text
 
 
 def test_api_exports_setShowPublic_and_rotateFeedKey():
@@ -77,7 +77,7 @@ def test_save_setting_reports_a_refused_value():
 
 def test_settings_show_a_refused_value_instead_of_saved():
     text = _read(SETTINGS)
-    assert "saveError" in text and "not saved:" in text
+    assert "saveError" in text and "ذخیره نشد." in text
 
 
 def test_address_input_is_empty_when_no_address_is_set():

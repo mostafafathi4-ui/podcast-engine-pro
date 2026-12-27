@@ -6,6 +6,30 @@
 
 ## Principles
 
+### Persian workspace
+
+All routes, dialogs and the installed application start in Persian (`lang=fa`, `dir=rtl`). Use the Persian system font stack, normal letter spacing and generous heading line height. Keep technical addresses, code, numeric fields and media timelines left-to-right and isolated. Translate display labels rather than API values, saved prompts, voices or user content. Preserve the current route when moving keyboard focus to the main region.
+
+Use natural casing for Persian category labels. Wrap long code examples without hiding text. The footer and the compose shortcut both lead to settings. Keep queue messages as plain text, and confirm stopping a voice render. In the library, confirm deletions and keep failed deletions visible. The failed-job cleanup never includes active or review-pending episodes.
+
+Defer provider discovery until customization or settings opens. Preserve unsubmitted text and unprocessed links on errors. Only explicit confirmation can omit failed sources. Both start buttons use the same checks. Stop requests use `POST /jobs/{id}/cancel` and never delete an episode, even if its render completed before the request arrived.
+
+### Content source dictation
+
+The empty Markdown editor and its Persian hint start on the right. Once text is present the editor follows the source language. Clearing it restores the right-to-left hint.
+
+The content screen (`#content`) is fully localized in Persian with right-to-left
+layout (dir=rtl, lang=fa on the layout root). All labels, badges, stage names,
+status indicators, artifact names, hints and errors are Persian. The dictation
+button is English-only by design (it captures English audio for a Markdown source
+that is then inserted into the Persian UI). The button reads "دیکته انگلیسی"
+in Persian; the disclosure explicitly states english only and the two-minute
+Speechify limit. Recording has a visible stop action; connection setup can be
+cancelled. Only finished dictation text is inserted at the captured selection.
+Partial hypotheses never replace source text. Microphone permission is requested
+only after an explicit click, and tracks are released on stop, failure and
+navigation. No new admin screen or visual tokens are introduced.
+
 0. **Form follows function. Every element earns its place by what it tells
    you.** If a visual element carries no information the user can act on,
    it is removed, no matter how charming. Decoration is a defect.
@@ -323,6 +347,12 @@ recent   ~/jade-vs-plus  ~/ppq-fallback  ~/sglang-fixes
 - Streaming script preview below (serif), so waiting feels productive.
 - Cancel is always one click. State survives reload (jobs are server-side).
 
+Watchlist accepts a feed URL or an `npub` for public Nostr bookmarks. The latter
+is shown as `nostr bookmarks`. Use `nostr:bookmarks:<npub>` or the equivalent
+hex public key after the prefix in the API. Polls and digests share the same
+guarded ingestion path. Only the verified latest public `r` links and `e` notes
+from kind 10003 are read. Private bookmark content is excluded.
+
 ### 3. Listen (the artifact)
 
 ```
@@ -349,11 +379,16 @@ boost: [+50 sats] [+100 sats] [+500 sats] [custom boost...]       stream: [off] 
 - Player container features an organic ambient blur backdrop with a clean 2-column layout: left column hosts play button + host byline, full-width interactive Waveform, and time/controls (`[1.0x] [play options]`); right column anchors the sharp 1:1 artwork thumbnail (112x112px).
 - Unified episode navigation (`.seg`): consolidates all 6 episode areas into a single tab bar directly under the player. No accordions above or below. Tabs: `transcript`, `chapters (N)`, `takeaways (N)`, `highlights (N)`, `clips (N)`, `facts`.
 - V4V boost strip: 1-click sats boost (+50, +100, +500), `custom boost...` action opening the full NIP-57 modal, and sats/min streaming while listening.
+  Signed requests require an explicit recipient key and an active extension identity. A Lightning server's receipt key does not identify the creator. Quick boosts and streaming omit automatic notes when the service does not accept them. Custom comments must fit or the listener is asked to review the invoice request.
+  WebLN pays only after a complete minute of active playback at the selected rate. Pausing preserves progress. Changing rate starts a fresh minute. Seeking, stalls and wallet waits earn no time. A wallet error stops the stream and asks the listener to check for partial payments. No automatic retry or wallet fallback. A custom boost pays the displayed creator address. A manual invoice is offered when WebLN is absent. Relay receipts are informational only. Old NWC connections can be removed locally; revoke them in the wallet as well.
 - Transcript synced to audio; current line highlighted, click line = seek, quote sharing via link or Nostr NIP-84 highlights. Dedicated `text options` drawer exposes karaoke toggle (default on), chapter breaks in text (default off), autoscroll follow/free toggle, text scale (normal/large/compact), and copy full transcript.
 - Chapters navigation: clean index numbering, active state tracking with green accent, clear time offsets, and seek buttons.
 - Key takeaways view (60s reader): executive summary card with source quotes and confidence metrics, followed by insight cards with jump-to-audio buttons.
+  Each quote, heading and body uses its own text direction. A jump returns to the transcript at the stored time. A digest uses chapter word offsets, rather than treating story numbers as dialogue turns. The percentage measures source quote matches.
+- Waveform pins use the saved boost timestamp and the matching transcript line for a NIP-84 quote. Duplicate relay events count once. A focused pin seeks with Enter.
 - Community highlights view: Nostr NIP-84 quotes with author npub and jump-to-quote seek buttons.
 - Audio clips view: turn-range selection, audio player, MP3 download, share link, and Nostr Clip & Boost.
+  Clip & boost creates or reuses the selected range and opens an editable comment with the link and snippet. A clip error leaves the selection available. Query strings and fragments stay out of the draft. Opening the draft does not send a payment.
 - Episode facts drawer (mono, quiet): source, format, style, language context, voices, cast, script stats with copy button, audio specs with MP3 download, render duration, community engagement stats (plays, zaps, highlights), and Value4Value Lightning splits.
 
 ### Library / Archive

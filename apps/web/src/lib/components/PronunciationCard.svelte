@@ -45,8 +45,8 @@
   const uid = $derived(slug ? `pron-${slug.replace(/[^a-zA-Z0-9_-]/g, '-')}` : 'pron-global')
   const helpText = $derived(
     inShow
-      ? 'Applied after the global list.'
-      : 'Changes only how the voice says a word; the transcript keeps your spelling.'
+      ? 'پس از فهرست عمومی اعمال می‌شود.'
+      : 'تنها تلفظ واژه تغییر می‌کند. املای آن در متن حفظ می‌شود.'
   )
 
   async function loadData(targetSlug?: string) {
@@ -149,43 +149,43 @@
 <div class="opt pronunciation-card" class:in-show={inShow} aria-labelledby={inShow ? `${uid}-heading` : undefined}>
   {#if inShow}
     <div class="ctl-row">
-      <span id={`${uid}-heading`} class="lab mono pron-show-label">pronunciation</span>
+      <span id={`${uid}-heading`} class="lab mono pron-show-label">تلفظ</span>
     </div>
   {/if}
 
   <p class="help">{helpText}</p>
 
   {#if loading}
-    <p class="mono help">// loading...</p>
+    <p class="mono help">در حال بارگیری تنظیمات…</p>
   {:else}
     {#if entries.length === 0}
-      <p class="help empty-help">no pronunciation rules yet. click "add word" to add one.</p>
+      <p class="help empty-help">قاعده‌ای ثبت نشده است. یک واژه اضافه کنید.</p>
     {:else}
       <div class="pron-list">
         {#each entries as entry, i (entry.id)}
           <div class="pron-row">
             <div class="pron-field">
-              <label class="lab mono" for={`${uid}-write-${entry.id}`}>write</label>
+              <label class="lab mono" for={`${uid}-write-${entry.id}`}>نوشتار</label>
               <input
                 id={`${uid}-write-${entry.id}`}
                 class="mono text-in"
                 type="text"
                 maxlength="100"
                 spellcheck="false"
-                placeholder="e.g. SQL"
+                placeholder="مثلاً SQL"
                 bind:value={entry.term}
                 oninput={() => { saveError = '' }}
               />
             </div>
             <div class="pron-field">
-              <label class="lab mono" for={`${uid}-say-${entry.id}`}>say as</label>
+              <label class="lab mono" for={`${uid}-say-${entry.id}`}>تلفظ</label>
               <input
                 id={`${uid}-say-${entry.id}`}
                 class="mono text-in"
                 type="text"
                 maxlength="100"
                 spellcheck="false"
-                placeholder="e.g. sequel"
+                placeholder="مثلاً اس کیو ال"
                 bind:value={entry.say}
                 oninput={() => { saveError = '' }}
               />
@@ -198,7 +198,7 @@
                   bind:checked={entry.match_case}
                   onchange={() => { saveError = '' }}
                 />
-                <span>match case</span>
+                <span>تطبیق بزرگی و کوچکی حروف</span>
               </label>
               <button
                 type="button"
@@ -207,7 +207,7 @@
                 onclick={() => removeWord(i)}
               >
                 <Icon name="trash" size={13} />
-                <span>remove</span>
+                <span>حذف</span>
               </button>
             </div>
           </div>
@@ -218,12 +218,12 @@
     <div class="pron-actions">
       <button type="button" class="link mono add-btn" onclick={addWord}>
         <Icon name="plus" size={13} />
-        <span>add word</span>
+        <span>افزودن واژه</span>
       </button>
 
       <div class="save-group">
         {#if savedFlash}
-          <span class="mono save-note ok" role="status" aria-live="polite">// saved</span>
+          <span class="mono save-note ok" role="status" aria-live="polite">ذخیره شد</span>
         {/if}
         <button
           type="button"
@@ -238,10 +238,10 @@
   {/if}
 
   {#if saveError}
-    <p class="mono help err" role="alert">// error: {saveError}</p>
+    <p class="mono help err" role="alert">خطا: {saveError}</p>
   {/if}
   {#if loadError}
-    <p class="mono help err" role="alert">// error: {loadError}</p>
+    <p class="mono help err" role="alert">خطا: {loadError}</p>
   {/if}
 </div>
 

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { tick } from 'svelte'
+  import { onMount, tick } from 'svelte'
+  import { writerLabel } from '../timbreHelp'
   import Icon from './Icon.svelte'
   import ProviderStrip from './ProviderStrip.svelte'
   import PluginsDrawer from './PluginsDrawer.svelte'
@@ -9,6 +10,7 @@
   import PronunciationCard from './PronunciationCard.svelte'
   import {
     getSettings,
+    fetchProviders,
     getStorageStats,
     purgeStorage,
     saveSetting,
@@ -37,17 +39,23 @@
     type LlmProbeResult,
     type MusicStatus
   } from '../api'
-  import { buildStyleGroups, buildStyleIcons, buildStyleDocs, categoryOf } from '../styles'
+  import { styleName, buildStyleGroups, buildStyleIcons, buildStyleDocs, categoryOf } from '../styles'
 
   let {
     meta,
-    providers,
     onback
   }: {
     meta: Meta | null
-    providers: ProviderStatus
     onback: () => void
   } = $props()
+
+  let providers = $state<ProviderStatus>({ providers: [], active: [] })
+  let discoveryFailed = $state(false)
+  async function discover() {
+    discoveryFailed = false
+    try { providers = await fetchProviders() } catch { discoveryFailed = true }
+  }
+  onMount(() => { void discover() })
 
   let values = $state<Record<string, string>>({})
   let defaults = $state<Record<string, string>>({})
@@ -111,11 +119,11 @@
     musicImportError = ''
     try {
       const res = await importMusicUrl(musicImportUrl.trim(), musicImportKind)
-      musicImportMsg = `imported ${res.kind}.mp3 (${res.duration}s, 44.1kHz)`
+      musicImportMsg = `فایل ${res.kind}.mp3 دریافت شد (${res.duration} ثانیه)`
       musicImportUrl = ''
       musicStatus = await getMusicStatus()
     } catch (err: unknown) {
-      musicImportError = err instanceof Error ? err.message : 'import failed'
+      musicImportError = err instanceof Error ? err.message : 'دریافت انجام نشد'
     } finally {
       musicImportBusy = false
     }
@@ -125,14 +133,14 @@
     try {
       const res = await resetMusic(kind)
       musicStatus = res.status
-      musicImportMsg = 'reset to built-in harmonic jazz'
+      musicImportMsg = 'موسیقی پیش‌فرض بازگردانده شد'
       musicImportError = ''
       if (playingMusic) {
         musicAudioEl?.pause()
         playingMusic = null
       }
     } catch {
-      musicImportError = 'reset failed'
+      musicImportError = 'بازنشانی انجام نشد'
     }
   }
 
@@ -226,12 +234,12 @@
       const res = await purgeStorage(360)
       storageStats = await getStorageStats()
       if (res.purged_count > 0) {
-        purgeMsg = `freed ${formatBytes(res.freed_bytes)} across ${res.purged_count} files`
+        purgeMsg = `با حذف ${res.purged_count} فایل، ${formatBytes(res.freed_bytes)} آزاد شد`
       } else {
-        purgeMsg = 'all audio files are within the 360-day window'
+        purgeMsg = 'فایل صوتی قدیمی‌تر از ۳۶۰ روز وجود ندارد'
       }
     } catch {
-      purgeMsg = 'cleanup failed'
+      purgeMsg = 'پاک‌سازی ناموفق بود'
     } finally {
       purging = false
     }
@@ -257,12 +265,23 @@
   }
 
   let nodeV4vLocked = $state(false)
+  let loadFailed = $state(false)
+  let pending = $state(0)
+  const writes = new Map<string, Promise<void>>()
+  const refused = new Set<string>()
+  let confirmed: Record<string, string> = {}
 
   $effect(() => {
     void getStorageStats().then((s) => (storageStats = s)).catch(() => {})
     void getMusicStatus().then((m) => (musicStatus = m)).catch(() => {})
     void loadDistribution()
     void loadCustomStyles()
+    loadSettings()
+    return () => clearTimeout(savedTimer)
+  })
+
+  function loadSettings() {
+    loadFailed = false
     getSettings()
       .then((s) => {
         values = {
@@ -302,6 +321,7 @@
           'disclosure.ai_label': s.settings['disclosure.ai_label'] ?? '1',
           'script.review_default': s.settings['script.review_default'] ?? '0',
         }
+        confirmed = { ...values }
         defaults = s.defaults ?? {}
         nodeV4vLocked = Boolean(s.node_v4v_locked)
         loaded = true
@@ -310,8 +330,8 @@
         llmCustomModel = values['llm.custom_model'] ?? ''
         void checkLlmStatus()
       })
-      .catch(() => (loaded = true))
-  })
+      .catch(() => { loadFailed = true })
+  }
 
   let savedFlash = $state(false)
   // a value the server refused (validation): shown instead of "saved"
@@ -388,7 +408,35 @@
     if (key === 'llm.api_key') llmApiKey = value
     if (key === 'llm.custom_base') llmCustomBase = value
     if (key === 'llm.custom_model') llmCustomModel = value
-    if (key === 'llm.engine') void checkLlmStatus()
+    // Keep writes in order per key, including rapid edits from sliders.
+    pending++
+    savedFlash = false
+    const write = (writes.get(key) ?? Promise.resolve()).then(() => saveSetting(key, value)).then(() => {
+      confirmed[key] = value
+      refused.delete(key)
+      rememberPlayer(key, value)
+      if (writes.get(key) !== write) return
+      if (['llm.engine', 'llm.nim_api_key', 'llm.nim_model', 'llm.opencode_models', 'llm.backup_engine'].includes(key)) void checkLlmStatus()
+      savedFlash = true
+      clearTimeout(savedTimer)
+      savedTimer = setTimeout(() => (savedFlash = false), 2000)
+    }).catch(() => {
+      if (writes.get(key) !== write) return
+      refused.add(key)
+      const previous = confirmed[key] ?? ''
+      values = { ...values, [key]: previous }
+      if (key === 'llm.api_key') llmApiKey = previous
+      if (key === 'llm.custom_base') llmCustomBase = previous
+      if (key === 'llm.custom_model') llmCustomModel = previous
+    }).finally(() => {
+      if (writes.get(key) === write) writes.delete(key)
+      pending--
+      saveError = refused.size ? 'ذخیره نشد. مقدار قبلی نمایش داده می‌شود. اتصال و مقدار را بررسی کنید.' : ''
+    })
+    writes.set(key, write)
+  }
+
+  function rememberPlayer(key: string, value: string) {
     if (key === 'player.default_speed') {
       try { localStorage.setItem('vozonda_player_speed', value) } catch {}
     } else if (key === 'player.default_text_size') {
@@ -414,16 +462,6 @@
     } else if (key === 'player.boost_placement') {
       try { localStorage.setItem('vozonda_boost_variant', value) } catch {}
     }
-    void saveSetting(key, value).then(() => {
-      if (['llm.nim_api_key', 'llm.nim_model', 'llm.opencode_models', 'llm.backup_engine'].includes(key)) void checkLlmStatus()
-      saveError = ''
-      savedFlash = true
-      clearTimeout(savedTimer)
-      savedTimer = setTimeout(() => (savedFlash = false), 2000)
-    }).catch((err: unknown) => {
-      savedFlash = false
-      saveError = err instanceof Error ? err.message : 'could not save'
-    })
   }
 
   // type alias for the show type used in distribution
@@ -617,14 +655,6 @@
   const ttsOptions = $derived.by(() => {
     const list = providers?.providers ?? []
     const filtered = list.filter((p) => p.id !== 'local' && p.id !== 'qwen_vllm')
-    if (filtered.length === 0) {
-      return [
-        { id: 'qwen_tts', label: 'qwen3_tts (local GPU, studio quality)', installed: true, fix: '', ui_badge: 'local GPU', license: 'Apache-2.0', commercial_use: true, ui_fix_hint: '' },
-        { id: 'voxtral', label: 'voxtral (Mistral EU, 30+ European voices & emotion tags)', installed: true, fix: '', ui_badge: 'EU cloud', license: 'Mistral API terms', commercial_use: true, ui_fix_hint: '', location: 'cloud' as const },
-        { id: 'kokoro', label: 'kokoro-82m (local ONNX, 82M expressive, 15-25x realtime)', installed: true, fix: '', ui_badge: 'local CPU / ONNX', license: 'Apache-2.0', commercial_use: true, ui_fix_hint: '' },
-        { id: 'piper', label: 'piper (CPU, multi-lingual open source)', installed: true, fix: '', ui_badge: 'local CPU', license: 'MIT', commercial_use: true, ui_fix_hint: '' },
-      ]
-    }
     return filtered
   })
   // native options cannot wrap: the list shows the short name, the full
@@ -634,11 +664,12 @@
     return i > 0 ? label.slice(0, i) : label
   }
   const TTS_GROUPS = [
-    { location: 'local', label: 'local · runs on this machine' },
-    { location: 'cloud', label: 'cloud · script text leaves this machine' },
+    { location: 'local', label: 'محلی · روی همین دستگاه' },
+    { location: 'cloud', label: 'ابری · متن برای سرویس ارسال می‌شود' },
   ] as const
   const selectedEngineId = $derived(values['tts.engine'] ?? 'qwen_tts')
-  const selectedEngine = $derived(ttsOptions.find((e) => e.id === selectedEngineId) ?? ttsOptions.find((e) => e.id === 'qwen_tts') ?? ttsOptions[0] ?? null)
+  const selectedEngine = $derived(ttsOptions.find((e) => e.id === selectedEngineId) ?? null)
+  const badgeText = (badge: string) => badge.replace(/local /gi, 'محلی ').replace(/cloud/gi, 'ابری')
 
   function applySplitPreset(creator: number, source: number, app: number) {
     set('feed.creator.split', String(creator))
@@ -753,26 +784,29 @@
 
 <div class="settings-screen">
   <div class="settings-head">
-    <button class="back mono" onclick={onback} aria-label="Back to compose">
-      <Icon name="back" size={13} /> back
+    <button class="back mono" onclick={onback} aria-label="بازگشت به ساخت">
+      <Icon name="back" size={13} /> بازگشت
     </button>
     <p class="mono save-note" class:ok={savedFlash} class:err={!!saveError} role="status" aria-live="polite">
-      {saveError ? `not saved: ${saveError}` : savedFlash ? 'saved' : 'changes save instantly'}
+      {saveError || (pending ? 'در حال ذخیره…' : savedFlash ? 'ذخیره شد' : loaded ? 'تغییرات خودکار ذخیره می‌شوند' : '')}
     </p>
   </div>
 
-  {#if !loaded}
-    <p class="mono note">// loading</p>
+  {#if loadFailed}
+    <p role="alert">دریافت تنظیمات ممکن نشد. اتصال به سرور را بررسی کنید.</p>
+    <button type="button" class="link mono" onclick={loadSettings}>تلاش دوباره</button>
+  {:else if !loaded}
+    <p class="mono note">در حال بارگیری…</p>
   {:else}
     <!-- Top Anchor Navigation Bar -->
-    <nav class="settings-nav mono" aria-label="Settings navigation">
+    <nav class="settings-nav mono" aria-label="بخش‌های تنظیمات">
       <button
         type="button"
         class="nav-pill"
         class:active={activeSection === 'sec-sources'}
         onclick={() => scrollToSection('sec-sources')}
       >
-        <Icon name="source" size={16} /> sources
+        <Icon name="source" size={16} /> منابع
       </button>
       <button
         type="button"
@@ -780,7 +814,7 @@
         class:active={activeSection === 'sec-script'}
         onclick={() => scrollToSection('sec-script')}
       >
-        <Icon name="prompts" size={16} /> script
+        <Icon name="prompts" size={16} /> متن
       </button>
       <button
         type="button"
@@ -788,7 +822,7 @@
         class:active={activeSection === 'sec-voice'}
         onclick={() => scrollToSection('sec-voice')}
       >
-        <Icon name="voices" size={16} /> voice
+        <Icon name="voices" size={16} /> گویندگی
       </button>
       <button
         type="button"
@@ -796,7 +830,7 @@
         class:active={activeSection === 'sec-shows'}
         onclick={() => scrollToSection('sec-shows')}
       >
-        <Icon name="share" size={16} /> shows
+        <Icon name="share" size={16} /> برنامه‌ها
       </button>
       <button
         type="button"
@@ -804,7 +838,7 @@
         class:active={activeSection === 'sec-player'}
         onclick={() => scrollToSection('sec-player')}
       >
-        <Icon name="playtri" size={16} /> player
+        <Icon name="playtri" size={16} /> پخش
       </button>
       <button
         type="button"
@@ -812,56 +846,56 @@
         class:active={activeSection === 'sec-system'}
         onclick={() => scrollToSection('sec-system')}
       >
-        <Icon name="storage" size={16} /> system
+        <Icon name="storage" size={16} /> سیستم
       </button>
     </nav>
     <!-- SECTION 1: SOURCES (how articles are gathered and watched) -->
     <div id="sec-sources" class="settings-group">
       <div class="group-title mono">
         <span class="group-kicker">// 01</span>
-        <h2>sources</h2>
+        <h2>منابع</h2>
       </div>
-      <p class="help group-help">how vozonda reads a source and what it does with the feeds you watch.</p>
+      <p class="help group-help">شیوهٔ خواندن و پردازش منابع</p>
 
       <section aria-labelledby="research-h">
         <div class="sec-head">
-          <h3 id="research-h" class="mono"><Icon name="brain" size={18} /> research depth</h3>
-          <button class="link mono" onclick={() => resetSection(['source.research_depth'])}>reset</button>
+          <h3 id="research-h" class="mono"><Icon name="brain" size={18} /> عمق پژوهش</h3>
+          <button class="link mono" onclick={() => resetSection(['source.research_depth'])}>بازنشانی</button>
         </div>
         <div class="opt">
-          <label class="lab mono" for="s-depth">source depth</label>
+          <label class="lab mono" for="s-depth">بررسی منابع</label>
           <select
             id="s-depth"
             class="mono"
             value={values['source.research_depth'] ?? 'direct'}
             onchange={(e) => set('source.research_depth', e.currentTarget.value)}
           >
-            <option value="direct">direct (target article text only)</option>
-            <option value="deep-page">deep-page (+ internal chapters & subpages)</option>
-            <option value="fact-check">fact-check (+ cited primary sources & studies)</option>
-            <option value="contrast">contrast (+ synthesized counter-perspectives)</option>
+            <option value="direct">مستقیم (فقط متن مقاله)</option>
+            <option value="deep-page">عمیق (فصل‌ها و صفحات داخلی)</option>
+            <option value="fact-check">راستی‌آزمایی (منابع و پژوهش‌ها)</option>
+            <option value="contrast">مقایسه (دیدگاه‌های مخالف)</option>
           </select>
         </div>
-        <div class="engine-detail mono" role="region" aria-live="polite">
+        <div class="engine-detail mono" aria-live="polite">
           {#if (values['source.research_depth'] ?? 'direct') === 'direct'}
-            <div class="detail-badge"><span class="badge-tag">Single Pass</span> · Fastest latency</div>
+            <div class="detail-badge"><span class="badge-tag">تک‌مرحله‌ای</span> · سریع‌ترین</div>
             <p class="detail-body">
-              Extracts and digests only the direct article text from the submitted URL. Ideal for concise news, isolated blog posts, and fast audio delivery.
+              فقط متن مقالهٔ اصلی خوانده می‌شود.
             </p>
           {:else if values['source.research_depth'] === 'deep-page'}
-            <div class="detail-badge"><span class="badge-tag">Hierarchical Crawl</span> · Internal subpages</div>
+            <div class="detail-badge"><span class="badge-tag">بررسی چندسطحی</span> · صفحات داخلی</div>
             <p class="detail-body">
-              Crawls up to 2 linked internal chapters, sub-articles, or documentation pages on the same domain to build deeper context.
+              حداکثر دو فصل یا صفحهٔ داخلی مرتبط را نیز می‌خواند.
             </p>
           {:else if values['source.research_depth'] === 'fact-check'}
-            <div class="detail-badge"><span class="badge-tag">Grounding Expansion</span> · Primary citations</div>
+            <div class="detail-badge"><span class="badge-tag">گسترش منابع</span> · ارجاعات اصلی</div>
             <p class="detail-body">
-              Follows external references, studies, and source links cited in the body to corroborate claims and provide rich factual background.
+              منابع و پژوهش‌های پیوندشده را بررسی می‌کند.
             </p>
           {:else}
-            <div class="detail-badge"><span class="badge-tag">Dialectical Debate</span> · Opposing views</div>
+            <div class="detail-badge"><span class="badge-tag">مناظره</span> · دیدگاه‌های متفاوت</div>
             <p class="detail-body">
-              Synthesizes counter-arguments, critical questions, and alternative perspectives so the podcast hosts can debate nuances.
+              پرسش‌های انتقادی و استدلال‌های مخالف را مطرح می‌کند.
             </p>
           {/if}
         </div>
@@ -869,11 +903,11 @@
 
       <section aria-labelledby="tray-h">
         <div class="sec-head">
-          <h3 id="tray-h" class="mono"><Icon name="source" size={18} /> source tray</h3>
-          <button class="link mono" onclick={() => resetSection(['source.max_sources', 'source.max_chars'])}>reset</button>
+          <h3 id="tray-h" class="mono"><Icon name="source" size={18} /> سبد منابع</h3>
+          <button class="link mono" onclick={() => resetSection(['source.max_sources', 'source.max_chars'])}>بازنشانی</button>
         </div>
         <div class="opt">
-          <label class="lab mono" for="s-tray-max">max sources per episode</label>
+          <label class="lab mono" for="s-tray-max">حداکثر منابع هر قسمت</label>
           <input
             id="s-tray-max"
             class="mono text-in"
@@ -884,39 +918,39 @@
             value={values['source.max_sources'] ?? '10'}
             onchange={(e) => set('source.max_sources', e.currentTarget.value)}
           />
-          <p class="help">at most this many sources in one episode (2 to 50, {trayMaxSources} effective right now).</p>
+          <p class="help">تعداد منابع در هر قسمت (۲ تا ۵؛ {trayMaxSources} در حال حاضر).</p>
         </div>
         <div class="opt">
           <div class="ctl-row">
-            <label class="lab mono" for="s-tray-chars">max source length</label>
-            <span class="mono readout">{trayCharsAuto ? `auto · ${formatKChars(trayBudgetChars)} chars` : 'custom'}</span>
+            <label class="lab mono" for="s-tray-chars">حداکثر طول منبع</label>
+            <span class="mono readout">{trayCharsAuto ? `خودکار · ${formatKChars(trayBudgetChars)} نویسه` : 'دلخواه'}</span>
           </div>
-          <div id="s-tray-chars" class="seg" role="radiogroup" aria-label="Max source length">
+          <div id="s-tray-chars" class="seg" role="radiogroup" aria-label="حداکثر طول منبع">
             <button
               type="button"
               role="radio"
-              aria-label="Auto"
+              aria-label="خودکار"
               aria-checked={trayCharsAuto}
               class:sel={trayCharsAuto}
               onclick={() => set('source.max_chars', 'auto')}
             >
-              auto
+              خودکار
             </button>
             <button
               type="button"
               role="radio"
-              aria-label="Custom"
+              aria-label="دلخواه"
               aria-checked={!trayCharsAuto}
               class:sel={!trayCharsAuto}
               onclick={() => chooseTrayCharsCustom()}
             >
-              custom
+              دلخواه
             </button>
           </div>
           {#if trayCharsAuto}
-            <p class="help">auto · {formatKChars(trayBudgetChars)} chars from the script model. longer sources are condensed, not cut.</p>
+            <p class="help">خودکار · {formatKChars(trayBudgetChars)} نویسه بر اساس مدل نویسنده؛ متن بلندتر کوتاه می‌شود.</p>
           {:else}
-            <label class="lab mono" for="s-tray-chars-custom">custom length (characters)</label>
+            <label class="lab mono" for="s-tray-chars-custom">طول دلخواه به نویسه</label>
             <input
               id="s-tray-chars-custom"
               class="mono text-in"
@@ -927,30 +961,30 @@
               value={values['source.max_chars'] ?? String(trayBudgetChars)}
               onchange={(e) => set('source.max_chars', e.currentTarget.value)}
             />
-            <p class="help">10000 to 2000000 characters per source. longer sources are condensed, not cut.</p>
+            <p class="help">برای هر منبع از ۱۰ هزار تا ۲ میلیون نویسه.</p>
           {/if}
         </div>
       </section>
 
       <section aria-labelledby="watchlist-h">
         <div class="sec-head">
-          <h3 id="watchlist-h" class="mono"><Icon name="rss" size={18} /> watchlist automation</h3>
-          <button class="link mono" onclick={() => resetSection(['watchlist.render_mode'])}>reset</button>
+          <h3 id="watchlist-h" class="mono"><Icon name="rss" size={18} /> پایش خودکار خوراک</h3>
+          <button class="link mono" onclick={() => resetSection(['watchlist.render_mode'])}>بازنشانی</button>
         </div>
         <div class="opt">
-          <label class="lab mono" for="s-wl-mode">rendering policy</label>
+          <label class="lab mono" for="s-wl-mode">سیاست ساخت</label>
           <select
             id="s-wl-mode"
             class="mono"
             value={values['watchlist.render_mode'] ?? 'newest'}
             onchange={(e) => set('watchlist.render_mode', e.currentTarget.value)}
           >
-            <option value="newest">newest only (1 per check)</option>
-            <option value="catchup">catch up (up to 3 per check)</option>
+            <option value="newest">فقط تازه‌ترین (یک مورد در هر بررسی)</option>
+            <option value="catchup">جبران عقب‌ماندگی (تا سه مورد)</option>
           </select>
         </div>
         <p class="help">
-          newest only prevents feed backlog from overwhelming your machine. older entries can be rendered on demand via check now.
+          گزینهٔ تازه‌ترین از پر شدن صف جلوگیری می‌کند.
         </p>
       </section>
     </div>
@@ -959,16 +993,16 @@
     <div id="sec-script" class="settings-group">
       <div class="group-title mono">
         <span class="group-kicker">// 02</span>
-        <h2>script</h2>
+        <h2>متن</h2>
       </div>
 
       <section aria-labelledby="llm-h">
         <div class="sec-head">
-          <h3 id="llm-h" class="mono"><Icon name="brain" size={18} /> llm engine</h3>
-          <button class="link mono" onclick={() => resetSection(['llm.engine', 'llm.backup_engine'])}>reset</button>
+          <h3 id="llm-h" class="mono"><Icon name="brain" size={18} /> موتور نگارش</h3>
+          <button class="link mono" onclick={() => resetSection(['llm.engine', 'llm.backup_engine'])}>بازنشانی</button>
         </div>
         <div class="opt">
-          <label class="lab mono" for="s-llm-engine">inference engine</label>
+          <label class="lab mono" for="s-llm-engine">انتخاب نویسنده</label>
           <select
             id="s-llm-engine"
             class="mono"
@@ -976,56 +1010,56 @@
             onchange={(e) => set('llm.engine', e.currentTarget.value)}
           >
             <optgroup label="local · runs on this machine">
-              <option value="local">Local model (your endpoint, VOZONDA_LLM_BASE)</option>
+              <option value="local">مدل محلی (VOZONDA_LLM_BASE)</option>
             </optgroup>
             <optgroup label="cloud · source text leaves this machine">
-              <option value="kimi_nim">NVIDIA NIM (model below)</option>
-              <option value="opencode">OpenCode (models below, via opencode CLI)</option>
-              <option value="claude">Claude (Anthropic API)</option>
-              <option value="custom">Custom OpenAI-compatible endpoint</option>
+              <option value="kimi_nim">مدل انویدیا NIM</option>
+              <option value="opencode">مدل‌های OpenCode از خط فرمان</option>
+              <option value="claude">کلود (رابط آنتروپیک)</option>
+              <option value="custom">سرویس سازگار با OpenAI</option>
             </optgroup>
-            <option value="none">none (no llm available)</option>
+            <option value="none">بدون مدل زبانی</option>
           </select>
           {#if llmEngine === 'kimi_nim' || llmEngine === 'opencode' || llmEngine === 'claude' || llmEngine === 'custom'}
-            <p class="help" role="note">cloud: the source text of every episode is sent to this provider</p>
+            <p class="help" role="note">در حالت ابری، متن منابع هر قسمت برای سرویس انتخابی ارسال می‌شود.</p>
           {/if}
         </div>
         <div class="opt">
-          <label class="lab mono" for="s-llm-backup">backup writer</label>
+          <label class="lab mono" for="s-llm-backup">نویسندهٔ جایگزین</label>
           <select
             id="s-llm-backup"
             class="mono"
             value={values['llm.backup_engine'] || 'none'}
             onchange={(e) => set('llm.backup_engine', e.currentTarget.value)}
           >
-            <option value="none">none</option>
+            <option value="none">هیچ‌کدام</option>
             <optgroup label="local · runs on this machine">
-              <option value="local">Local model (your endpoint)</option>
+              <option value="local">مدل محلی</option>
             </optgroup>
             <optgroup label="cloud · source text leaves this machine">
               <option value="kimi_nim">NVIDIA NIM</option>
               <option value="opencode">OpenCode</option>
-              <option value="claude">Claude (Anthropic API)</option>
-              <option value="custom">Custom OpenAI-compatible endpoint</option>
+              <option value="claude">کلود (رابط آنتروپیک)</option>
+              <option value="custom">سرویس سازگار با OpenAI</option>
             </optgroup>
           </select>
-          <p class="help">takes over when the writer above fails (a cloud queue down, the local server stopped). a cloud backup sends the source text out only when it is used.</p>
+          <p class="help">اگر نویسندهٔ اصلی شکست بخورد، جایگزین به کار می‌رود. انتخاب سرویس ابری به معنی ارسال متن به آن است.</p>
         </div>
         {#if showLlmConfig}
           <div class="opt">
-            <label class="lab mono" for="s-llm-api-key">api key</label>
+            <label class="lab mono" for="s-llm-api-key">کلید دسترسی</label>
             <input
               id="s-llm-api-key"
               class="mono text-in"
               type="password"
-              placeholder="sk-ant-... (or set ANTHROPIC_API_KEY in .env)"
+              placeholder="کلید یا متغیر ANTHROPIC_API_KEY"
               value={llmApiKey}
               oninput={(e) => set('llm.api_key', e.currentTarget.value)}
             />
-            <p class="help">API keys can also be stored securely in .env (ANTHROPIC_API_KEY)</p>
+            <p class="help">می‌توانید کلید را در فایل تنظیمات محیطی نگه دارید.</p>
           </div>
           <div class="opt">
-            <label class="lab mono" for="s-llm-model">model</label>
+            <label class="lab mono" for="s-llm-model">مدل</label>
             <input
               id="s-llm-model"
               class="mono text-in"
@@ -1034,32 +1068,32 @@
               value={llmCustomModel}
               oninput={(e) => set('llm.custom_model', e.currentTarget.value)}
             />
-            <p class="help">custom model id for {llmEngine === 'claude' ? 'Claude API' : 'OpenAI-compatible endpoint'}</p>
+            <p class="help">شناسهٔ مدل دلخواه برای {llmEngine === 'claude' ? 'Claude API' : 'سرویس سازگار با OpenAI'}</p>
           </div>
         {/if}
         {#if llmEngine === 'kimi_nim'}
           <div class="opt">
-            <label class="lab mono" for="s-llm-nim-key">nvidia nim api key</label>
+            <label class="lab mono" for="s-llm-nim-key">کلید انویدیا</label>
             <input
               id="s-llm-nim-key"
               class="mono text-in"
               type="password"
-              placeholder="nvapi-... (or VOZONDA_NIM_API_KEY / secrets/nvidia_nim_api.key)"
+              placeholder="کلید یا متغیر VOZONDA_NIM_API_KEY"
               value={values['llm.nim_api_key'] ?? ''}
               onchange={(e) => set('llm.nim_api_key', e.currentTarget.value)}
             />
-            <p class="help">key from build.nvidia.com (the key file or env var works too). The free developer key is for testing and prototyping only; production use needs an NVIDIA AI Enterprise licence.</p>
+            <p class="help">کلید را از سایت انویدیا بگیرید.</p>
           </div>
         {/if}
         {#if llmEngine === 'kimi_nim' || values['llm.backup_engine'] === 'kimi_nim'}
           <div class="opt">
-            <label class="lab mono" for="s-llm-nim-model">nvidia nim model</label>
+            <label class="lab mono" for="s-llm-nim-model">مدل انویدیا</label>
             <input
               id="s-llm-nim-model"
               class="mono text-in"
               type="text"
               list="nim-models"
-              placeholder="vendor/model, e.g. vendor/model-name"
+              placeholder="شناسه به شکل vendor/model"
               value={values['llm.nim_model'] ?? ''}
               onchange={(e) => set('llm.nim_model', e.currentTarget.value)}
             />
@@ -1071,7 +1105,7 @@
         {/if}
         {#if llmEngine === 'opencode' || values['llm.backup_engine'] === 'opencode'}
           <div class="opt">
-            <label class="lab mono" for="s-llm-opencode-models">opencode models</label>
+            <label class="lab mono" for="s-llm-opencode-models">مدل‌های OpenCode</label>
             <input
               id="s-llm-opencode-models"
               class="mono text-in"
@@ -1080,7 +1114,7 @@
               value={values['llm.opencode_models'] ?? ''}
               onchange={(e) => set('llm.opencode_models', e.currentTarget.value)}
             />
-            <p class="help">tried in this order; the next one takes over when one fails. add from what opencode offers right now:</p>
+            <p class="help">مدل‌ها به‌ترتیب فهرست امتحان می‌شوند.</p>
             {#if (llmModels['opencode'] ?? []).length}
               <div class="model-chips">
                 {#each llmModels['opencode'] as m (m)}
@@ -1088,13 +1122,13 @@
                 {/each}
               </div>
             {:else}
-              <p class="help">no list yet: is the opencode CLI installed?</p>
+              <p class="help">فهرست خالی است؛ نصب ابزار خط فرمان را بررسی کنید.</p>
             {/if}
           </div>
         {/if}
         {#if llmEngine === 'custom'}
           <div class="opt">
-            <label class="lab mono" for="s-llm-custom-base">custom base url</label>
+            <label class="lab mono" for="s-llm-custom-base">نشانی پایهٔ دلخواه</label>
             <input
               id="s-llm-custom-base"
               class="mono text-in"
@@ -1105,69 +1139,69 @@
             />
           </div>
         {/if}
-        <div class="engine-detail mono" role="region" aria-live="polite">
+        <div class="engine-detail mono" aria-live="polite">
           {#if llmProbe && llmProbe.status === 'ok'}
             {#if llmProbe.location === 'cloud'}
-              <div class="detail-badge"><span class="badge-tag">Cloud</span> · {llmProbe.badge ?? llmProbe.label}</div>
+              <div class="detail-badge"><span class="badge-tag">ابری</span> · {llmProbe.badge ?? llmProbe.label}</div>
             {:else}
-              <div class="detail-badge"><span class="badge-tag">Local GPU</span> · {llmProbe.badge ? llmProbe.badge.replace(/^Local GPU · /, '') : 'vLLM'}</div>
+              <div class="detail-badge"><span class="badge-tag">پردازندهٔ گرافیکی محلی</span> · {llmProbe.badge ? llmProbe.badge.replace(/^Local GPU · /, '') : 'vLLM'}</div>
             {/if}
             <p class="detail-body">
               {llmProbe.summary || `${llmProbe.root || llmProbe.model_id} via your endpoint.`}
             </p>
             {#if llmProbe.best_for}
               <p class="detail-body note">
-                Best for: {llmProbe.best_for}
+                مناسب برای: {llmProbe.best_for}
               </p>
             {/if}
           {:else if llmEngine === 'local'}
-            <div class="detail-badge"><span class="badge-tag">Local</span> · your endpoint</div>
+            <div class="detail-badge"><span class="badge-tag">محلی</span> · روی میزبان شما</div>
             <p class="detail-body">
-              Your own OpenAI-compatible endpoint from VOZONDA_LLM_BASE (Ollama, vLLM, LM Studio, llama.cpp).
+              نشانی سازگار با OpenAI در تنظیمات محیطی شما.
             </p>
             <p class="detail-body note">
-              Best for: private script writing on your own setup. No hardware, quantization or speed claims here: check your endpoint.
+              مناسب برای نگارش خصوصی روی دستگاه شما.
             </p>
           {:else if llmEngine === 'kimi_nim'}
-            <div class="detail-badge"><span class="badge-tag">Cloud</span> · {llmProbe?.badge ?? 'NVIDIA NIM'}</div>
+            <div class="detail-badge"><span class="badge-tag">ابری</span> · {llmProbe?.badge ?? 'NVIDIA NIM'}</div>
             <p class="detail-body">{llmProbe?.summary ?? 'A chat model on the NVIDIA NIM API.'}</p>
             <p class="detail-body note">{llmProbe?.note ?? 'Add an NVIDIA NIM key and a model below.'}</p>
           {:else if llmEngine === 'opencode'}
-            <div class="detail-badge"><span class="badge-tag">Cloud</span> · {llmProbe?.badge ?? 'OpenCode'}</div>
+            <div class="detail-badge"><span class="badge-tag">ابری</span> · {llmProbe?.badge ?? 'OpenCode'}</div>
             <p class="detail-body">{llmProbe?.summary ?? 'Models offered by OpenCode, through your opencode CLI.'}</p>
             <p class="detail-body note">{llmProbe?.note ?? 'Install the opencode CLI and pick models below.'}</p>
           {:else if llmEngine === 'claude'}
-            <div class="detail-badge"><span class="badge-tag">Anthropic API</span> · Claude 3.7 Sonnet</div>
+            <div class="detail-badge"><span class="badge-tag">رابط آنتروپیک</span> · کلود</div>
             <p class="detail-body">
-              Frontier cloud model via Anthropic API. High fidelity script generation with extended thinking. Requires an active API key.
+              نگارش ابری با سرویس آنتروپیک.
             </p>
             <p class="detail-body note">
-              Best for: Maximum script quality when local models are insufficient. Pay-per-use pricing.
+              مناسب برای نگارش در صورت نبود مدل محلی.
             </p>
           {:else if llmEngine === 'custom'}
-            <div class="detail-badge"><span class="badge-tag">Custom Endpoint</span> · OpenAI-compatible</div>
+            <div class="detail-badge"><span class="badge-tag">نشانی دلخواه</span> · سازگار با OpenAI</div>
             <p class="detail-body">
-              Connect to any OpenAI-compatible inference endpoint. Configure the base URL and model ID below.
+              اتصال به سرویس سازگار با رابط OpenAI
             </p>
             <p class="detail-body note">
-              Best for: Connecting to third-party LLM providers or self-hosted endpoints with OpenAI API compatibility.
+              مناسب برای اتصال به سرویس‌های دیگر.
             </p>
           {:else}
-            <div class="detail-badge"><span class="badge-tag">Disabled</span> · No LLM</div>
+            <div class="detail-badge"><span class="badge-tag">غیرفعال</span> · بدون مدل</div>
             <p class="detail-body">
-              No local LLM engine is configured. Features that require LLM inference (research depth, script generation) will be unavailable.
+              امکانات وابسته به نویسنده در دسترس نیستند.
             </p>
             <p class="detail-body note">
-              Enable local to restore LLM capabilities.
+              برای نگارش، یک موتور انتخاب کنید.
             </p>
           {/if}
           <div class="llm-status" class:checking={llmStatus === 'checking'} class:ok={llmStatus === 'ok'} class:offline={llmStatus === 'offline'} class:unknown={llmStatus === 'unknown'}>
             <span class="status-dot"></span>
             <span class="status-text">
-              {#if llmStatus === 'checking'}checking...
-              {:else if llmStatus === 'ok'}reachable ({llmProbe?.root || llmProbe?.model_id || 'your endpoint'})
-              {:else if llmStatus === 'offline'}offline
-              {:else}status unknown
+              {#if llmStatus === 'checking'}در حال بررسی…
+              {:else if llmStatus === 'ok'}در دسترس ({llmProbe?.root || llmProbe?.model_id || 'your endpoint'})
+              {:else if llmStatus === 'offline'}قطع
+              {:else}نامشخص
               {/if}
             </span>
           </div>
@@ -1176,16 +1210,16 @@
 
       <section class="style-section {selectedStyle ? 'g-' + categoryOfStyle(selectedStyle) : ''}" aria-labelledby="styles-h">
         <div class="sec-head">
-          <h3 id="styles-h" class="mono"><Icon name="prompts" size={18} /> style personas & prompts</h3>
-          <button class="link mono" onclick={() => resetSection([promptKey(promptMode)])}>reset</button>
+          <h3 id="styles-h" class="mono"><Icon name="prompts" size={18} /> شخصیت‌ها و دستورهای سبک</h3>
+          <button class="link mono" onclick={() => resetSection([promptKey(promptMode)])}>بازنشانی</button>
         </div>
         <p class="help">
-          redactional tonality, vocabulary and dialogue rules. select any persona to inspect its rules and edit its prompt directly.
+          لحن، واژگان و قواعد گفت‌وگو
         </p>
         {#each styleGroups as group (group.key)}
           <div class="style-group g-{group.key}">
-            <span class="group-label mono" title="category">{group.label}</span>
-            <div class="seg seg-wrap" role="radiogroup" aria-label="Style: {group.label}">
+            <span class="group-label mono" title="دسته">{group.label}</span>
+            <div class="seg seg-wrap" role="radiogroup" aria-label="سبک: {group.label}">
               {#each group.styles as s (s)}
                 <button
                   type="button"
@@ -1196,14 +1230,14 @@
                     selectedStyle = s
                     promptMode = s === 'balanced' ? 'script.balanced' : s
                   }}
-                >{s.replace(/_/g, ' ')}</button>
+                >{styleName(s)}</button>
               {/each}
             </div>
           </div>
         {/each}
         <div class="style-group g-solo">
-          <span class="group-label mono">solo</span>
-          <div class="seg" role="radiogroup" aria-label="Solo narration">
+          <span class="group-label mono">تک‌نفره</span>
+          <div class="seg" role="radiogroup" aria-label="روایت تک‌نفره">
             <button
               type="button"
               role="radio"
@@ -1213,7 +1247,7 @@
                 selectedStyle = 'narration'
                 promptMode = 'script.narration'
               }}
-            >narration · one narrator</button>
+            >روایت · یک راوی</button>
           </div>
         </div>
 
@@ -1230,7 +1264,7 @@
 
         <div class="opt" style="margin-top: var(--space-3);">
           <div class="ctl-row">
-            <label class="lab mono" for="p-key">custom prompt</label>
+            <label class="lab mono" for="p-key">دستور دلخواه</label>
             <span class="mono readout key-readout">{promptKey(promptMode)}</span>
           </div>
           <textarea
@@ -1238,7 +1272,7 @@
             class="mono prompt-box"
             rows="12"
             spellcheck="false"
-            aria-label={`Custom prompt for ${promptMode}`}
+            aria-label={`دستور دلخواه برای ${promptMode}`}
             value={promptValue}
             oninput={(e) => set(promptKey(promptMode), e.currentTarget.value)}
           ></textarea>
@@ -1247,19 +1281,19 @@
 
       <section aria-labelledby="custom-styles-h">
         <div class="sec-head">
-          <h3 id="custom-styles-h" class="mono"><Icon name="prompts" size={18} /> your styles</h3>
+          <h3 id="custom-styles-h" class="mono"><Icon name="prompts" size={18} /> سبک‌های شما</h3>
           {#if !showEditor}
-            <button type="button" class="link mono" onclick={() => { editingStyle = null; showEditor = true }}>new style</button>
+            <button type="button" class="link mono" onclick={() => { editingStyle = null; showEditor = true }}>سبک تازه</button>
           {/if}
         </div>
         <p class="help">
-          your own personas: pick a rhythm type and name the two roles. they appear in the style picker under custom.
+          برای شخصیت‌های خود ریتم و نام انتخاب کنید.
         </p>
         {#if customError}
           <p class="mono help err" role="alert">{customError}</p>
         {/if}
         {#if customStyles.length === 0 && !showEditor}
-          <p class="help">no custom style yet. create one with new style above.</p>
+          <p class="help">هنوز سبکی نساخته‌اید. دکمهٔ سبک تازه را بزنید.</p>
         {/if}
         {#each customStyles as s (s.id)}
           <div class="opt custom-row">
@@ -1275,14 +1309,14 @@
                 type="button"
                 class="link mono"
                 onclick={() => { editingStyle = s; showEditor = true; confirmDeleteId = null }}
-                aria-label={`edit style ${s.name}`}
-              >edit</button>
+                aria-label={`ویرایش سبک ${s.name}`}
+              >ویرایش</button>
               <button
                 type="button"
                 class="link mono"
                 onclick={() => askDeleteStyle(s.id)}
-                aria-label={`delete style ${s.name}`}
-              >delete</button>
+                aria-label={`حذف سبک ${s.name}`}
+              >حذف</button>
             </div>
             {#if confirmDeleteId === s.id}
               <div
@@ -1293,11 +1327,11 @@
                 tabindex="-1"
                 onkeydown={(e) => { if (e.key === 'Escape') confirmDeleteId = null }}
               >
-                <p id={`confirm-del-${s.id}`} class="mono confirm-title">delete {s.name}?</p>
-                <p class="help">episodes already made with it keep their audio; new episodes fall back to balanced.</p>
+                <p id={`confirm-del-${s.id}`} class="mono confirm-title">حذف {s.name}?</p>
+                <p class="help">صدای قسمت‌های قبلی حفظ می‌شود.</p>
                 <div class="confirm-actions">
-                  <button type="button" class="probe-btn mono active" bind:this={confirmDeleteBtn} disabled={deleteBusy} onclick={() => void confirmDeleteStyle()}>delete style</button>
-                  <button type="button" class="link mono" onclick={() => (confirmDeleteId = null)}>cancel</button>
+                  <button type="button" class="probe-btn mono active" bind:this={confirmDeleteBtn} disabled={deleteBusy} onclick={() => void confirmDeleteStyle()}>حذف سبک</button>
+                  <button type="button" class="link mono" onclick={() => (confirmDeleteId = null)}>انصراف</button>
                 </div>
               </div>
             {/if}
@@ -1314,15 +1348,15 @@
 
       <section aria-labelledby="dialog-tuning-h">
         <div class="sec-head">
-          <h3 id="dialog-tuning-h" class="mono"><Icon name="prompts" size={18} /> script & dialogue directives</h3>
-          <button class="link mono" onclick={() => resetSection(['script.use_names', 'script.intro_hook', 'script.takeaways', 'script.review_default'])}>reset</button>
+          <h3 id="dialog-tuning-h" class="mono"><Icon name="prompts" size={18} /> دستورهای نگارش و گفت‌وگو</h3>
+          <button class="link mono" onclick={() => resetSection(['script.use_names', 'script.intro_hook', 'script.takeaways', 'script.review_default'])}>بازنشانی</button>
         </div>
         <div class="opt">
           <div class="ctl-row">
-            <label class="lab mono" for="s-names">mention host names</label>
-            <span class="mono readout">{values['script.use_names'] === '1' ? 'always' : values['script.use_names'] === '0' ? 'never' : 'natural'}</span>
+            <label class="lab mono" for="s-names">استفاده از نام گویندگان</label>
+            <span class="mono readout">{values['script.use_names'] === '1' ? 'همیشه' : values['script.use_names'] === '0' ? 'هرگز' : 'طبیعی'}</span>
           </div>
-          <div id="s-names" class="seg" role="radiogroup" aria-label="Host names policy">
+          <div id="s-names" class="seg" role="radiogroup" aria-label="شیوهٔ خطاب گویندگان">
             <button
               type="button"
               role="radio"
@@ -1330,7 +1364,7 @@
               class:sel={!values['script.use_names'] || values['script.use_names'] === 'auto'}
               onclick={() => set('script.use_names', 'auto')}
             >
-              natural
+              طبیعی
             </button>
             <button
               type="button"
@@ -1339,7 +1373,7 @@
               class:sel={values['script.use_names'] === '1'}
               onclick={() => set('script.use_names', '1')}
             >
-              always
+              همیشه
             </button>
             <button
               type="button"
@@ -1348,17 +1382,17 @@
               class:sel={values['script.use_names'] === '0'}
               onclick={() => set('script.use_names', '0')}
             >
-              never
+              هرگز
             </button>
           </div>
-          <p class="help">controls whether hosts address each other by name (e.g. "Good point, Alex") or converse directly without calling names.</p>
+          <p class="help">آیا گویندگان یکدیگر را به نام صدا بزنند؟</p>
         </div>
         <div class="opt">
           <div class="ctl-row">
-            <label class="lab mono" for="s-hook">cold open hook</label>
-            <span class="mono readout">{values['script.intro_hook'] === '1' ? 'enabled' : 'disabled'}</span>
+            <label class="lab mono" for="s-hook">شروع جذاب</label>
+            <span class="mono readout">{values['script.intro_hook'] === '1' ? 'فعال' : 'غیرفعال'}</span>
           </div>
-          <div id="s-hook" class="seg" role="radiogroup" aria-label="Cold open hook">
+          <div id="s-hook" class="seg" role="radiogroup" aria-label="شروع جذاب">
             <button
               type="button"
               role="radio"
@@ -1366,7 +1400,7 @@
               class:sel={values['script.intro_hook'] === '1'}
               onclick={() => set('script.intro_hook', '1')}
             >
-              on
+              برای
             </button>
             <button
               type="button"
@@ -1375,17 +1409,17 @@
               class:sel={values['script.intro_hook'] !== '1'}
               onclick={() => set('script.intro_hook', '0')}
             >
-              off
+              خاموش
             </button>
           </div>
-          <p class="help">starts Turn 1 immediately with the most surprising fact or punchy question without generic podcast greetings.</p>
+          <p class="help">قسمت با نکته‌ای شگفت‌انگیز آغاز می‌شود.</p>
         </div>
         <div class="opt">
           <div class="ctl-row">
-            <label class="lab mono" for="s-takeaways">actionable wrap-up takeaways</label>
-            <span class="mono readout">{values['script.takeaways'] === '1' ? 'enabled' : 'disabled'}</span>
+            <label class="lab mono" for="s-takeaways">جمع‌بندی کاربردی</label>
+            <span class="mono readout">{values['script.takeaways'] === '1' ? 'فعال' : 'غیرفعال'}</span>
           </div>
-          <div id="s-takeaways" class="seg" role="radiogroup" aria-label="Actionable wrap-up takeaways">
+          <div id="s-takeaways" class="seg" role="radiogroup" aria-label="جمع‌بندی کاربردی">
             <button
               type="button"
               role="radio"
@@ -1393,7 +1427,7 @@
               class:sel={values['script.takeaways'] === '1'}
               onclick={() => set('script.takeaways', '1')}
             >
-              on
+              برای
             </button>
             <button
               type="button"
@@ -1402,17 +1436,17 @@
               class:sel={values['script.takeaways'] !== '1'}
               onclick={() => set('script.takeaways', '0')}
             >
-              off
+              خاموش
             </button>
           </div>
-          <p class="help">ensures the final dialogue turns summarize concrete conclusions and takeaways from the story.</p>
+          <p class="help">گفت‌وگو با پیشنهادهای عملی تمام می‌شود.</p>
         </div>
         <div class="opt">
           <div class="ctl-row">
-            <label class="lab mono" for="s-review">default script review policy</label>
-            <span class="mono readout">{values['script.review_default'] === '1' ? 'script to me first' : 'straight to audio'}</span>
+            <label class="lab mono" for="s-review">بازبینی پیش‌فرض متن</label>
+            <span class="mono readout">{values['script.review_default'] === '1' ? 'بازبینی متن' : 'ساخت مستقیم صدا'}</span>
           </div>
-          <div id="s-review" class="seg" role="radiogroup" aria-label="Default script review policy">
+          <div id="s-review" class="seg" role="radiogroup" aria-label="بازبینی پیش‌فرض متن">
             <button
               type="button"
               role="radio"
@@ -1420,7 +1454,7 @@
               class:sel={values['script.review_default'] !== '1'}
               onclick={() => set('script.review_default', '0')}
             >
-              straight to audio
+              ساخت مستقیم صدا
             </button>
             <button
               type="button"
@@ -1429,10 +1463,10 @@
               class:sel={values['script.review_default'] === '1'}
               onclick={() => set('script.review_default', '1')}
             >
-              script to me first
+              ابتدا بازبینی متن
             </button>
           </div>
-          <p class="help">default preset for new episodes in the composer. straight to audio: script and audio are generated automatically in one continuous run. script to me first: the script and title are generated first for your review and editing; audio is voiced only after you approve.</p>
+          <p class="help">شیوهٔ شروع قسمت‌های تازه.</p>
         </div>
       </section>
     </div>
@@ -1441,22 +1475,26 @@
     <div id="sec-voice" class="settings-group">
       <div class="group-title mono">
         <span class="group-kicker">// 03</span>
-        <h2>voice</h2>
+        <h2>گویندگی</h2>
       </div>
 
       <section aria-labelledby="engine-h">
         <div class="sec-head">
-          <h3 id="engine-h" class="mono"><Icon name="voices" size={18} /> voice engine</h3>
-          <button class="link mono" onclick={() => resetSection(['tts.engine'])}>reset</button>
+          <h3 id="engine-h" class="mono"><Icon name="voices" size={18} /> موتور صدا</h3>
+          <button class="link mono" onclick={() => resetSection(['tts.engine'])}>بازنشانی</button>
         </div>
         <div class="opt">
-          <label class="lab mono" for="s-engine">synthesis engine</label>
+          <label class="lab mono" for="s-engine">موتور تبدیل متن به گفتار</label>
           <select
             id="s-engine"
+            disabled={!ttsOptions.length}
             class="mono"
             value={values['tts.engine'] ?? 'qwen_tts'}
             onchange={(e) => set('tts.engine', e.currentTarget.value)}
           >
+            {#if !selectedEngine}
+              <option disabled value={selectedEngineId}>{selectedEngineId} · وضعیت نامشخص</option>
+            {/if}
             {#each TTS_GROUPS as grp (grp.location)}
               {#if ttsOptions.some((e) => (e.location ?? 'local') === grp.location)}
                 <optgroup label={grp.label}>
@@ -1464,9 +1502,9 @@
                     <option
                       value={eng.id}
                       disabled={!eng.installed}
-                      title={!eng.installed ? (eng.ui_fix_hint ?? eng.fix) : (eng.commercial_use === false ? `${eng.license ?? ''} · non-commercial` : (eng.license ?? ''))}
+                      title={!eng.installed ? (eng.ui_fix_hint ?? eng.fix) : (eng.commercial_use === false ? `${eng.license ?? ''} · غیرتجاری` : (eng.license ?? ''))}
                     >
-                      {engineName(eng.label)}{eng.ui_badge ? ` · ${eng.ui_badge}` : ''}{eng.commercial_use === false ? ' · non-commercial' : ''}{!eng.installed ? ' · not installed' : ''}
+                      {engineName(eng.label)}{eng.ui_badge ? ` · ${badgeText(eng.ui_badge)}` : ''}{eng.commercial_use === false ? ' · غیرتجاری' : ''}{!eng.installed ? ' · نصب نشده' : ''}
                     </option>
                   {/each}
                 </optgroup>
@@ -1474,61 +1512,63 @@
             {/each}
           </select>
           {#if selectedEngine}
-            <p class="help">{selectedEngine.label}{selectedEngine.license ? ` · ${selectedEngine.license}` : ''}</p>
+            <p class="help">{engineName(selectedEngine.label)}{selectedEngine.license ? ` · ${selectedEngine.license}` : ''}</p>
+          {:else}
+            <p class="help" role="status">وضعیت موتور فعلی مشخص نیست. اتصال به سرور را بررسی کنید.</p>
           {/if}
           {#if selectedEngine && !selectedEngine.installed}
             <p class="help" role="note">{selectedEngine.ui_fix_hint ?? selectedEngine.fix}</p>
           {/if}
           {#if selectedEngine && selectedEngine.commercial_use === false}
-            <p class="help" role="note">{selectedEngine.license} · non-commercial</p>
+            <p class="help" role="note">{selectedEngine.license} · غیرتجاری</p>
           {/if}
         </div>
-        <div class="engine-detail mono" role="region" aria-live="polite">
+        <div class="engine-detail mono" aria-live="polite">
           {#if (values['tts.engine'] ?? 'qwen_tts') === 'voxtral'}
-            <div class="detail-badge"><span class="badge-tag">EU Cloud API</span> · 0 MB VRAM · Emotional Realism</div>
+            <div class="detail-badge"><span class="badge-tag">ابر اروپا</span> · بدون نیاز به حافظهٔ گرافیکی محلی</div>
             <p class="detail-body">
-              Mistral Voxtral Neural Audio · 30+ European native accents (German, French, Spanish, Italian, Portuguese, English). Full expressive emotion steering: human breathing, dynamic laughter, natural pauses, and conversational tone.
+              صدای چندزبانهٔ میسترال
             </p>
             <p class="detail-body note">
-              Best for: NotebookLM-level dialogue acting, emotional laughter, and multi-European accents with zero local GPU load.
+              مناسب برای گفت‌وگوی احساسی
             </p>
           {:else if (values['tts.engine'] ?? 'qwen_tts') === 'qwen_tts'}
-            <div class="detail-badge"><span class="badge-tag">Local GPU</span> · GB10 Neural Audio · Studio Clarity</div>
+            <div class="detail-badge"><span class="badge-tag">پردازندهٔ گرافیکی محلی</span> · صدای استودیویی</div>
             <p class="detail-body">
-              Qwen3-TTS 1.7B Custom Voice · 100% private, sovereign on-device inference. High fidelity 24 kHz studio speech synthesis.
+              تولید صدا روی دستگاه
             </p>
             <p class="detail-body note">
-              Best for: 100% sovereign offline privacy, GB10 GPU acceleration, and broadcast 24 kHz studio clarity.
+              مناسب برای ساخت آفلاین
             </p>
           {:else if (values['tts.engine'] ?? 'qwen_tts') === 'kokoro'}
-            <div class="detail-badge"><span class="badge-tag">Local ONNX</span> · 82M Expressive · 15-25x Realtime</div>
+            <div class="detail-badge"><span class="badge-tag">محلی با ONNX</span> · سبک و سریع</div>
             <p class="detail-body">
-              Kokoro-82M Neural Audio · Ultra-compact 82M params, 350 MB. Highly expressive American and British English voices: Bella, Sarah, Nicole, Sky, Adam, Michael, Eric, Emma, Isabella, George, Lewis.
+              مدل فشردهٔ کوکورو
             </p>
             <p class="detail-body note">
-              Best for: Fast expressive dialogue, low VRAM synthesis, and American and British voice variety without cloud.
+              مناسب برای گفت‌وگوی سریع با حافظهٔ کم
             </p>
           {:else if selectedEngine}
-            <div class="detail-badge"><span class="badge-tag">{selectedEngine.ui_badge || 'engine'}</span> · {selectedEngine.license || 'unknown license'}{selectedEngine.commercial_use === false ? ' · non-commercial' : ''} · {selectedEngine.installed ? 'ready' : 'not installed'}</div>
+            <div class="detail-badge"><span class="badge-tag">{badgeText(selectedEngine.ui_badge || 'موتور')}</span> · {selectedEngine.license || 'مجوز نامشخص'}{selectedEngine.commercial_use === false ? ' · غیرتجاری' : ''} · {selectedEngine.installed ? 'آماده' : 'نصب نشده'}</div>
             <p class="detail-body">
-              {selectedEngine.label} · {selectedEngine.license ?? ''}{selectedEngine.commercial_use === false ? ' (non-commercial)' : ''}. {selectedEngine.installed ? '' : (selectedEngine.ui_fix_hint ?? selectedEngine.fix)}
+              {engineName(selectedEngine.label)} · {selectedEngine.license ?? ''}{selectedEngine.commercial_use === false ? ' (غیرتجاری)' : ''}. {selectedEngine.installed ? '' : (selectedEngine.ui_fix_hint ?? selectedEngine.fix)}
             </p>
             {#if selectedEngine.commercial_use === false}
               <p class="detail-body note">
-                non-commercial license · billing gated when enabled.
+                مجوز غیرتجاری؛ محدودیت پرداخت در حالت فعال
               </p>
             {:else}
               <p class="detail-body note">
-                Best for: general synthesis via {selectedEngine.ui_badge || 'engine'}.
+                مناسب برای تبدیل متن به گفتار با {badgeText(selectedEngine.ui_badge || 'موتور')}.
               </p>
             {/if}
           {:else}
-            <div class="detail-badge"><span class="badge-tag">Local CPU</span> · Open Source ONNX · Lightweight</div>
+            <div class="detail-badge"><span class="badge-tag">پردازندهٔ محلی</span> · سبک و متن‌باز</div>
             <p class="detail-body">
-              Piper Neural Engine · Ultra-fast lightweight CPU synthesis. Multi-lingual open-source voice catalog (German, English, French, Spanish, Italian). Zero GPU load.
+              پایپر، موتور سبک برای پردازندهٔ مرکزی
             </p>
             <p class="detail-body note">
-              Best for: Silent, ultra-fast background rendering on CPU without competing for GPU VRAM.
+              مناسب برای ساخت سریع در پس‌زمینه
             </p>
           {/if}
         </div>
@@ -1536,12 +1576,12 @@
 
       <section aria-labelledby="delivery-h">
         <div class="sec-head">
-          <h3 id="delivery-h" class="mono"><Icon name="pacing" size={18} /> pacing & timing</h3>
-          <button class="link mono" onclick={() => resetSection(['voice.speed', 'voice.gap_ms'])}>reset</button>
+          <h3 id="delivery-h" class="mono"><Icon name="pacing" size={18} /> سرعت و زمان‌بندی</h3>
+          <button class="link mono" onclick={() => resetSection(['voice.speed', 'voice.gap_ms'])}>بازنشانی</button>
         </div>
         <div class="opt">
           <div class="ctl-row">
-            <label class="lab mono" for="s-speed">playback speed</label>
+            <label class="lab mono" for="s-speed">سرعت گفتار</label>
             <span class="mono readout">{speed.toFixed(2)}x</span>
           </div>
           <input
@@ -1553,12 +1593,12 @@
             value={values['voice.speed']}
             oninput={(e) => set('voice.speed', e.currentTarget.value)}
           />
-          <p class="help">master-stage tempo · 1.0 is natural pace</p>
+          <p class="help">سرعت نهایی؛ ۱ سرعت طبیعی است.</p>
         </div>
         <div class="opt">
           <div class="ctl-row">
-            <label class="lab mono" for="s-gap">turn gap</label>
-            <span class="mono readout">{values['voice.gap_ms']} ms</span>
+            <label class="lab mono" for="s-gap">مکث بین نوبت‌ها</label>
+            <span class="mono readout">{values['voice.gap_ms']} میلی‌ثانیه</span>
           </div>
           <input
             id="s-gap"
@@ -1569,21 +1609,21 @@
             value={values['voice.gap_ms']}
             oninput={(e) => set('voice.gap_ms', e.currentTarget.value)}
           />
-          <p class="help">silence inserted between dialogue turns</p>
+          <p class="help">سکوت میان دو نوبت گفت‌وگو</p>
         </div>
       </section>
 
       <section aria-labelledby="music-h">
         <div class="sec-head">
-          <h3 id="music-h" class="mono"><Icon name="music" size={18} /> music beds & jingles</h3>
-          <button class="link mono" onclick={() => resetSection(['music.enabled', 'music.intro', 'music.outro', 'music.duck_db', 'music.style'])}>reset</button>
+          <h3 id="music-h" class="mono"><Icon name="music" size={18} /> موسیقی زمینه و تیتراژ</h3>
+          <button class="link mono" onclick={() => resetSection(['music.enabled', 'music.intro', 'music.outro', 'music.duck_db', 'music.style'])}>بازنشانی</button>
         </div>
         <div class="opt">
           <div class="ctl-row">
-            <label class="lab mono" for="s-music-enable">music beds</label>
-            <span class="mono readout">{values['music.enabled'] === '1' ? 'enabled' : 'disabled'}</span>
+            <label class="lab mono" for="s-music-enable">موسیقی زمینه</label>
+            <span class="mono readout">{values['music.enabled'] === '1' ? 'فعال' : 'غیرفعال'}</span>
           </div>
-          <div id="s-music-enable" class="seg" role="radiogroup" aria-label="Music beds master switch">
+          <div id="s-music-enable" class="seg" role="radiogroup" aria-label="فعال‌سازی موسیقی">
             <button
               type="button"
               role="radio"
@@ -1591,7 +1631,7 @@
               class:sel={values['music.enabled'] === '1'}
               onclick={() => set('music.enabled', '1')}
             >
-              on
+              برای
             </button>
             <button
               type="button"
@@ -1600,32 +1640,32 @@
               class:sel={values['music.enabled'] === '0'}
               onclick={() => set('music.enabled', '0')}
             >
-              off
+              خاموش
             </button>
           </div>
-          <p class="help">master switch for intro and outro musical jingle beds during audio mastering.</p>
+          <p class="help">فعال کردن موسیقی آغاز و پایان</p>
         </div>
         {#if values['music.enabled'] === '1'}
           <div class="opt">
-            <label class="lab mono" for="s-jingle-style">jingle harmonic palette</label>
+            <label class="lab mono" for="s-jingle-style">سبک موسیقی</label>
             <select
               id="s-jingle-style"
               class="mono"
               value={values['music.style'] ?? 'auto'}
               onchange={(e) => set('music.style', e.currentTarget.value)}
             >
-              <option value="auto">auto (matches episode style / template mood)</option>
-              <option value="jazz_calm">jazz calm (warm electric piano & pads · classic, solo)</option>
-              <option value="tech_pulse">tech pulse (rhythmic synth pulse · news briefing, tech)</option>
-              <option value="dramatic_swell">dramatic swell (cinematic strings & deep chords · duel, drama)</option>
-              <option value="lofi_chill">lofi chill (soft vinyl chords · asmr, meditation, night)</option>
-              <option value="energetic_brass">energetic brass (bright energetic fanfare · sports, dude, hype)</option>
+              <option value="auto">خودکار (هماهنگ با سبک قسمت)</option>
+              <option value="jazz_calm">جاز آرام</option>
+              <option value="tech_pulse">ضرباهنگ الکترونیک</option>
+              <option value="dramatic_swell">اوج نمایشی</option>
+              <option value="lofi_chill">آرام و ملایم</option>
+              <option value="energetic_brass">پرنشاط</option>
             </select>
-            <p class="help">harmonic chord progression synthesized for intro/outro beds</p>
+            <p class="help">موسیقی تولیدی برای آغاز و پایان</p>
           </div>
           <div class="opt">
             <div class="ctl-row">
-              <span class="lab mono">jingle selection</span>
+              <span class="lab mono">انتخاب تیتراژ</span>
             </div>
             <div class="jingle-toggles mono">
               <label class="toggle-label">
@@ -1634,7 +1674,7 @@
                   checked={values['music.intro'] !== '0'}
                   onchange={(e) => set('music.intro', e.currentTarget.checked ? '1' : '0')}
                 />
-                <span>intro jingle (starts full, ducks smoothly under dialogue)</span>
+                <span>آغاز (با شروع گفتار آرام می‌شود)</span>
               </label>
               <label class="toggle-label">
                 <input
@@ -1642,14 +1682,14 @@
                   checked={values['music.outro'] !== '0'}
                   onchange={(e) => set('music.outro', e.currentTarget.checked ? '1' : '0')}
                 />
-                <span>outro jingle (fades in under sign-off, swells at end)</span>
+                <span>پایان (پس از خداحافظی اوج می‌گیرد)</span>
               </label>
             </div>
           </div>
           <div class="opt">
             <div class="ctl-row">
-              <label class="lab mono" for="s-duck-db">dialogue ducking level</label>
-              <span class="mono readout">{duckDb.toFixed(1)} dB</span>
+              <label class="lab mono" for="s-duck-db">کاهش موسیقی هنگام گفتار</label>
+              <span class="mono readout">{duckDb.toFixed(1)} دسی‌بل</span>
             </div>
             <input
               id="s-duck-db"
@@ -1660,52 +1700,52 @@
               value={values['music.duck_db']}
               oninput={(e) => set('music.duck_db', e.currentTarget.value)}
             />
-            <p class="help">broadcast standard is -12 dB. raised-cosine S-curve eliminates pumping.</p>
+            <p class="help">مقدار متداول منفی ۱۲ دسی‌بل است.</p>
           </div>
-          <div class="engine-detail mono" role="region" aria-live="polite">
-            <div class="detail-badge"><span class="badge-tag">Audio Asset Discovery</span> · Procedural / Stems</div>
+          <div class="engine-detail mono" aria-live="polite">
+            <div class="detail-badge"><span class="badge-tag">یافتن فایل‌های صوتی</span> · تولیدی یا فایل</div>
             <p class="detail-body">
-              Plays built-in harmonic chord progressions (Cmaj9 / Fmaj7), or automatically uses custom audio files placed in <span class="mono">media/music/</span> (<span class="mono">intro.mp3</span>, <span class="mono">outro.mp3</span>).
+              پخش موسیقی داخلی یا فایل‌های جایگزین در <span class="mono">media/music/</span> (<span class="mono">intro.mp3</span>, <span class="mono">outro.mp3</span>).
             </p>
           </div>
 
           <div class="opt custom-music-opt">
             <div class="ctl-row">
-              <label class="lab mono" for="s-custom-music">signature audio assets</label>
+              <label class="lab mono" for="s-custom-music">فایل‌های صوتی اختصاصی</label>
               {#if musicStatus?.intro?.active || musicStatus?.outro?.active}
-                <button type="button" class="link mono" onclick={() => doResetMusic('all')}>reset to built-in</button>
+                <button type="button" class="link mono" onclick={() => doResetMusic('all')}>بازگشت به موسیقی داخلی</button>
               {/if}
             </div>
 
             <!-- Current tracks status & probe buttons -->
             <div class="music-status-rows mono">
               <div class="music-track-row">
-                <span class="track-tag">intro:</span>
-                <span class="track-desc">{musicStatus?.intro?.label ?? 'built-in harmonic jazz'} {musicStatus?.intro?.duration ? `(${musicStatus.intro.duration}s)` : ''}</span>
+                <span class="track-tag">آغاز:</span>
+                <span class="track-desc">{musicStatus?.intro?.label?.replace('built-in harmonic jazz', 'جاز پیش‌فرض') ?? 'جاز پیش‌فرض'} {musicStatus?.intro?.duration ? `(${musicStatus.intro.duration}s)` : ''}</span>
                 <button
                   type="button"
                   class="probe-btn mono"
                   class:active={playingMusic === 'intro'}
                   onclick={() => togglePlayMusic('intro')}
-                  aria-label="Probe intro music"
+                  aria-label="شنیدن موسیقی آغاز"
                 >
                   <Icon name={playingMusic === 'intro' ? 'pausebars' : 'playtri'} size={13} />
-                  <span>{playingMusic === 'intro' ? 'stop' : 'audition'}</span>
+                  <span>{playingMusic === 'intro' ? 'توقف' : 'شنیدن نمونه'}</span>
                 </button>
               </div>
 
               <div class="music-track-row">
-                <span class="track-tag">outro:</span>
-                <span class="track-desc">{musicStatus?.outro?.label ?? 'built-in harmonic jazz'} {musicStatus?.outro?.duration ? `(${musicStatus.outro.duration}s)` : ''}</span>
+                <span class="track-tag">پایان:</span>
+                <span class="track-desc">{musicStatus?.outro?.label?.replace('built-in harmonic jazz', 'جاز پیش‌فرض') ?? 'جاز پیش‌فرض'} {musicStatus?.outro?.duration ? `(${musicStatus.outro.duration}s)` : ''}</span>
                 <button
                   type="button"
                   class="probe-btn mono"
                   class:active={playingMusic === 'outro'}
                   onclick={() => togglePlayMusic('outro')}
-                  aria-label="Probe outro music"
+                  aria-label="شنیدن موسیقی پایان"
                 >
                   <Icon name={playingMusic === 'outro' ? 'pausebars' : 'playtri'} size={13} />
-                  <span>{playingMusic === 'outro' ? 'stop' : 'audition'}</span>
+                  <span>{playingMusic === 'outro' ? 'توقف' : 'شنیدن نمونه'}</span>
                 </button>
               </div>
             </div>
@@ -1713,8 +1753,8 @@
             <!-- Safe URL Import Box -->
             <div class="music-import-box">
               <div class="import-kind-row">
-                <span class="lab mono">import as:</span>
-                <div class="seg" role="radiogroup" aria-label="Import track destination">
+                <span class="lab mono">افزودن به:</span>
+                <div class="seg" role="radiogroup" aria-label="مقصد موسیقی">
                   <button
                     type="button"
                     role="radio"
@@ -1722,7 +1762,7 @@
                     class:sel={musicImportKind === 'intro'}
                     onclick={() => (musicImportKind = 'intro')}
                   >
-                    intro
+                    آغاز
                   </button>
                   <button
                     type="button"
@@ -1731,7 +1771,7 @@
                     class:sel={musicImportKind === 'outro'}
                     onclick={() => (musicImportKind = 'outro')}
                   >
-                    outro
+                    پایان
                   </button>
                 </div>
               </div>
@@ -1751,7 +1791,7 @@
                   disabled={musicImportBusy || !musicImportUrl.trim()}
                   onclick={doImportMusic}
                 >
-                  {musicImportBusy ? 'fetching...' : 'import URL'}
+                  {musicImportBusy ? 'در حال دریافت…' : 'دریافت از نشانی'}
                 </button>
               </div>
 
@@ -1759,10 +1799,10 @@
                 <p class="mono import-msg ok" role="status">// {musicImportMsg}</p>
               {/if}
               {#if musicImportError}
-                <p class="mono import-msg err" role="alert">// error: {musicImportError}</p>
+                <p class="mono import-msg err" role="alert">خطا: {musicImportError}</p>
               {/if}
               <p class="help">
-                safely imports MP3, WAV, or OGG via SSRF-hardened fetcher. Automatically normalized by ffmpeg to 44.1kHz stereo (max 120s).
+                دریافت فایل صوتی MP3، WAV یا OGG از نشانی عمومی
               </p>
             </div>
           </div>
@@ -1771,7 +1811,7 @@
 
       <section aria-labelledby="pronunciation-h">
         <div class="sec-head">
-          <h3 id="pronunciation-h" class="mono"><Icon name="voices" size={18} /> pronunciation</h3>
+          <h3 id="pronunciation-h" class="mono"><Icon name="voices" size={18} /> تلفظ</h3>
         </div>
         <PronunciationCard />
       </section>
@@ -1781,13 +1821,13 @@
     <div id="sec-shows" class="settings-group">
       <div class="group-title mono">
         <span class="group-kicker">// 04</span>
-        <h2>shows & distribution</h2>
+        <h2>برنامه‌ها و انتشار</h2>
       </div>
-      <p class="help group-help">each show with what it is and where it goes: a feed for podcast apps, nostr, both, or nothing public.</p>
+      <p class="help group-help">تنظیم مشخصات و مقصد انتشار هر برنامه</p>
 
       <section aria-labelledby="address-h">
         <div class="sec-head">
-          <h3 id="address-h" class="mono"><Icon name="link" size={18} /> base url</h3>
+          <h3 id="address-h" class="mono"><Icon name="link" size={18} /> نشانی پایه</h3>
         </div>
         {#if dist}
           <AddressCard address={dist.address} onchange={loadDistribution} />
@@ -1801,15 +1841,15 @@
               aria-expanded={showDirHelp}
             >
               <Icon name={showDirHelp ? 'chevron-down' : 'chevron-right'} size={14} />
-              <span>list your feed in podcast apps (apple, spotify, podcast index)</span>
+              <span>ثبت خوراک در برنامه‌های پادکست</span>
             </button>
             {#if showDirHelp}
               <div class="dir-content">
-                <p class="help">copy a feed url from below and add it once in each directory:</p>
+                <p class="help">نشانی خوراک را از پایین کپی و یک بار در هر برنامه ثبت کنید.</p>
                 <ul class="dir-links mono">
-                  <li><a href={dist.directory_help.apple_podcasts_connect} target="_blank" rel="noreferrer">apple podcasts connect</a></li>
-                  <li><a href={dist.directory_help.spotify_for_creators} target="_blank" rel="noreferrer">spotify for creators</a></li>
-                  <li><a href={dist.directory_help.podcast_index} target="_blank" rel="noreferrer">podcast index</a> <span class="help">(feeds apps like fountain, podverse, antennapod search)</span></li>
+                  <li><a href={dist.directory_help.apple_podcasts_connect} target="_blank" rel="noreferrer">اتصال به اپل پادکست</a></li>
+                  <li><a href={dist.directory_help.spotify_for_creators} target="_blank" rel="noreferrer">اسپاتیفای برای سازندگان</a></li>
+                  <li><a href={dist.directory_help.podcast_index} target="_blank" rel="noreferrer">نمایهٔ پادکست</a> <span class="help">(برای برنامه‌هایی مانند فانتین و آنتناپاد)</span></li>
                 </ul>
               </div>
             {/if}
@@ -1819,9 +1859,9 @@
 
       <section aria-labelledby="reach-h">
         <div class="sec-head">
-          <h3 id="reach-h" class="mono"><Icon name="share" size={18} /> shows & feeds</h3>
+          <h3 id="reach-h" class="mono"><Icon name="share" size={18} /> برنامه‌ها و خوراک‌ها</h3>
           <button type="button" class="link mono new-show-trigger" onclick={() => { creatingShow = !creatingShow; newShowError = '' }}>
-            <Icon name={creatingShow ? 'close' : 'plus'} size={14} /> {creatingShow ? 'cancel' : 'new show'}
+            <Icon name={creatingShow ? 'close' : 'plus'} size={14} /> {creatingShow ? 'انصراف' : 'برنامهٔ تازه'}
           </button>
         </div>
         {#if distError}
@@ -1830,17 +1870,17 @@
         {#if creatingShow}
           <div class="opt show-reach new-show-card">
             <div class="ctl-row">
-              <span class="lab mono show-name">// create new show</span>
+              <span class="lab mono show-name">ساخت برنامهٔ تازه</span>
             </div>
             <div class="show-fields">
-              <label class="lab mono" for="new-show-name">name *</label>
-              <input id="new-show-name" class="mono text-in" type="text" maxlength="80" placeholder="e.g. Weekly Tech Radar"
+              <label class="lab mono" for="new-show-name">نام *</label>
+              <input id="new-show-name" class="mono text-in" type="text" maxlength="80" placeholder="مثلاً فناوری هفته"
                 bind:value={newShowName} disabled={newShowBusy} />
-              <label class="lab mono" for="new-show-author">author</label>
-              <input id="new-show-author" class="mono text-in" type="text" maxlength="80" placeholder="creator name"
+              <label class="lab mono" for="new-show-author">نویسنده</label>
+              <input id="new-show-author" class="mono text-in" type="text" maxlength="80" placeholder="نام سازنده"
                 bind:value={newShowAuthor} disabled={newShowBusy} />
-              <label class="lab mono" for="new-show-category">category</label>
-              <input id="new-show-category" class="mono text-in" type="text" maxlength="60" placeholder="Technology"
+              <label class="lab mono" for="new-show-category">دسته</label>
+              <input id="new-show-category" class="mono text-in" type="text" maxlength="60" placeholder="فناوری"
                 bind:value={newShowCategory} disabled={newShowBusy} />
             </div>
             {#if newShowError}
@@ -1848,25 +1888,25 @@
             {/if}
             <div class="new-show-actions">
               <button type="button" class="probe-btn mono active" disabled={newShowBusy || !newShowName.trim()} onclick={() => void doCreateShow()}>
-                {newShowBusy ? 'creating...' : 'create show'}
+                {newShowBusy ? 'در حال ساخت…' : 'ساخت برنامه'}
               </button>
               <button type="button" class="link mono" disabled={newShowBusy} onclick={() => { creatingShow = false; newShowError = '' }}>
-                cancel
+                انصراف
               </button>
             </div>
           </div>
         {/if}
         {#if !dist && !distError}
-          <p class="help">loading…</p>
+          <p class="help">در حال بارگیری…</p>
         {:else if dist && distShows.length === 0}
-          <p class="help">no show yet. click "new show" above or name one in the composer.</p>
+          <p class="help">هنوز برنامه‌ای ندارید. برنامه‌ای بسازید یا نام برنامهٔ اصلی را تعیین کنید.</p>
         {/if}
         {#each distShows as show (show.slug)}
           {@const isExpanded = expandedShows[show.slug] ?? show.fixed}
           {@const isRss = show.rss === '1'}
           {@const isNostr = show.nostr === '1'}
           {@const isPublic = show.public === '1'}
-          {@const reachLabel = (isNostr || (isRss && isPublic)) ? 'public directory' : isRss ? 'private link' : 'internal only'}
+          {@const reachLabel = (isNostr || (isRss && isPublic)) ? 'فهرست عمومی' : isRss ? 'پیوند خصوصی' : 'فقط داخلی'}
           <div class="show-reach show-card-boxed">
             <div class="show-card-head">
               <div class="show-title-group">
@@ -1875,7 +1915,7 @@
                   <span class="show-name">{show.name}</span>
                 </button>
                 {#if show.fixed}
-                  <span class="show-type-badge mono">main show (default)</span>
+                  <span class="show-type-badge mono">برنامهٔ اصلی (پیش‌فرض)</span>
                 {/if}
               </div>
               <div class="show-meta-actions">
@@ -1883,12 +1923,12 @@
                   <Icon name={isRss ? 'rss' : isNostr ? 'radio' : 'lock'} size={12} /> {reachLabel}
                 </span>
                 <div class="show-ctl-actions">
-                  <button type="button" class="link mono" onclick={() => { expandedShows = { ...expandedShows, [show.slug]: !isExpanded } }} aria-label={isExpanded ? `Done editing ${show.name}` : `Edit ${show.name}`}>
-                    <Icon name={isExpanded ? 'check' : 'sliders'} size={13} /> {isExpanded ? 'done' : 'edit'}
+                  <button type="button" class="link mono" onclick={() => { expandedShows = { ...expandedShows, [show.slug]: !isExpanded } }} aria-label={isExpanded ? `پایان ویرایش ${show.name}` : `ویرایش ${show.name}`}>
+                    <Icon name={isExpanded ? 'check' : 'sliders'} size={13} /> {isExpanded ? 'تأیید' : 'ویرایش'}
                   </button>
                   {#if !show.fixed}
-                    <button type="button" class="link mono delete-show-trigger" onclick={() => (deleteShowAsk = show)} aria-label={`Delete ${show.name}`}>
-                      <Icon name="trash" size={13} /> delete
+                    <button type="button" class="link mono delete-show-trigger" onclick={() => (deleteShowAsk = show)} aria-label={`حذف ${show.name}`}>
+                      <Icon name="trash" size={13} /> حذف
                     </button>
                   {/if}
                 </div>
@@ -1898,40 +1938,40 @@
             {#if isExpanded}
               <div class="show-card-body">
                 {#if show.fixed}
-                  <p class="help show-desc-help">the default show: every episode without a named show, in the master feed. cannot be deleted.</p>
+                  <p class="help show-desc-help">قسمت‌های بدون نام برنامه در این برنامه قرار می‌گیرند.</p>
                   <div class="show-fields">
-                    <label class="lab mono" for="s-show-name">name</label>
-                    <input id="s-show-name" class="mono text-in" type="text" maxlength="80" placeholder="your show title"
+                    <label class="lab mono" for="s-show-name">نام</label>
+                    <input id="s-show-name" class="mono text-in" type="text" maxlength="80" placeholder="عنوان برنامه"
                       value={values['show.name']} onchange={(e) => { set('show.name', e.currentTarget.value); void loadDistribution() }} />
-                    <label class="lab mono" for="s-show-author">author</label>
-                    <input id="s-show-author" class="mono text-in" type="text" maxlength="80" placeholder="creator name"
+                    <label class="lab mono" for="s-show-author">نویسنده</label>
+                    <input id="s-show-author" class="mono text-in" type="text" maxlength="80" placeholder="نام سازنده"
                       value={values['show.author']} onchange={(e) => set('show.author', e.currentTarget.value)} />
-                    <label class="lab mono" for="s-show-category">category</label>
-                    <input id="s-show-category" class="mono text-in" type="text" maxlength="60" placeholder="Technology"
+                    <label class="lab mono" for="s-show-category">دسته</label>
+                    <input id="s-show-category" class="mono text-in" type="text" maxlength="60" placeholder="فناوری"
                       value={values['show.category']} onchange={(e) => set('show.category', e.currentTarget.value)} />
-                    <label class="lab mono" for="s-show-owner-email">owner e-mail</label>
-                    <input id="s-show-owner-email" class="mono text-in" type="email" maxlength="200" placeholder="for podcast directories"
+                    <label class="lab mono" for="s-show-owner-email">ایمیل مالک</label>
+                    <input id="s-show-owner-email" class="mono text-in" type="email" maxlength="200" placeholder="برای فهرست‌های پادکست"
                       value={values['show.owner_email']} onchange={(e) => set('show.owner_email', e.currentTarget.value)} />
-                    <label class="lab mono desc-lab" for="s-show-desc">description</label>
+                    <label class="lab mono desc-lab" for="s-show-desc">توضیحات</label>
                     <textarea id="s-show-desc" class="mono text-in desc-ta" rows="3" maxlength="4000" spellcheck="false"
-                      placeholder="what your show is about" value={values['show.description']}
+                      placeholder="موضوع برنامه" value={values['show.description']}
                       onchange={(e) => set('show.description', e.currentTarget.value)}></textarea>
                   </div>
-                  <p class="help show-fields-help">name and author also go into every mp3, the player and the share page; category and description are for podcast apps.</p>
+                  <p class="help show-fields-help">نام و نویسنده در فایل صوتی و پخش‌کننده نیز ثبت می‌شوند.</p>
                 {:else}
                   <div class="show-fields">
-                    <label class="lab mono" for={`s-${show.slug}-name`}>name</label>
+                    <label class="lab mono" for={`s-${show.slug}-name`}>نام</label>
                     <input id={`s-${show.slug}-name`} class="mono text-in" type="text" maxlength="80" value={show.name}
                       onchange={(e) => saveShow(show, { name: e.currentTarget.value })} />
-                    <label class="lab mono" for={`s-${show.slug}-author`}>author</label>
+                    <label class="lab mono" for={`s-${show.slug}-author`}>نویسنده</label>
                     <input id={`s-${show.slug}-author`} class="mono text-in" type="text" maxlength="80" value={show.author ?? ''}
                       onchange={(e) => saveShow(show, { author: e.currentTarget.value })} />
-                    <label class="lab mono" for={`s-${show.slug}-category`}>category</label>
-                    <input id={`s-${show.slug}-category`} class="mono text-in" type="text" maxlength="60" placeholder="Technology"
+                    <label class="lab mono" for={`s-${show.slug}-category`}>دسته</label>
+                    <input id={`s-${show.slug}-category`} class="mono text-in" type="text" maxlength="60" placeholder="فناوری"
                       value={show.category ?? ''} onchange={(e) => saveShow(show, { category: e.currentTarget.value })} />
-                    <label class="lab mono desc-lab" for={`s-${show.slug}-desc`}>description</label>
+                    <label class="lab mono desc-lab" for={`s-${show.slug}-desc`}>توضیحات</label>
                     <textarea id={`s-${show.slug}-desc`} class="mono text-in desc-ta" rows="2" maxlength="4000" spellcheck="false"
-                      placeholder="what your show is about" value={show.description ?? ''}
+                      placeholder="موضوع برنامه" value={show.description ?? ''}
                       onchange={(e) => saveShow(show, { description: e.currentTarget.value })}></textarea>
                   </div>
                 {/if}
@@ -1945,12 +1985,12 @@
 
                 {#if show.feed_url}
                   <div class="feed-url-block">
-                    <span class="feed-url-label mono">rss feed</span>
+                    <span class="feed-url-label mono">خوراک خبری</span>
                     <div class="feed-url-box">
                       <code class="feed-url-code mono">{show.feed_url}</code>
-                      <button type="button" class="feed-copy-btn mono" onclick={() => copyText(`feed-${show.slug}`, show.feed_url ?? '')} aria-label={`Copy the feed URL of ${show.name}`}>
+                      <button type="button" class="feed-copy-btn mono" onclick={() => copyText(`feed-${show.slug}`, show.feed_url ?? '')} aria-label={`کپی نشانی خوراک ${show.name}`}>
                         <Icon name={copiedKey === `feed-${show.slug}` ? 'check' : 'copy'} size={13} />
-                        <span>{copiedKey === `feed-${show.slug}` ? 'copied' : 'copy'}</span>
+                        <span>{copiedKey === `feed-${show.slug}` ? 'کپی شد' : 'کپی'}</span>
                       </button>
                     </div>
                   </div>
@@ -1961,60 +2001,60 @@
                   {@const lockedKey = p20Key(show, 'locked')}
                   {@const guid = feedGuid(show.feed_url)}
                   <div class="show-fields index-fields">
-                    <label class="lab mono" for={`s-${show.slug}-verify`}>index token</label>
+                    <label class="lab mono" for={`s-${show.slug}-verify`}>توکن نمایه</label>
                     <input id={`s-${show.slug}-verify`} class="mono text-in" type="text" maxlength="500" spellcheck="false"
-                      placeholder="from podcastindex.org, to claim this show" value={verifyToken(txtKey)}
+                      placeholder="از podcastindex.org برای تأیید مالکیت" value={verifyToken(txtKey)}
                       onchange={(e) => setVerifyToken(txtKey, e.currentTarget.value)} />
                     {#if guid}
-                      <span class="lab mono">feed guid</span>
+                      <span class="lab mono">شناسهٔ یکتای خوراک</span>
                       <code class="feed-url-code mono">{guid}</code>
                     {/if}
                   </div>
                   <label class="toggle-label mono">
                     <input type="checkbox" checked={values[lockedKey] === '1'}
                       onchange={(e) => set(lockedKey, e.currentTarget.checked ? '1' : '0')} />
-                    <span>locked: asks other hosts not to import this feed; needs the owner e-mail</span>
+                    <span>قفل خوراک: درخواست از میزبان‌های دیگر برای وارد نکردن آن</span>
                   </label>
                 {/if}
 
                 {#if !show.fixed && show.nostr === '1'}
                   {@const ns = nostrStatus[show.slug]}
                   <div class="kv mono nostr-kv">
-                    <span class="kv-key">nostr</span>
+                    <span class="kv-key">نوستر</span>
                     {#if ns?.npub}
                       <code class="kv-val">{ns.npub}</code>
-                      <button type="button" class="link mono" onclick={() => copyText(`npub-${show.slug}`, ns.npub ?? '')} aria-label={`Copy the npub of ${show.name}`}>
-                        <Icon name={copiedKey === `npub-${show.slug}` ? 'check' : 'copy'} size={13} /> {copiedKey === `npub-${show.slug}` ? 'copied' : 'copy'}
+                      <button type="button" class="link mono" onclick={() => copyText(`npub-${show.slug}`, ns.npub ?? '')} aria-label={`کپی شناسهٔ عمومی ${show.name}`}>
+                        <Icon name={copiedKey === `npub-${show.slug}` ? 'check' : 'copy'} size={13} /> {copiedKey === `npub-${show.slug}` ? 'کپی شد' : 'کپی'}
                       </button>
                     {:else}
-                      <span class="kv-val help">the show's key is created with its first published episode.</span>
+                      <span class="kv-val help">کلید برنامه هنگام اولین انتشار ساخته می‌شود.</span>
                     {/if}
                   </div>
                   {#if ns?.npub}
                     {#if nsecShown[show.slug]}
                       <div class="confirm-box">
-                        <p class="mono confirm-title">secret key of {show.name}</p>
+                        <p class="mono confirm-title">کلید محرمانهٔ {show.name}</p>
                         <code class="kv-val secret">{nsecShown[show.slug]}</code>
-                        <p class="help">store it in your password manager now. it is shown this once; whoever has it can publish as this show.</p>
+                        <p class="help">همین حالا در مدیر گذرواژه ذخیره کنید. فقط یک بار نمایش داده می‌شود.</p>
                         <div class="confirm-actions">
                           <button type="button" class="link mono" onclick={() => copyText(`nsec-${show.slug}`, nsecShown[show.slug] ?? '')}>
-                            <Icon name={copiedKey === `nsec-${show.slug}` ? 'check' : 'copy'} size={13} /> {copiedKey === `nsec-${show.slug}` ? 'copied' : 'copy'}
+                            <Icon name={copiedKey === `nsec-${show.slug}` ? 'check' : 'copy'} size={13} /> {copiedKey === `nsec-${show.slug}` ? 'کپی شد' : 'کپی'}
                           </button>
-                          <button type="button" class="link mono" onclick={() => { const n = { ...nsecShown }; delete n[show.slug]; nsecShown = n }}>done, hide it</button>
+                          <button type="button" class="link mono" onclick={() => { const n = { ...nsecShown }; delete n[show.slug]; nsecShown = n }}>ذخیره کردم؛ پنهان کن</button>
                         </div>
                       </div>
                     {:else if nsecAsk === show.slug}
-                      <div class="confirm-box" role="dialog" aria-modal="false" aria-label="Show the secret key" tabindex="-1"
+                      <div class="confirm-box" role="dialog" aria-modal="false" aria-label="نمایش کلید محرمانه" tabindex="-1"
                         onkeydown={(e) => { if (e.key === 'Escape') nsecAsk = null }}>
-                        <p class="help">the secret key (nsec) controls this show on nostr. show it once to back it up?</p>
+                        <p class="help">کلید محرمانه کنترل برنامه در نوستر را در اختیار دارنده می‌گذارد. آن را به اشتراک نگذارید.</p>
                         <div class="confirm-actions">
-                          <button type="button" class="probe-btn mono" onclick={() => revealNsec(show.slug)}>show it once</button>
-                          <button type="button" class="link mono" onclick={() => (nsecAsk = null)}>cancel</button>
+                          <button type="button" class="probe-btn mono" onclick={() => revealNsec(show.slug)}>نمایش یک‌باره</button>
+                          <button type="button" class="link mono" onclick={() => (nsecAsk = null)}>انصراف</button>
                         </div>
                       </div>
                     {:else}
                       <button type="button" class="link mono key-link" onclick={() => (nsecAsk = show.slug)}>
-                        <Icon name="key" size={13} /> back up the key
+                        <Icon name="key" size={13} /> پشتیبان‌گیری از کلید
                       </button>
                     {/if}
                   {/if}
@@ -2031,13 +2071,13 @@
                 tabindex="-1"
                 onkeydown={(e) => { if (e.key === 'Escape') deleteShowAsk = null }}
               >
-                <p id={`confirm-del-show-${show.slug}`} class="mono confirm-title">delete {show.name}?</p>
-                <p class="help">this removes the show definition and its feed from settings. past episodes keep their audio.</p>
+                <p id={`confirm-del-show-${show.slug}`} class="mono confirm-title">حذف {show.name}?</p>
+                <p class="help">مشخصات برنامه و خوراک آن حذف می‌شوند.</p>
                 <div class="confirm-actions">
                   <button type="button" class="probe-btn mono active danger" disabled={deleteShowBusy} onclick={() => void confirmDeleteShow()}>
-                    {deleteShowBusy ? 'deleting...' : 'delete permanently'}
+                    {deleteShowBusy ? 'در حال حذف…' : 'حذف همیشگی'}
                   </button>
-                  <button type="button" class="link mono" disabled={deleteShowBusy} onclick={() => (deleteShowAsk = null)}>cancel</button>
+                  <button type="button" class="link mono" disabled={deleteShowBusy} onclick={() => (deleteShowAsk = null)}>انصراف</button>
                 </div>
               </div>
             {/if}
@@ -2051,11 +2091,11 @@
                 tabindex="-1"
                 onkeydown={(e) => { if (e.key === 'Escape') confirmNostr = null }}
               >
-                <p id={`confirm-h-${show.slug}`} class="mono confirm-title">publish {show.name} on nostr?</p>
-                <p class="help">every new episode becomes public on nostr relays and blossom servers. removing it later is best effort: other servers may keep copies. publish only what you may share.</p>
+                <p id={`confirm-h-${show.slug}`} class="mono confirm-title">انتشار {show.name} در نوستر؟</p>
+                <p class="help">هر قسمت تازه به‌صورت عمومی در رله‌های نوستر منتشر می‌شود.</p>
                 <div class="confirm-actions">
-                  <button type="button" class="probe-btn mono active" bind:this={confirmBtn} onclick={confirmPublish}>publish publicly</button>
-                  <button type="button" class="link mono" onclick={() => (confirmNostr = null)}>cancel</button>
+                  <button type="button" class="probe-btn mono active" bind:this={confirmBtn} onclick={confirmPublish}>انتشار عمومی</button>
+                  <button type="button" class="link mono" onclick={() => (confirmNostr = null)}>انصراف</button>
                 </div>
               </div>
             {/if}
@@ -2065,33 +2105,33 @@
 
       <section aria-labelledby="v4v-h">
         <div class="sec-head">
-          <h3 id="v4v-h" class="mono"><Icon name="v4v" size={18} /> value for value (v4v)</h3>
-          <button class="link mono" onclick={() => resetSection(['feed.creator.address', 'feed.creator.split', 'feed.source.address', 'feed.source.split', 'feed.app.address', 'feed.app.split'])}>reset</button>
+          <h3 id="v4v-h" class="mono"><Icon name="v4v" size={18} /> حمایت مالی</h3>
+          <button class="link mono" onclick={() => resetSection(['feed.creator.address', 'feed.creator.split', 'feed.source.address', 'feed.source.split', 'feed.app.address', 'feed.app.split'])}>بازنشانی</button>
         </div>
 
         <!-- Single unified multi-recipient breakdown bar -->
         <div class="opt v4v-breakdown-card">
           <div class="ctl-row">
-            <label class="lab mono" for="v4v-breakdown">podcasting 2.0 value breakdown</label>
-            <span class="mono readout">{creatorSplit}% creator · {sourceSplit}% source · {appSplit}% app</span>
+            <label class="lab mono" for="v4v-breakdown">تقسیم سهم پادکست</label>
+            <span class="mono readout">{creatorSplit}٪ سازنده · {sourceSplit}٪ منبع · {appSplit}٪ برنامه</span>
           </div>
-          <div id="v4v-breakdown" class="split-bar-wrap" aria-label="Value split breakdown bar">
-            <div class="split-bar-creator" style="width: {creatorSplit}%" title="Creator {creatorSplit}%"></div>
-            <div class="split-bar-source" style="width: {sourceSplit}%" title="Source {sourceSplit}%"></div>
-            <div class="split-bar-app" style="width: {appSplit}%" title="App {appSplit}%"></div>
+          <div id="v4v-breakdown" class="split-bar-wrap" aria-label="نمودار تقسیم سهم">
+            <div class="split-bar-creator" style="width: {creatorSplit}%" title="سازنده {creatorSplit}%"></div>
+            <div class="split-bar-source" style="width: {sourceSplit}%" title="منبع {sourceSplit}%"></div>
+            <div class="split-bar-app" style="width: {appSplit}%" title="برنامه {appSplit}%"></div>
           </div>
           <div class="split-presets mono">
-            <button type="button" class="preset-btn" class:active={creatorSplit === 70 && sourceSplit === 20 && appSplit === 10} onclick={() => applySplitPreset(70, 20, 10)}>70/20/10 (trio split)</button>
-            <button type="button" class="preset-btn" class:active={creatorSplit === 50 && sourceSplit === 0 && appSplit === 50} onclick={() => applySplitPreset(50, 0, 50)}>50/50 (creator+app)</button>
-            <button type="button" class="preset-btn" class:active={creatorSplit === 34 && sourceSplit === 33 && appSplit === 33} onclick={() => applySplitPreset(34, 33, 33)}>34/33/33 (equal)</button>
+            <button type="button" class="preset-btn" class:active={creatorSplit === 70 && sourceSplit === 20 && appSplit === 10} onclick={() => applySplitPreset(70, 20, 10)}>سهم سه‌گانه ۷۰/۲۰/۱۰</button>
+            <button type="button" class="preset-btn" class:active={creatorSplit === 50 && sourceSplit === 0 && appSplit === 50} onclick={() => applySplitPreset(50, 0, 50)}>سازنده و برنامه ۵۰/۵۰</button>
+            <button type="button" class="preset-btn" class:active={creatorSplit === 34 && sourceSplit === 33 && appSplit === 33} onclick={() => applySplitPreset(34, 33, 33)}>تقریباً برابر ۳۴/۳۳/۳۳</button>
           </div>
-          <p class="help">multi-recipient value split · Podcasting 2.0 standard</p>
+          <p class="help">تقسیم سهم میان چند گیرنده</p>
         </div>
 
         <!-- Recipient 1: Creator -->
         <div class="v4v-recipient-card">
           <div class="v4v-card-head">
-            <label class="v4v-card-title mono" for="s-creator">1. your lightning address (creator)</label>
+            <label class="v4v-card-title mono" for="s-creator">۱. نشانی لایتنینگ سازنده</label>
             <div class="split-pct-box mono">
               <input
                 id="s-creator-split"
@@ -2101,7 +2141,7 @@
                 max="100"
                 value={creatorSplit}
                 oninput={(e) => updateSplit('creator', e.currentTarget.value)}
-                aria-label="Creator split percentage"
+                aria-label="درصد سازنده"
               />
               <span class="pct-unit">%</span>
             </div>
@@ -2114,13 +2154,13 @@
             value={values['feed.creator.address']}
             onchange={(e) => set('feed.creator.address', e.currentTarget.value)}
           />
-          <p class="help v4v-help">primary producer receiving value splits in podcast:value and making-of</p>
+          <p class="help v4v-help">دریافت‌کنندهٔ اصلی حمایت</p>
         </div>
 
         <!-- Recipient 2: Source Author -->
         <div class="v4v-recipient-card">
           <div class="v4v-card-head">
-            <label class="v4v-card-title mono" for="s-source">2. original source lightning address (author)</label>
+            <label class="v4v-card-title mono" for="s-source">۲. نشانی نویسندهٔ منبع</label>
             <div class="split-pct-box mono">
               <input
                 id="s-source-split"
@@ -2130,7 +2170,7 @@
                 max="100"
                 value={sourceSplit}
                 oninput={(e) => updateSplit('source', e.currentTarget.value)}
-                aria-label="Source author split percentage"
+                aria-label="سهم نویسندهٔ منبع"
               />
               <span class="pct-unit">%</span>
             </div>
@@ -2139,19 +2179,19 @@
             id="s-source"
             class="mono text-in v4v-input"
             type="text"
-            placeholder="author@nostr.net (or auto-resolved from Nostr/RSS)"
+            placeholder="نشانی نویسنده یا تشخیص از منبع"
             value={values['feed.source.address']}
             onchange={(e) => set('feed.source.address', e.currentTarget.value)}
           />
-          <p class="help v4v-help">honors original content creators · empty = share rolls into creator</p>
+          <p class="help v4v-help">برای حمایت از پدیدآورندهٔ منبع اصلی</p>
         </div>
 
         <!-- Recipient 3: App / Node -->
         <div class="v4v-recipient-card locked">
           <div class="v4v-card-head">
             <div class="v4v-title-wrap">
-              <label class="v4v-card-title mono" for="s-app">3. app / node lightning address (vozonda)</label>
-              <span class="v4v-badge-locked mono"><Icon name="lock" size={12} /> fixed host node</span>
+              <label class="v4v-card-title mono" for="s-app">۳. نشانی لایتنینگ برنامه</label>
+              <span class="v4v-badge-locked mono"><Icon name="lock" size={12} /> گره ثابت میزبان</span>
             </div>
             <div class="split-pct-box mono">
               <input
@@ -2162,7 +2202,7 @@
                 max="100"
                 value={appSplit}
                 oninput={(e) => updateSplit('app', e.currentTarget.value)}
-                aria-label="App split percentage"
+                aria-label="درصد برنامه"
               />
               <span class="pct-unit">%</span>
             </div>
@@ -2177,20 +2217,20 @@
             aria-readonly="true"
           />
           <p class="help v4v-help">
-            goes to the open-source project that builds this app · set its split to 0 to opt out
+            سهم پروژهٔ متن‌باز
           </p>
         </div>
 
         <!-- Feed URL Card -->
         <div class="v4v-recipient-card">
-          <label class="v4v-card-title mono" for="master-feed-code">master podcast feed</label>
+          <label class="v4v-card-title mono" for="master-feed-code">خوراک اصلی پادکست</label>
           <div class="feed-url-box">
             <code id="master-feed-code" class="feed-url-code">{feedXmlUrl}</code>
             <button type="button" class="feed-copy-btn mono" onclick={() => void copyFeed()}>
-              {copiedFeed ? 'copied' : 'copy'}
+              {copiedFeed ? 'کپی شد' : 'کپی'}
             </button>
           </div>
-          <p class="help v4v-help">contains all manual episodes and automated watchlists · point Apple Podcasts, Pocket Casts, or Fountain at this URL</p>
+          <p class="help v4v-help">شامل همهٔ قسمت‌های دستی و خودکار</p>
         </div>
       </section>
 
@@ -2198,29 +2238,29 @@
 
       <section aria-labelledby="dist-defaults-h">
         <div class="sec-head">
-          <h3 id="dist-defaults-h" class="mono"><Icon name="sliders" size={18} /> feed defaults & disclosure</h3>
-          <button class="link mono" onclick={() => resetSection(['distribution.rss_default', 'nostr.publish_default', 'disclosure.ai_label'])}>reset</button>
+          <h3 id="dist-defaults-h" class="mono"><Icon name="sliders" size={18} /> پیش‌فرض‌های خوراک و شفافیت</h3>
+          <button class="link mono" onclick={() => resetSection(['distribution.rss_default', 'nostr.publish_default', 'disclosure.ai_label'])}>بازنشانی</button>
         </div>
-        <p class="help">reach defaults for new shows, plus global feed and tag disclosure.</p>
-        {#each [{ key: 'distribution.rss_default', label: 'rss feed for podcast apps' }, { key: 'nostr.publish_default', label: 'publish on nostr' }] as d (d.key)}
+        <p class="help">دسترسی پیش‌فرض برنامه‌های تازه و تنظیمات عمومی</p>
+        {#each [{ key: 'distribution.rss_default', label: 'خوراک برای پخش‌کننده‌ها' }, { key: 'nostr.publish_default', label: 'انتشار در نوستر' }] as d (d.key)}
           {@const on = (values[d.key] ?? defaults[d.key]) === '1'}
           <div class="opt">
             <div class="ctl-row">
               <label class="lab mono" for={`s-dist-${d.key.replace(/\./g, '-')}`}>{d.label}</label>
-              <span class="mono readout">{on ? 'on' : 'off'}</span>
+              <span class="mono readout">{on ? 'روشن' : 'خاموش'}</span>
             </div>
-            <div id={`s-dist-${d.key.replace(/\./g, '-')}`} class="seg" role="radiogroup" aria-label={`${d.label} for new shows`}>
-              <button type="button" role="radio" aria-checked={on} class:sel={on} onclick={() => set(d.key, '1')}>on</button>
-              <button type="button" role="radio" aria-checked={!on} class:sel={!on} onclick={() => set(d.key, '0')}>off</button>
+            <div id={`s-dist-${d.key.replace(/\./g, '-')}`} class="seg" role="radiogroup" aria-label={`${d.label} برای برنامه‌های تازه`}>
+              <button type="button" role="radio" aria-checked={on} class:sel={on} onclick={() => set(d.key, '1')}>برای</button>
+              <button type="button" role="radio" aria-checked={!on} class:sel={!on} onclick={() => set(d.key, '0')}>خاموش</button>
             </div>
           </div>
         {/each}
         <div class="opt">
           <div class="ctl-row">
-            <label class="lab mono" for="s-disclosure">ai-generated label in feed, page and ID3</label>
-            <span class="mono readout">{values['disclosure.ai_label'] === '1' ? 'enabled' : 'disabled'}</span>
+            <label class="lab mono" for="s-disclosure">برچسب ساخت با هوش مصنوعی در خوراک، صفحه و فایل صوتی</label>
+            <span class="mono readout">{values['disclosure.ai_label'] === '1' ? 'فعال' : 'غیرفعال'}</span>
           </div>
-          <div id="s-disclosure" class="seg" role="radiogroup" aria-label="AI-generated disclosure">
+          <div id="s-disclosure" class="seg" role="radiogroup" aria-label="اعلام استفاده از هوش مصنوعی">
             <button
               type="button"
               role="radio"
@@ -2228,7 +2268,7 @@
               class:sel={values['disclosure.ai_label'] === '1'}
               onclick={() => set('disclosure.ai_label', '1')}
             >
-              on
+              برای
             </button>
             <button
               type="button"
@@ -2237,61 +2277,61 @@
               class:sel={values['disclosure.ai_label'] === '0'}
               onclick={() => set('disclosure.ai_label', '0')}
             >
-              off
+              خاموش
             </button>
           </div>
-          <p class="help">appends an "AI-generated: script by X, voices by Y." line to the rss feed, episode page and mp3 ID3 tags.</p>
+          <p class="help">مشخصات نویسنده و موتور صدا به اطلاعات قسمت اضافه می‌شود.</p>
         </div>
       </section>
 
       <section aria-labelledby="podping-h">
         <div class="sec-head">
-          <h3 id="podping-h" class="mono"><Icon name="radio" size={18} /> podping</h3>
+          <h3 id="podping-h" class="mono"><Icon name="radio" size={18} /> پادپینگ</h3>
         </div>
-        <p class="help">podping tells podcast apps right away that a public feed has a new episode. private feeds are never announced, and nothing is sent while the base url is a local address. get a token at podping.cloud.</p>
+        <p class="help">پادپینگ انتشار قسمت‌های عمومی را به برنامه‌های پادکست اعلام می‌کند.</p>
         <div class="opt">
           <div class="ctl-row">
-            <label class="lab mono" for="s-podping">announce new episodes of public feeds</label>
-            <span class="mono readout">{values['podping.enabled'] === '1' ? 'on' : 'off'}</span>
+            <label class="lab mono" for="s-podping">اعلام قسمت‌های تازه در خوراک‌های عمومی</label>
+            <span class="mono readout">{values['podping.enabled'] === '1' ? 'روشن' : 'خاموش'}</span>
           </div>
-          <div id="s-podping" class="seg" role="radiogroup" aria-label="Announce new episodes via Podping">
+          <div id="s-podping" class="seg" role="radiogroup" aria-label="اعلام از طریق پادپینگ">
             <button type="button" role="radio" aria-checked={values['podping.enabled'] === '1'}
-              class:sel={values['podping.enabled'] === '1'} onclick={() => set('podping.enabled', '1')}>on</button>
+              class:sel={values['podping.enabled'] === '1'} onclick={() => set('podping.enabled', '1')}>برای</button>
             <button type="button" role="radio" aria-checked={values['podping.enabled'] !== '1'}
-              class:sel={values['podping.enabled'] !== '1'} onclick={() => set('podping.enabled', '0')}>off</button>
+              class:sel={values['podping.enabled'] !== '1'} onclick={() => set('podping.enabled', '0')}>خاموش</button>
           </div>
         </div>
         <div class="opt">
-          <label class="lab mono" for="s-podping-token">token</label>
+          <label class="lab mono" for="s-podping-token">توکن</label>
           <input id="s-podping-token" class="mono text-in" type="password" autocomplete="off"
-            placeholder="from podping.cloud" value={values['podping.token'] ?? ''}
+            placeholder="از podping.cloud" value={values['podping.token'] ?? ''}
             onchange={(e) => set('podping.token', e.currentTarget.value)} />
           {#if podpingLast}
-            <p class="help mono">last ping: {podpingLast}</p>
+            <p class="help mono">آخرین اعلان: {podpingLast}</p>
           {/if}
         </div>
       </section>
 
       <section aria-labelledby="servers-h">
         <div class="sec-head">
-          <h3 id="servers-h" class="mono"><Icon name="radio" size={18} /> nostr relays & blossom servers</h3>
-          <button class="link mono" onclick={() => { resetSection(['nostr.relays', 'nostr.blossom_servers']); relayError = ''; blossomError = '' }}>reset</button>
+          <h3 id="servers-h" class="mono"><Icon name="radio" size={18} /> رله‌های نوستر و سرورهای بلوسوم</h3>
+          <button class="link mono" onclick={() => { resetSection(['nostr.relays', 'nostr.blossom_servers']); relayError = ''; blossomError = '' }}>بازنشانی</button>
         </div>
         <div class="opt">
-          <label class="lab mono" for="s-relays">relays (episodes and show info)</label>
+          <label class="lab mono" for="s-relays">رله‌ها (قسمت‌ها و اطلاعات برنامه)</label>
           <textarea id="s-relays" class="mono text-in list-ta" rows="3" spellcheck="false"
             value={asLines(values['nostr.relays'] ?? defaults['nostr.relays'])}
             oninput={(e) => setList('nostr.relays', e.currentTarget.value, 'wss://')}></textarea>
           {#if relayError}<p class="mono help err" role="alert">{relayError}</p>{/if}
-          <p class="help">one per line, each starting with wss://.</p>
+          <p class="help">هر خط یک نشانی با پیشوند wss://</p>
         </div>
         <div class="opt">
-          <label class="lab mono" for="s-blossom">blossom servers (audio, transcript, chapters)</label>
+          <label class="lab mono" for="s-blossom">سرورهای بلوسوم (صدا، متن و فصل‌ها)</label>
           <textarea id="s-blossom" class="mono text-in list-ta" rows="3" spellcheck="false"
             value={asLines(values['nostr.blossom_servers'] ?? defaults['nostr.blossom_servers'])}
             oninput={(e) => setList('nostr.blossom_servers', e.currentTarget.value, 'https://')}></textarea>
           {#if blossomError}<p class="mono help err" role="alert">{blossomError}</p>{/if}
-          <p class="help">one per line, each starting with https://. the first that accepts the file keeps it, the others mirror it. free servers keep files without a guarantee; the defaults all take episodes of an hour.</p>
+          <p class="help">هر خط یک نشانی با پیشوند https://</p>
         </div>
       </section>
     </div>
@@ -2300,21 +2340,21 @@
     <div id="sec-player" class="settings-group">
       <div class="group-title mono">
         <span class="group-kicker">// 05</span>
-        <h2>player</h2>
+        <h2>پخش</h2>
       </div>
 
       <section aria-labelledby="player-defaults-h">
         <div class="sec-head">
-          <h3 id="player-defaults-h" class="mono"><Icon name="playtri" size={18} /> player & reader defaults</h3>
-          <button class="link mono" onclick={() => resetSection(['player.default_speed', 'player.default_text_size', 'player.karaoke', 'player.chapters', 'player.autoscroll', 'player.boost_placement'])}>reset</button>
+          <h3 id="player-defaults-h" class="mono"><Icon name="playtri" size={18} /> پیش‌فرض‌های پخش و خواندن</h3>
+          <button class="link mono" onclick={() => resetSection(['player.default_speed', 'player.default_text_size', 'player.karaoke', 'player.chapters', 'player.autoscroll', 'player.boost_placement'])}>بازنشانی</button>
         </div>
 
         <div class="opt">
           <div class="ctl-row">
-            <label class="lab mono" for="s-player-speed">default player speed</label>
+            <label class="lab mono" for="s-player-speed">سرعت پیش‌فرض پخش</label>
             <span class="mono readout">{values['player.default_speed'] ?? '1.0'}x</span>
           </div>
-          <div id="s-player-speed" class="seg" role="radiogroup" aria-label="Default player speed">
+          <div id="s-player-speed" class="seg" role="radiogroup" aria-label="سرعت پیش‌فرض پخش">
             {#each ['0.8', '1.0', '1.25', '1.5', '2.0'] as spd}
               <button
                 type="button"
@@ -2327,15 +2367,15 @@
               </button>
             {/each}
           </div>
-          <p class="help">web player playback speed, independent of tts synthesis rate.</p>
+          <p class="help">سرعت پخش مستقل از سرعت تولید صداست.</p>
         </div>
 
         <div class="opt">
           <div class="ctl-row">
-            <label class="lab mono" for="s-text-size">default text size</label>
-            <span class="mono readout">{values['player.default_text_size'] ?? 'normal'}</span>
+            <label class="lab mono" for="s-text-size">اندازهٔ پیش‌فرض متن</label>
+            <span class="mono readout">{values['player.default_text_size'] === 'large' ? 'درشت' : values['player.default_text_size'] === 'compact' ? 'فشرده' : 'معمولی'}</span>
           </div>
-          <div id="s-text-size" class="seg" role="radiogroup" aria-label="Default transcript text size">
+          <div id="s-text-size" class="seg" role="radiogroup" aria-label="اندازهٔ پیش‌فرض متن">
             {#each ['compact', 'normal', 'large'] as sz}
               <button
                 type="button"
@@ -2344,19 +2384,19 @@
                 class:sel={(values['player.default_text_size'] ?? 'normal') === sz}
                 onclick={() => set('player.default_text_size', sz)}
               >
-                {sz}
+                {sz === 'compact' ? 'فشرده' : sz === 'normal' ? 'معمولی' : 'درشت'}
               </button>
             {/each}
           </div>
-          <p class="help">transcript dialogue font size and vertical reading rhythm.</p>
+          <p class="help">اندازه و فاصلهٔ خطوط متن</p>
         </div>
 
         <div class="opt">
           <div class="ctl-row">
-            <label class="lab mono" for="s-karaoke">karaoke highlighting</label>
-            <span class="mono readout">{(values['player.karaoke'] ?? '1') === '1' ? 'on' : 'off'}</span>
+            <label class="lab mono" for="s-karaoke">برجسته‌سازی همگام</label>
+            <span class="mono readout">{(values['player.karaoke'] ?? '1') === '1' ? 'روشن' : 'خاموش'}</span>
           </div>
-          <div id="s-karaoke" class="seg" role="radiogroup" aria-label="Karaoke word highlighting default">
+          <div id="s-karaoke" class="seg" role="radiogroup" aria-label="برجسته‌سازی واژه‌ها">
             <button
               type="button"
               role="radio"
@@ -2364,7 +2404,7 @@
               class:sel={(values['player.karaoke'] ?? '1') === '1'}
               onclick={() => set('player.karaoke', '1')}
             >
-              on
+              برای
             </button>
             <button
               type="button"
@@ -2373,18 +2413,18 @@
               class:sel={(values['player.karaoke'] ?? '1') === '0'}
               onclick={() => set('player.karaoke', '0')}
             >
-              off
+              خاموش
             </button>
           </div>
-          <p class="help">word-by-word synchronized highlighting during audio playback.</p>
+          <p class="help">هنگام پخش، واژهٔ جاری مشخص می‌شود.</p>
         </div>
 
         <div class="opt">
           <div class="ctl-row">
-            <label class="lab mono" for="s-autoscroll">transcript autoscroll</label>
-            <span class="mono readout">{values['player.autoscroll'] ?? 'follow'}</span>
+            <label class="lab mono" for="s-autoscroll">پیمایش خودکار متن</label>
+            <span class="mono readout">{values['player.autoscroll'] === 'free' ? 'آزاد' : 'دنبال کردن'}</span>
           </div>
-          <div id="s-autoscroll" class="seg" role="radiogroup" aria-label="Transcript autoscroll mode">
+          <div id="s-autoscroll" class="seg" role="radiogroup" aria-label="پیمایش خودکار متن">
             <button
               type="button"
               role="radio"
@@ -2392,7 +2432,7 @@
               class:sel={(values['player.autoscroll'] ?? 'follow') === 'follow'}
               onclick={() => set('player.autoscroll', 'follow')}
             >
-              follow
+              دنبال کردن
             </button>
             <button
               type="button"
@@ -2401,18 +2441,18 @@
               class:sel={(values['player.autoscroll'] ?? 'follow') === 'free'}
               onclick={() => set('player.autoscroll', 'free')}
             >
-              free
+              آزاد
             </button>
           </div>
-          <p class="help">keep active spoken turn smoothly centered in viewport.</p>
+          <p class="help">بخش در حال پخش در دید می‌ماند.</p>
         </div>
 
         <div class="opt">
           <div class="ctl-row">
-            <label class="lab mono" for="s-chapters">chapter section breaks</label>
-            <span class="mono readout">{(values['player.chapters'] ?? '0') === '1' ? 'on' : 'off'}</span>
+            <label class="lab mono" for="s-chapters">جداسازی فصل‌ها</label>
+            <span class="mono readout">{(values['player.chapters'] ?? '0') === '1' ? 'روشن' : 'خاموش'}</span>
           </div>
-          <div id="s-chapters" class="seg" role="radiogroup" aria-label="Chapter section breaks in transcript">
+          <div id="s-chapters" class="seg" role="radiogroup" aria-label="جداسازی فصل‌ها در متن">
             <button
               type="button"
               role="radio"
@@ -2420,7 +2460,7 @@
               class:sel={(values['player.chapters'] ?? '0') === '1'}
               onclick={() => set('player.chapters', '1')}
             >
-              on
+              برای
             </button>
             <button
               type="button"
@@ -2429,18 +2469,18 @@
               class:sel={(values['player.chapters'] ?? '0') === '0'}
               onclick={() => set('player.chapters', '0')}
             >
-              off
+              خاموش
             </button>
           </div>
-          <p class="help">render chapter headlines and thematic boundaries inline in dialogue.</p>
+          <p class="help">عنوان فصل‌ها و مرز موضوع‌ها نمایش داده می‌شوند.</p>
         </div>
 
         <div class="opt">
           <div class="ctl-row">
-            <label class="lab mono" for="s-boost-placement">boost button placement</label>
-            <span class="mono readout">{(values['player.boost_placement'] ?? 'meta') === 'meta' ? 'date header (+100 sats)' : 'bottom strip'}</span>
+            <label class="lab mono" for="s-boost-placement">محل دکمهٔ حمایت</label>
+            <span class="mono readout">{(values['player.boost_placement'] ?? 'meta') === 'meta' ? 'کنار تاریخ (۱۰۰ ساتوشی)' : 'نوار پایین'}</span>
           </div>
-          <div id="s-boost-placement" class="seg" role="radiogroup" aria-label="Boost button placement A/B variant">
+          <div id="s-boost-placement" class="seg" role="radiogroup" aria-label="انتخاب محل حمایت">
             <button
               type="button"
               role="radio"
@@ -2448,7 +2488,7 @@
               class:sel={(values['player.boost_placement'] ?? 'meta') === 'meta'}
               onclick={() => set('player.boost_placement', 'meta')}
             >
-              date header (+100 sats)
+              کنار تاریخ
             </button>
             <button
               type="button"
@@ -2457,10 +2497,10 @@
               class:sel={(values['player.boost_placement'] ?? 'meta') === 'strip'}
               onclick={() => set('player.boost_placement', 'strip')}
             >
-              bottom strip
+              نوار پایین
             </button>
           </div>
-          <p class="help">choose eye-level placement in episode meta row or classical strip below player.</p>
+          <p class="help">نمایش در مشخصات قسمت یا پایین صفحه</p>
         </div>
       </section>
     </div>
@@ -2469,22 +2509,22 @@
     <div id="sec-system" class="settings-group">
       <div class="group-title mono">
         <span class="group-kicker">// 06</span>
-        <h2>system & storage</h2>
+        <h2>سیستم و حافظه</h2>
       </div>
 
       <section aria-labelledby="storage-h">
         <div class="sec-head">
-          <h3 id="storage-h" class="mono"><Icon name="storage" size={18} /> audio storage</h3>
+          <h3 id="storage-h" class="mono"><Icon name="storage" size={18} /> فضای ذخیرهٔ صدا</h3>
           {#if storageStats}
             <span class="mono readout">{formatBytes(storageStats.total_bytes)}</span>
           {/if}
         </div>
         <p class="help">
-          all generated audio stays on this device. episodes older than 360 days are auto-pruned to keep storage lean. transcripts, scripts and metadata are never deleted.
+          فایل‌های صوتی ساخته‌شده روی این دستگاه ذخیره می‌شوند.
         </p>
         {#if storageStats}
           <p class="mono readout engine-line">
-            {storageStats.audio_files} audio files · {formatBytes(storageStats.total_bytes)} total · {storageStats.prunable_files} older than 360 days
+            {storageStats.audio_files} فایل صوتی · {formatBytes(storageStats.total_bytes)} در مجموع · {storageStats.prunable_files} قدیمی‌تر از ۳۶۰ روز
           </p>
         {/if}
         <div class="opt">
@@ -2494,7 +2534,7 @@
             disabled={purging}
             onclick={() => void handlePurge()}
           >
-            {purging ? 'cleaning up…' : 'clean up audio > 360 days'}
+            {purging ? 'در حال پاک‌سازی…' : 'حذف صداهای قدیمی‌تر از ۳۶۰ روز'}
           </button>
           {#if purgeMsg}
             <p class="mono save-note ok" role="status" aria-live="polite">
@@ -2505,29 +2545,32 @@
       </section>
 
       <section aria-labelledby="telemetry-h">
-        <h3 id="telemetry-h" class="mono"><Icon name="engine" size={18} /> runtime & providers</h3>
+        <h3 id="telemetry-h" class="mono"><Icon name="engine" size={18} /> وضعیت اجرا و سرویس‌ها</h3>
         <p class="help">
-          active pipeline configuration and installed speech/language backends.
+          پیکربندی فعال و موتورهای نصب‌شده
         </p>
         {#if meta?.runtime}
-          <p class="mono readout engine-line" title="runtime engines">active: {meta.runtime.tts_engine} · llm: {meta.runtime.llm}{meta.version ? ` · v${meta.version}` : ''}</p>
+          <p class="mono readout engine-line" title="موتورهای اجرا">فعال: {meta.runtime.tts_engine} · نویسنده: {writerLabel(meta.runtime.llm)}{meta.version ? ` · v${meta.version}` : ''}</p>
         {/if}
         {#if meta}
           <p class="mono readout engine-line">
-            {meta.timbres.length} voices · {meta.styles.length} styles · {meta.languages ? Object.keys(meta.languages).length : 10} languages
+            {meta.timbres.length} صدا · {meta.styles.length} سبک · {meta.languages ? Object.keys(meta.languages).length : 10} زبان‌ها
           </p>
+        {/if}
+        {#if discoveryFailed}
+          <p role="alert">بررسی موتورها انجام نشد. <button onclick={discover}>تلاش دوباره</button></p>
         {/if}
         <ProviderStrip {providers} />
       </section>
 
       <section aria-labelledby="plugins-h">
         <div class="sec-head">
-          <h3 id="plugins-h" class="mono"><Icon name="layers" size={18} /> plugins</h3>
+          <h3 id="plugins-h" class="mono"><Icon name="layers" size={18} /> افزونه‌ها</h3>
           <button type="button" class="mono plugin-drawer-btn" onclick={() => (pluginsOpen = true)} aria-haspopup="dialog" aria-expanded={pluginsOpen}>
-            <Icon name="sliders" size={13} /> manage plugins
+            <Icon name="sliders" size={13} /> مدیریت افزونه‌ها
           </button>
         </div>
-        <p class="help">runtime-toggle pipeline modules. audio filters, ingestors, and syndication stay modular.</p>
+        <p class="help">فعال یا غیرفعال کردن افزونه‌های پردازش و فیلترهای صدا</p>
       </section>
     </div>
   {/if}
@@ -3623,6 +3666,7 @@
     font-size: calc(var(--ui-size) * 0.9);
   }
   .feed-copy-btn {
+    min-width: 28px;
     display: inline-flex;
     align-items: center;
     gap: 4px;

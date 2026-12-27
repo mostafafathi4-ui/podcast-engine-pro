@@ -62,7 +62,7 @@
   }
 </script>
 
-<div class="template-tiles" role="group" aria-label="Templates">
+<div class="template-tiles" role="group" aria-label="الگوها">
   {#each TEMPLATES as t (t.label)}
     <div
       class="template-tile mono"
@@ -71,7 +71,7 @@
         type="button"
         class="tt-pick-btn mono"
         onclick={() => pick(t)}
-        aria-label="template {t.label}: {t.summary}">
+        aria-label="الگو {t.label}: {t.summary}">
         <div class="tt-header">
           <span class="tt-icon"><Icon name={t.icon} size={21} /></span>
           <span class="tt-name">{t.label}</span>
@@ -84,7 +84,7 @@
           class="teaser-btn mono"
           class:active={playingTeaser === t.id}
           onclick={(e) => toggleTeaser(e, t)}
-          aria-label="play teaser for {t.label}">
+          aria-label="پخش نمونهٔ {t.label}">
           <Icon name={playingTeaser === t.id ? 'pausebars' : 'playtri'} size={12} />
           <span>{playingTeaser === t.id ? 'stop' : t.teaserTitle}</span>
         </button>
@@ -102,14 +102,14 @@
       <span class="tf-label">{activeTemplate.label}</span>
       <span
         class="tf-badge badge-{activeTemplate.engineName}"
-        title="Optimized for {activeTemplate.engineName}, fully compatible with all installed engines">
+        title="بهینه برای {activeTemplate.engineName}، سازگار با همهٔ موتورهای نصب‌شده">
         <Icon name="engine" size={15} />
         <span>{activeTemplate.engineName === 'kokoro' ? 'kokoro' : `best on ${activeTemplate.engineName}`}</span>
       </span>
-      <span class="tf-compat">(runs on any engine)</span>
+      <span class="tf-compat">(همهٔ موتورها)</span>
       <span class="tf-sep">·</span>
       <span class="tf-context">{activeTemplate.details}</span>
-      <span class="tf-ready">· ready</span>
+      <span class="tf-ready">· آماده</span>
     </div>
   {/key}
 {/if}

@@ -25,19 +25,25 @@
   }
 
   const doneCount = $derived(stages.filter((s) => s.status === 'done').length)
+  const stageTitles: Record<string, string> = {
+    fetch: 'دریافت', extract: 'استخراج', translate: 'ترجمه', script: 'نگارش', voice: 'گویندگی', master: 'تدوین',
+    sources: 'منابع', research: 'پژوهش', insights: 'نکات کلیدی', cover: 'جلد', publish: 'انتشار'
+  }
 </script>
 
 <div class="checklist" aria-live="polite" aria-atomic="true">
   {#if title}
-    <p class="mono title">// working on: {title}</p>
+    <p class="mono title">{state === 'running' ? 'در حال پردازش: ' : ''}{title}</p>
   {/if}
+  {#if state === 'cancelled'}<p class="mono" role="status">ساخت متوقف شد.</p>{/if}
+  {#if state === 'failed'}<p class="mono" role="status">ساخت ناموفق بود.</p>{/if}
   <div
     class="progress"
     role="progressbar"
     aria-valuenow={doneCount}
     aria-valuemin={0}
     aria-valuemax={stages.length}
-    aria-label="Pipeline progress: {doneCount} of {stages.length} stages done"
+    aria-label="پیشرفت ساخت: {doneCount} از {stages.length} مرحله تکمیل شد"
   >
     <div class="progress-fill" style="width: {(doneCount / Math.max(1, stages.length)) * 100}%"></div>
   </div>
@@ -45,11 +51,11 @@
     {#each stages as s (s.name)}
       <li class={s.status}>
         <span class="glyph" aria-hidden="true">{mark[s.status]}{#if s.status === 'running'}<span class="spinner" aria-hidden="true"></span>{/if}</span>
-        <span class="name mono">{s.name}</span>
+        <span class="name mono">{stageTitles[s.name] ?? s.name}</span>
         {#if s.status === 'running' && s.detail}
           <span class="detail mono">{s.detail}</span>
         {:else if s.ms !== undefined}
-          <span class="detail mono">{(s.ms / 1000).toFixed(1)}s</span>
+          <span class="detail mono">{(s.ms / 1000).toFixed(1)} ثانیه</span>
         {/if}
       </li>
     {/each}

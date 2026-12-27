@@ -17,8 +17,8 @@ def _apply_reach() -> str:
 # ---- ReachCard -----------------------------------------------------------------------------------
 
 def test_three_levels_and_the_question():
-    assert "who can listen to {show.name}?" in CARD
-    for label in (">internal only<", ">private link<", ">public directory<"):
+    assert "چه کسانی می‌توانند {show.name} را بشنوند؟" in CARD
+    for label in (">فقط داخلی<", ">پیوند خصوصی<", ">فهرست عمومی<"):
         assert label in CARD, label
 
 
@@ -39,8 +39,8 @@ def test_public_keeps_at_least_one_channel():
 
 
 def test_public_is_confirmed_once():
-    assert "make {show.name} public?" in CARD
-    assert "anyone can listen; directories and apps may keep copies." in CARD
+    assert "انتشار {show.name} به‌صورت عمومی؟" in CARD
+    assert "همه می‌توانند بشنوند. فهرست‌ها و برنامه‌ها ممکن است نسخه‌ای را نگه دارند." in CARD
 
 
 def test_the_default_show_cannot_publish_to_nostr():
@@ -50,12 +50,12 @@ def test_the_default_show_cannot_publish_to_nostr():
 
 
 def test_warnings_when_the_choice_cannot_work_from_this_address():
-    assert "your phone cannot reach this address" in CARD
-    assert "apple and spotify cannot reach ${host}: only your own devices do." in CARD
+    assert "گوشی شما به این نشانی دسترسی ندارد" in CARD
+    assert "اپل و اسپاتیفای به ${host} دسترسی ندارند. این نشانی فقط برای دستگاه‌های شماست." in CARD
 
 
 def test_checklist_is_honest():
-    assert "https://github.com/Vozonda/vozonda/issues/58" in CARD and "not yet supported" in CARD
+    assert "https://github.com/Vozonda/vozonda/issues/58" in CARD and "هنوز پشتیبانی نمی‌شود" in CARD
     # no check mark for a feature that does not exist yet (the fleet draft ticked 'square cover' for any feed)
     assert "hasCover" not in CARD
     assert "address.scope === 'internet'" in CARD and "address.answers === true" in CARD

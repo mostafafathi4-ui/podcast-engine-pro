@@ -160,32 +160,32 @@
       class="drawer-panel"
       role="dialog"
       aria-modal="true"
-      aria-label="Plugin settings"
+      aria-label="تنظیمات افزونه‌ها"
       aria-describedby="drawer-desc"
     >
       <header class="drawer-head">
         <div class="drawer-title-wrap">
-          <h2 id="drawer-title" class="mono drawer-title"><Icon name="sliders" size={16} /> plugins</h2>
-          <p id="drawer-desc" class="mono drawer-desc">runtime toggle for pipeline modules. changes save instantly.</p>
+          <h2 id="drawer-title" class="mono drawer-title"><Icon name="sliders" size={16} /> افزونه‌ها</h2>
+          <p id="drawer-desc" class="mono drawer-desc">فعال یا غیرفعال کردن بخش‌های پردازش</p>
         </div>
         <button
           bind:this={closeBtnEl}
           type="button"
           class="mono drawer-close"
           onclick={onClose}
-          aria-label="Close plugin settings"
+          aria-label="بستن تنظیمات افزونه‌ها"
         >
-          <Icon name="close" size={14} /> close
+          <Icon name="close" size={14} /> بستن
         </button>
       </header>
 
       {#if loading}
-        <p class="mono drawer-note" role="status" aria-live="polite">// loading plugins</p>
+        <p class="mono drawer-note" role="status" aria-live="polite">در حال دریافت افزونه‌ها…</p>
       {:else if error}
         <p class="mono drawer-error" role="alert">// {error}</p>
-        <button type="button" class="mono drawer-retry" onclick={load}>retry</button>
+        <button type="button" class="mono drawer-retry" onclick={load}>تلاش دوباره</button>
       {:else if plugins.length === 0}
-        <p class="mono drawer-note">// no plugins discovered</p>
+        <p class="mono drawer-note">افزونه‌ای پیدا نشد</p>
       {:else}
         <div class="drawer-body">
           {#each grouped as [kind, items] (kind)}
@@ -232,8 +232,8 @@
           {/each}
         </div>
         <footer class="drawer-foot mono">
-          <span>{plugins.filter((p) => p.enabled).length} of {plugins.length} enabled</span>
-          <span class="foot-hint">toggle updates data/config.json</span>
+          <span>{plugins.filter((p) => p.enabled).length} از {plugins.length} فعال</span>
+          <span class="foot-hint">تغییرات در فایل تنظیمات ذخیره می‌شوند</span>
         </footer>
       {/if}
     </div>

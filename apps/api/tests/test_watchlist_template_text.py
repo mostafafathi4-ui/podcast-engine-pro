@@ -56,7 +56,7 @@ class TestWatchlistTemplateHonesty:
 
     def test_advanced_settings_hint_names_the_six_groups(self) -> None:
         src = self.source()
-        assert "sources · script · voice · shows · player · system" in src
+        assert "منابع · متن · صدا · برنامه‌ها · پخش · سیستم" in src
         assert "pacing · value for value" not in src
 
     def test_hint_matches_the_settings_page_groups(self) -> None:
@@ -65,4 +65,5 @@ class TestWatchlistTemplateHonesty:
         groups = [i.removeprefix("sec-") for i in ids]
         expected = "sources · script · voice · shows · player · system"
         assert " · ".join(groups) == expected
-        assert expected in self.source()
+        names = dict(zip(groups, ["منابع", "متن", "صدا", "برنامه‌ها", "پخش", "سیستم"], strict=True))
+        assert " · ".join(names[g] for g in groups) in self.source()

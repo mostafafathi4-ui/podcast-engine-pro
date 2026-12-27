@@ -40,7 +40,7 @@ def test_sec_script_mounts_your_styles_section():
     assert "your styles" in text
     assert "CustomStyleEditor" in text
     sec = text.index('id="sec-script"')
-    assert text.index("your styles", sec) > sec
+    assert text.index("سبک‌های شما", sec) > sec
 
 
 def test_custom_group_in_style_picker():

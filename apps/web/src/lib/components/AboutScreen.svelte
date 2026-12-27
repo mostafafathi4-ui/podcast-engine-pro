@@ -12,13 +12,13 @@
   let activeSection = $state('story')
 
   const SECTIONS = [
-    { id: 'story', label: 'Story' },
-    { id: 'rooms', label: 'Rooms' },
-    { id: 'clips', label: 'Social Clips' },
-    { id: 'shows', label: 'Podcast Shows' },
-    { id: 'identity', label: 'Nostr & Zaps' },
-    { id: 'engines', label: 'Engines' },
-    { id: 'manifesto', label: 'Manifesto' }
+    { id: 'story', label: 'معرفی' },
+    { id: 'rooms', label: 'بخش‌ها' },
+    { id: 'clips', label: 'برش صدا' },
+    { id: 'shows', label: 'برنامه‌ها' },
+    { id: 'identity', label: 'نوستر و حمایت' },
+    { id: 'engines', label: 'موتورها' },
+    { id: 'manifesto', label: 'دیدگاه' }
   ]
 
   onMount(() => {
@@ -58,12 +58,12 @@
 
 <div class="about-page">
   <!-- Sticky Quick-Jump & Breadcrumb Bar -->
-  <nav class="sticky-nav" aria-label="Quick jump">
+  <nav class="sticky-nav" aria-label="دسترسی سریع">
     <div class="sticky-nav-inner">
       <div class="sticky-breadcrumb mono">
-        <span class="sticky-app">vozonda</span>
+        <span class="sticky-app">وزوندا</span>
         <span class="sticky-sep">/</span>
-        <span class="sticky-cur">about</span>
+        <span class="sticky-cur">حدود</span>
         <span class="sticky-sep">/</span>
         <span class="sticky-sec">{activeSection}</span>
       </div>
@@ -79,128 +79,92 @@
           </button>
         {/each}
       </div>
-      <button type="button" class="jump-top-btn mono" onclick={scrollToTop} title="Jump to top" aria-label="Jump to top">
-        ↑ top
+      <button type="button" class="jump-top-btn mono" onclick={scrollToTop} title="بالای صفحه" aria-label="↑ بالا، رفتن به ابتدای صفحه">
+        ↑ بالا
       </button>
     </div>
   </nav>
 
   <div class="about-content">
     <section id="story" class="about-sec">
-      <p class="hook">Turn any web article, research paper, or newsletter into an engaging podcast episode or solo narration with 1, 2, or 3 hosts, at the length you pick. Runs on your own hardware, no Big Tech lock-in, no mandatory accounts.</p>
+      <p class="hook">مقاله، پژوهش یا یادداشت خود را به پادکست تبدیل کنید.</p>
 
-      <p>Drop links, PDFs, images or your own notes, pick your dialogue style, and press make it talk. While you do literally anything else, local AI models extract the story, write the conversation, and voice it with a synchronized transcript. You get an instant MP3 ready for playback, sharing, or your morning commute.</p>
+      <p>لینک‌ها، فایل‌های PDF، تصویر و یادداشت را کنار هم بگذارید.</p>
 
-      <p>Hand it your favorite RSS feeds, and Vozonda works automatically in the background: new articles become polished audio episodes on their own. Everything lands straight in your personal podcast feed, with Podcasting 2.0 chapters and Value4Value Lightning tips wired in.</p>
+      <p>برای دریافت قسمت‌های تازه، خوراک اضافه کنید.</p>
     </section>
 
     <section id="rooms" class="about-sec">
-      <h2>Five rooms, one engine</h2>
+      <h2>بخش‌های وزوندا</h2>
 
-      <p><a class="nav-link" href="/">the compose page</a> is where episodes
-      are born: drop your sources, pick a template, make it talk.</p>
+      <p><a class="nav-link" href="/">صفحهٔ ساخت</a> برای افزودن منبع، انتخاب سبک و ساخت پادکست است.</p>
 
-      <p><a class="nav-link" href="#watchlist">the watchlist</a> is the
-      automation: hand it rss feeds, wake up to new episodes, and hand the
-      podcast feed that comes out the other end to any player.</p>
+      <p><a class="nav-link" href="#watchlist">پایش خوراک‌ها</a> مطالب تازه را خودکار به قسمت تبدیل می‌کند.</p>
 
-      <p><a class="nav-link" href="#library">the library</a> keeps every
-      episode you ever made, each one with its making-of and full transcript.</p>
+      <p><a class="nav-link" href="#library">کتابخانه</a> قسمت‌ها و متن گفت‌وگوها را نگه می‌دارد.</p>
 
-      <p><a class="nav-link" href="#settings">advanced settings</a> is the
-      control room: the defaults for every episode, value for value splits,
-      custom prompts, engine details. changes save instantly. to change one
-      episode only, use "this episode" on the compose page instead.</p>
-      <p><a class="nav-link" href="#agents">the agents page</a> connects
-      your AI agent: an MCP server and an HTTP API, so an agent can make
-      and fetch episodes for you, or set up a watchlist that keeps
-      turning a feed into a podcast.</p>
+      <p><a class="nav-link" href="#settings">تنظیمات پیشرفته</a> پیش‌فرض‌های نگارش، صدا و انتشار را کنترل می‌کند.</p>
+      <p><a class="nav-link" href="#agents">صفحهٔ دستیارها</a> راهنمای اتصال از طریق MCP و رابط برنامه‌نویسی است.</p>
     </section>
 
     <section id="dialogue" class="about-sec feature-box">
-      <h2>Conversations that sound like people</h2>
-      <p>Twenty styles, each with its own cast: a curious host and an expert, a
-      narrator and a listener, a questioner who takes an answer apart. Every
-      script is measured after it is written, who talks how much, how long the
-      turns run, how often someone just says "huh". Where a host talks too much,
-      only those few turns are rewritten; where the rhythm goes flat, the other
-      host chimes in. The interjections the hosts come up with on their own stay.</p>
+      <h2>گفت‌وگویی طبیعی</h2>
+      <p>هر سبک، نقش و ریتم خاص خودش را دارد.</p>
       <p class="deep-link-row mono">
-        <a class="faq-link" href="#faq#natural-dialogue">→ Roles, rhythm and repairs in FAQ</a>
+        <a class="faq-link" href="#faq#natural-dialogue">راهنمای نقش‌ها و ریتم ←</a>
       </p>
     </section>
 
     <section id="clips" class="about-sec feature-box">
-      <h2>Shareable audio clips and social highlights</h2>
-      <p>Found a golden 30-second explanation or a funny debate turn? Highlight any
-      text in the transcript or tap a speaker turn to slice a millisecond-accurate
-      audio clip. You get an instant shareable web link, direct MP3 download, and a
-      1-click Nostr quote note referencing the exact audio timestamp.</p>
+      <h2>برش و اشتراک صدا</h2>
+      <p>بخش دلخواه را از متن انتخاب و به برش صوتی تبدیل کنید.</p>
       <p class="deep-link-row mono">
-        <a class="faq-link" href="#faq#audio-clips">→ How audio clipping works in FAQ</a>
+        <a class="faq-link" href="#faq#audio-clips">راهنمای برش صدا ←</a>
       </p>
     </section>
 
 
     <section id="shows" class="about-sec feature-box">
-      <h2>Personal podcast shows and private RSS feeds</h2>
-      <p>Organize your favorite digests and episodes into custom show channels with
-      dedicated cover art and Podcasting 2.0 RSS feeds. Subscribe from Apple Podcasts,
-      Pocket Casts, or AntennaPod to listen on the go.</p>
+      <h2>برنامه‌ها و خوراک‌های شخصی</h2>
+      <p>قسمت‌ها را در مجموعه‌ها مرتب کنید و با برنامهٔ پادکست خود بشنوید.</p>
       <p class="deep-link-row mono">
-        <a class="faq-link" href="#faq#podcast-channels">→ Custom podcast RSS specification in FAQ</a>
+        <a class="faq-link" href="#faq#podcast-channels">راهنمای خوراک ←</a>
       </p>
     </section>
 
     <section id="identity" class="about-sec">
-      <h2>Sovereign identity and Value4Value</h2>
-      <p>Vozonda is Nostr-native. Log in with your NIP-07 browser extension (like Alby
-      or nos2x) or NIP-46 remote signer (Amber) to publish highlights (NIP-84)
-      and zap creators (NIP-57) directly over Lightning. No email, no password, no central database tracking you.</p>
+      <h2>هویت مستقل و حمایت مالی</h2>
+      <p>با کلید عمومی نوستر می‌توانید هویت خود را متصل کنید.</p>
       <p class="deep-link-row mono">
-        <a class="faq-link" href="#faq#nostr-section">→ Nostr keys & zap setup in FAQ</a>
+        <a class="faq-link" href="#faq#nostr-section">راهنمای نوستر ←</a>
       </p>
     </section>
 
     <section id="engines" class="about-sec feature-box">
-      <h2>Sovereign compute with private engine choice</h2>
-      <p>No GPU? Kokoro-82M voices run on any CPU and are the default of the docker
-      quickstart: English and 7 more languages. Piper renders German and the other
-      languages Kokoro lacks. With an NVIDIA GPU, Qwen3-TTS acts far more expressively. Or plug in
-      Voxtral with your own API key when you want laughter and breathing. You hold
-      the keys. You choose the seam.</p>
+      <h2>انتخاب محل پردازش</h2>
+      <p>موتور محلی متناسب با زبان و سخت‌افزار خود را انتخاب کنید.</p>
       <p class="deep-link-row mono">
-        <a class="faq-link" href="#faq#voice-engines">→ Voice engines & decision guide in FAQ</a>
+        <a class="faq-link" href="#faq#voice-engines">راهنمای انتخاب موتور ←</a>
       </p>
     </section>
 
     <section id="manifesto" class="about-sec">
-      <h2>Why sovereign over proprietary platforms?</h2>
-      <p>Because then it's truly yours. The dialogue runs on sovereign models without
-      corporate surveillance or ad trackers. Nothing phones home because there is no
-      telemetry; model weights are downloaded once, then it runs offline. No paywalls. No subscription lock-in.</p>
+      <h2>چرا میزبانی شخصی؟</h2>
+      <p>منابع و خروجی‌ها در اختیار خودتان است.</p>
 
-      <h2>It all fits on one box</h2>
-      <p>A small workstation. Maybe a tiny VPS for the front door. That's it.
-      No data centers. No growth team. No quarterly call about your listening
-      habits. If it ever vanishes, you still have the code and the weights. Try
-      getting that from a subscription.</p>
+      <h2>روی یک دستگاه</h2>
+      <p>برای استفادهٔ محلی، رایانه و موتور سازگار کافی است.</p>
 
-      <h2>Yes, it's free at the margin</h2>
-      <p>Local inference costs nothing at the margin. Make one episode or ten
-      thousand. Same price: zero. If an episode earned its keep, zap what felt
-      fair. If nobody zaps, nothing changes. No pricing page. On purpose.</p>
+      <h2>هزینهٔ ساخت</h2>
+      <p>پردازش محلی هزینهٔ درخواست ابری ندارد؛ خدمات ابری ممکن است هزینه داشته باشند.</p>
 
-      <h2>Full transparency</h2>
-      <p>The voices argue about your text in the style you picked. A making-of
-      section lays bare exactly how it was built: source, settings, render time.
-      The transcript sits next to the audio so you can read along. You see the machine's
-      work, not just its result.</p>
+      <h2>شفافیت</h2>
+      <p>می‌توانید متن را پیش از تولید صدا بررسی کنید.</p>
     </section>
 
     <p class="mono backline">
-      <button class="link mono" onclick={onback}>← back</button>
-      <a class="link mono" href="#faq">open technical FAQ manual →</a>
+      <button class="link mono" onclick={onback}>بازگشت</button>
+      <a class="link mono" href="#faq">راهنمای فنی ←</a>
     </p>
   </div>
 </div>
@@ -287,7 +251,7 @@
   }
 
   .jump-pill.active {
-    color: var(--green);
+    color: var(--ink);
     background: color-mix(in srgb, var(--green) 12%, transparent);
     border-color: color-mix(in srgb, var(--green) 30%, transparent);
     font-weight: 600;

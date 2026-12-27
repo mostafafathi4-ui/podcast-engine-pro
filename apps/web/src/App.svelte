@@ -1,15 +1,16 @@
 <script lang="ts">
   import Icon from './lib/components/Icon.svelte'
   import SourceTray from './lib/components/SourceTray.svelte'
-  import EssentialsSection from './lib/components/EssentialsSection.svelte'
   import ShowPicker from './lib/components/ShowPicker.svelte'
   import { SHOWS, showVoicePatch, type Show } from './lib/shows'
   import { getActiveIdentity, setActiveIdentity, identityDisplayName, shortNpub as nostrShort, type NostrIdentity } from './lib/nostr'
   import { fetchProfileFromRelays } from './lib/profile'
-  import { buildStyleGroups, buildStyleDocs } from './lib/styles'
+  import { languageName, styleName, buildStyleGroups, buildStyleDocs } from './lib/styles'
   import { untrack } from 'svelte'
 
   // Lazy component loaders (VOZONDA-LAUNCH-3: bundle budget < 60 KB gzip)
+  const loadEssentials = () => import('./lib/components/EssentialsSection.svelte').then(m => m.default)
+  let essentialsPromise = $state.raw<ReturnType<typeof loadEssentials>>()
   const loadSettingsScreen = () => import('./lib/components/SettingsScreen.svelte').then((m) => m.default)
   let settingsPromise: ReturnType<typeof loadSettingsScreen> | null = null
   const getSettingsScreen = () => (settingsPromise ??= loadSettingsScreen())
@@ -66,7 +67,6 @@
     createJobWithSources,
     createDigestJob,
     cancelJob,
-    fetchProviders,
     fetchMeta,
     getSettings,
     jobEvents,
@@ -90,7 +90,6 @@
     type Job,
     type JobSummary,
     type Meta,
-    type ProviderStatus,
     type VoiceProfile,
     LANG_NAMES,
     type WatchlistEntry,
@@ -101,14 +100,23 @@
   type Screen = 'compose' | 'progress' | 'listen' | 'faq' | 'library' | 'watchlist' | 'about' | 'settings' | 'profile' | 'agents' | 'content'
 
   let screen = $state<Screen>('compose')
+  const pageNames: Record<Screen, string> = {
+    compose: 'ساخت پادکست', progress: 'پیشرفت ساخت', listen: 'پخش', faq: 'راهنما',
+    library: 'کتابخانه', watchlist: 'پایش خوراک‌ها', about: 'درباره', settings: 'تنظیمات',
+    profile: 'نمایه', agents: 'دستیارها', content: 'محتوای پادکست'
+  }
+
+  $effect(() => {
+    document.title = `وزوندا · ${pageNames[screen]}`
+  })
   let url = $state('')
   let text = $state('')
   let sourceKind = $state<'url' | 'text'>('url')
   let traySources = $state<SourceItem[]>([])
+  let tray = $state<SourceTray>()
   let allowCloudForUploads = $state(false)
   let error = $state('')
   let busy = $state(false)
-  let providers = $state<ProviderStatus>({ providers: [], active: [] })
   let job = $state<Job | null>(null)
   let recent = $state<JobSummary[]>([])
   let stopEvents: (() => void) | null = null
@@ -135,7 +143,6 @@
     void loadRecent()
     try {
       meta = await fetchMeta()
-      providers = await fetchProviders()
       const validTimbres = (meta?.timbres ?? []).map((t) => t.id)
       if (validTimbres.length > 0) {
         if (!validTimbres.includes(jobVoice['a.timbre'] ?? '')) {
@@ -347,9 +354,9 @@
 
   // VOZONDA-LEN-1 presets (minutes mirror apps/api length.py LENGTH_PRESETS)
   const LENGTH_PRESETS: { id: 'short' | 'default' | 'long'; label: string; minutes: number }[] = [
-    { id: 'short', label: 'short', minutes: 3 },
-    { id: 'default', label: 'default', minutes: 8 },
-    { id: 'long', label: 'long', minutes: 15 }
+    { id: 'short', label: 'کوتاه', minutes: 3 },
+    { id: 'default', label: 'معمولی', minutes: 8 },
+    { id: 'long', label: 'بلند', minutes: 15 }
   ]
   let lengthPreset = $state<'short' | 'default' | 'long'>('default')
   let focus = $state('')
@@ -532,26 +539,26 @@
     if (trimmed.length < 50) return null
     const words = trimmed.split(/\s+/)
     if (words.some((w) => w.length > 45)) {
-      return 'unbroken letter sequence (gibberish detected)'
+      return 'دنبالهٔ طولانی حروف بدون فاصله'
     }
     const letters = trimmed.replace(/[^a-zA-Z\u00c0-\u024f]/g, '')
     if (letters.length > 50) {
       const vowels = letters.match(/[aeiouy\u00c0-\u024f]/gi)
       const ratio = (vowels ? vowels.length : 0) / letters.length
       if (ratio < 0.12) {
-        return 'unreadable letter salad (too few vowels)'
+        return 'متن خوانا نیست'
       }
     }
     if (/(.)\1{7,}/.test(trimmed)) {
-      return 'repetitive character pattern detected'
+      return 'نویسه‌های تکراری'
     }
     if (/(.{2,6})\1{4,}/.test(trimmed)) {
-      return 'repetitive text pattern detected'
+      return 'عبارت‌های تکراری'
     }
     if (words.length >= 10) {
       const unique = new Set(words.map((w) => w.toLowerCase()))
       if (unique.size <= 2) {
-        return 'repeated identical words'
+        return 'واژه‌های تکراری'
       }
     }
     return null
@@ -563,10 +570,10 @@
     const badExtensions = /\.(zip|tar|gz|exe|dmg|iso|bin|apk|mp3|wav|flac|m4a|aac|ogg)$/i
     const cleanPath = (trimmed.split('?')[0] ?? '').split('#')[0] ?? ''
     if (badExtensions.test(cleanPath)) {
-      return 'targets a binary/audio archive instead of an article or document'
+      return 'به جای سند به فایل صوتی یا بایگانی اشاره می‌کند'
     }
     if (/^(https?:\/\/)?(localhost|127\.0\.0\.1|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[0-1]))/i.test(trimmed)) {
-      return 'local network addresses cannot be converted to podcasts'
+      return 'نشانی شبکهٔ داخلی پذیرفته نمی‌شود'
     }
     return null
   }
@@ -731,7 +738,7 @@
           job = await getJob(id)
           screen = 'listen'
         } catch {
-          error = 'gone'
+          error = 'این قسمت در دسترس نیست.'
         }
       }
       return
@@ -743,17 +750,19 @@
       job = await getJob(id)
       // an unfinished job (queued, running, or paused for its script review)
       // belongs on the progress screen, not in the player
-      if (job.state === 'queued' || job.state === 'running' || job.state === 'awaiting_review') {
+      stopEvents?.()
+      error = ''
+      if (job.state !== 'done') {
         void getQueueComponent()
         void getPipelineComponent()
         screen = 'progress'
-        if (job.state !== 'awaiting_review') watch(id)
+        if (job.state === 'queued' || job.state === 'running') watch(id)
       } else {
         void getListenScreen()
         screen = 'listen'
       }
     } catch {
-      error = 'gone'
+      error = 'این قسمت در دسترس نیست.'
     }
   }
 
@@ -765,6 +774,7 @@
     untrack(() => {
       const h = location.hash
       const prevScreen = screen
+      if (h === '#main-content') return
       if (h === '#faq' || h.startsWith('#faq#') || h.startsWith('#faq?')) {
         screen = 'faq'
         if (h.includes('#') && h.indexOf('#', 1) !== -1) {
@@ -854,9 +864,6 @@
     }
     window.addEventListener('hashchange', applyHash)
     applyHash()
-    fetchProviders()
-      .then((p) => (providers = p))
-      .catch(() => (providers = { providers: [], active: [] }))
     fetchMeta()
       .then((m) => (meta = m))
       .catch(() => (meta = null))
@@ -952,7 +959,7 @@
   }
 
   async function handleTraySubmit(sourceRefs: { id: string; role: SourceRole }[]) {
-    if (sourceRefs.length === 0) return
+    if (busy || sourceRefs.length === 0) return
     busy = true
     error = ''
     try {
@@ -969,7 +976,7 @@
         ...lengthOpts()
       }
       job = await createJobWithTray(sourceRefs, { ...opts, allow_cloud_for_uploads: allowCloudForUploads })
-      const primaryTitle = traySources.find((s) => s.id === sourceRefs[0]?.id)?.title || 'podcast'
+      const primaryTitle = traySources.find((s) => s.id === sourceRefs[0]?.id)?.title || 'پادکست'
       pushLocalRecent({
         id: job.id,
         title: job.title || primaryTitle,
@@ -981,7 +988,7 @@
       screen = 'progress'
       watch(job.id)
     } catch (err) {
-      error = err instanceof Error ? err.message : 'unreachable'
+      error = err instanceof Error ? err.message : 'سرور در دسترس نیست'
     } finally {
       busy = false
     }
@@ -989,29 +996,21 @@
 
   async function submit(e?: Event) {
     e?.preventDefault()
-    if (traySources.length > 0) {
-      const validRefs = traySources
-        .filter((s) => s.status !== 'failed')
-        .map((s) => ({ id: s.id, role: s.role || 'main' }))
-      if (validRefs.length > 0) {
-        await handleTraySubmit(validRefs)
-        return
-      }
-    }
+    if (traySources.length > 0 || urlInput?.value.trim()) return tray?.triggerSubmit()
     let source = sourceKind === 'url' ? url.trim() : text.trim()
     if (!source && textNotes.length === 0 && extraSources.length === 0) return
     if (sourceKind === 'text' && textNotes.length === 0 && extraSources.length === 0) {
       if (source.length < 150) {
-        error = 'pasted text too short (min 150 chars for a meaningful dialogue)'
+        error = 'متن کوتاه است. حداقل ۱۵۰ نویسه وارد کنید.'
         return
       }
       if (textWarn) {
-        error = `cannot generate dialogue: ${textWarn}`
+        error = `امکان نگارش نیست: ${textWarn}`
         return
       }
     } else {
       if (sourceKind === 'url' && urlWarn) {
-        error = `invalid URL: ${urlWarn}`
+        error = `نشانی نامعتبر: ${urlWarn}`
         return
       }
     }
@@ -1052,13 +1051,13 @@
       } else {
         job = await createJobFromText(source, opts)
       }
-      pushLocalRecent({ id: job.id, title: job.title || (sourceKind === 'url' ? url : 'pasted text'), url: sourceKind === 'url' ? url : '', state: job.state })
+      pushLocalRecent({ id: job.id, title: job.title || (sourceKind === 'url' ? url : 'متن واردشده'), url: sourceKind === 'url' ? url : '', state: job.state })
       void getQueueComponent()
       void getPipelineComponent()
       screen = 'progress'
       watch(job.id)
     } catch (err) {
-      error = err instanceof Error ? err.message : 'unreachable'
+      error = err instanceof Error ? err.message : 'سرور در دسترس نیست'
     } finally {
       busy = false
     }
@@ -1085,7 +1084,7 @@
       screen = 'progress'
       watch(job.id)
     } catch (err) {
-      error = err instanceof Error ? err.message : 'unreachable'
+      error = err instanceof Error ? err.message : 'سرور در دسترس نیست'
     } finally {
       busy = false
     }
@@ -1094,66 +1093,61 @@
   function watch(id: string) {
     stopEvents?.()
     streamError = null
+    let active = true
+    function receive(j: Job) {
+      if (!active || job?.id !== id || screen !== 'progress') return
+      job = j
+      streamError = null
+      if (j.state === 'queued' || j.state === 'running') return
+      stopEvents?.()
+      if (j.state === 'done') finish(j)
+    }
     const poll = setInterval(async () => {
       try {
-        const j = await getJob(id)
-        job = j
-        // clear stale stream error once polling succeeds
-        if (streamError) streamError = null
-        if (j.state === 'done') {
-          finish(j)
-          clearInterval(poll)
-        } else if (j.state === 'failed' || j.state === 'cancelled' || j.state === 'awaiting_review') {
-          clearInterval(poll)
-        }
+        receive(await getJob(id))
       } catch {
         void id
       }
     }, 4000)
-    stopEvents = jobEvents(
-      id,
-      (j) => {
-        job = j
-        streamError = null
-        if (j.state === 'done') {
-          finish(j)
-          stopEvents?.()
-          clearInterval(poll)
-        } else if (j.state === 'failed' || j.state === 'cancelled' || j.state === 'awaiting_review') {
-          stopEvents?.()
-          clearInterval(poll)
-        }
-      },
-      (reason) => {
-        if (reason === 'invalid data') {
-          // keep stream open, polling already covers gaps
-          return
-        }
-        streamError = reason
-      }
-    )
+    const close = jobEvents(id, receive, reason => {
+      if (active && reason !== 'invalid data') streamError = reason
+    })
+    stopEvents = () => {
+      active = false
+      clearInterval(poll)
+      close()
+    }
   }
 
   async function approveReview(lines: { speaker: string; text: string }[] | undefined, title?: string) {
-    if (!job || reviewBusy) return
+    if (job?.state !== 'awaiting_review' || reviewBusy) return
+    const id = job.id
     reviewBusy = true
     error = ''
     try {
-      job = await approveScript(job.id, lines, title)
-      watch(job.id)
-    } catch (err) {
-      error = err instanceof Error ? err.message : 'could not start voicing'
+      const next = await approveScript(id, lines, title)
+      if (job?.id !== id || screen !== 'progress') return
+      job = next
+      watch(id)
+    } catch {
+      if (job?.id === id) error = 'تأیید متن انجام نشد. وضعیت ساخت را بررسی کنید.'
     } finally {
       reviewBusy = false
     }
   }
 
-  async function cancel() {
-    if (!job || job.state === 'done' || job.state === 'failed') return
+  async function cancel(id: string) {
+    if (job?.id !== id || !['queued', 'running'].includes(job.state)) return
+    error = ''
     try {
-      job = await cancelJob(job.id)
+      const next = await cancelJob(id)
+      if (job?.id !== id || screen !== 'progress') return
+      stopEvents?.()
+      streamError = null
+      job = next
+      if (next.state === 'done') finish(next)
     } catch {
-      error = 'cancel failed'
+      if (job?.id === id) error = 'توقف ساخت ممکن نشد. وضعیت را دوباره بررسی کنید.'
     }
   }
 
@@ -1189,7 +1183,7 @@
         screen = 'progress'
         watch(job.id)
       } catch {
-        error = 'gone'
+        error = 'این قسمت در دسترس نیست.'
       }
       return
     }
@@ -1197,7 +1191,7 @@
       job = await getJob(r.id)
       showEpisode(job)
     } catch {
-      error = 'gone'
+      error = 'این قسمت در دسترس نیست.'
     }
   }
 
@@ -1217,7 +1211,7 @@
 
 <svelte:window onkeydown={handleSlash} onscroll={handleWindowScroll} />
 
-<a href="#main-content" class="skip-link mono">Skip to content</a>
+<a href="#main-content" class="skip-link mono" onclick={(e) => { e.preventDefault(); document.getElementById('main-content')?.focus() }}>پرش به محتوا</a>
 <main id="main-content" tabindex="-1">
   <header class:compose-header={screen === 'compose'}>
     <div class="header-bar">
@@ -1226,7 +1220,7 @@
           <source srcset="/vozonda-mark-dark.svg" media="(prefers-color-scheme: dark)" />
           <img src="/vozonda-mark.svg" class="brand-mark" alt="" width="56" height="56" />
         </picture>
-        <span class="brand-title">vozonda</span>
+        <span class="brand-title">وزوندا</span>
       </a>
       <div class="header-actions">
         {#if nostrIdentity}
@@ -1234,8 +1228,8 @@
             type="button"
             class="header-action mono"
             onclick={() => goProfile(profileQuery || nostrIdentity?.npub || '')}
-            title={`Signed in as ${nostrIdentity.name ? `${nostrIdentity.name} (${nostrIdentity.npub})` : nostrIdentity.npub} · click to view profile`}
-            aria-label={`View Nostr profile for ${identityDisplayName(nostrIdentity)}`}
+            title={`مشاهدهٔ نمایهٔ ${identityDisplayName(nostrIdentity)}`}
+            aria-label={`نمایهٔ نوستر ${identityDisplayName(nostrIdentity)}`}
           >
             <span class="nostr-dot" aria-hidden="true"></span> {identityDisplayName(nostrIdentity)}
           </button>
@@ -1244,25 +1238,25 @@
             type="button"
             class="header-action mono"
             onclick={() => (nostrOpen = true)}
-            title="Sign in with Nostr"
-            aria-label="Sign in with Nostr"
+            title="ورود با نوستر"
+            aria-label="ورود با نوستر"
           >
-            <Icon name="key" size={13} /> sign in
+            <Icon name="key" size={13} /> ورود
           </button>
         {/if}
         {#if screen === 'compose'}
-          <button type="button" class="header-action mono" onclick={openContent} title="Long sources and book runs">
-            <Icon name="brain" size={13} /> content
+          <button type="button" class="header-action mono" onclick={openContent} title="ساخت پادکست از متن بلند یا کتاب">
+            <Icon name="brain" size={13} /> متن و کتاب
           </button>
-          <button type="button" class="header-action mono" onclick={openSettings} title="Open advanced settings">
-            <Icon name="sliders" size={13} /> settings
+          <button type="button" class="header-action mono" onclick={openSettings} title="باز کردن تنظیمات پیشرفته">
+            <Icon name="sliders" size={13} /> تنظیمات
           </button>
         {/if}
       </div>
     </div>
     {#if nostrOpen}
       {#await getNostrLogin()}
-        <div class="mono loading-screen" style="padding: var(--space-6); text-align: center;">// loading sign-in...</div>
+        <div class="mono loading-screen" style="padding: var(--space-6); text-align: center;">در حال آماده‌سازی ورود…</div>
       {:then NostrLogin}
         <NostrLogin
           open={true}
@@ -1270,35 +1264,35 @@
           onLogin={(id) => { nostrIdentity = id; nostrOpen = false }}
         />
       {:catch err}
-        <p class="mono err" role="alert">// failed to load sign-in &middot; <button onclick={() => { nostrLoginPromise = null }}>retry</button></p>
+        <p class="mono err" role="alert">ورود بارگیری نشد · <button onclick={() => { nostrLoginPromise = null }}>تلاش دوباره</button></p>
       {/await}
     {/if}
     {#if screen === 'compose'}
-      <h1 class="hero">Turn sources into your podcast</h1>
-      <p class="lede hero">Vozonda reads them, voices make waves, you listen.</p>
+      <h1 class="hero">از منابع خود پادکست بسازید</h1>
+      <p class="lede hero">لینک، متن یا فایل بدهید و نتیجه را بشنوید.</p>
     {:else if screen === 'about'}
-      <h1>Yours to keep.<br>Truly sovereign audio.</h1>
+      <h1>پادکست شما،<br>در اختیار خودتان</h1>
     {:else if screen === 'agents'}
-      <h1>connect your assistant.<br />let agents produce.</h1>
-      <p class="lede">mcp server and http api for autonomous podcast episodes.</p>
+      <h1>دستیار خود را وصل کنید<br />تا پادکست بسازد</h1>
+      <p class="lede">اتصال از طریق سرور MCP یا رابط HTTP</p>
 {:else if screen === 'settings'}
-      <h1>Advanced settings.</h1>
-      <p class="lede">Where the show gets its edge.</p>
+      <h1>تنظیمات پیشرفته</h1>
+      <p class="lede">از انتخاب صدا تا مدیریت انتشار</p>
 {:else if screen === 'watchlist'}
-      <h1>Set a feed.<br>Wake up to episodes.</h1>
+      <h1>خوراک اضافه کنید<br>و قسمت‌های تازه را بشنوید</h1>
     {:else if screen === 'library'}
-      <h1>Everything<br />you've made so far.</h1>
+      <h1>کتابخانهٔ<br />پادکست‌های شما</h1>
     {:else if screen === 'content'}
-      <h1>Whole sources,<br />whole episodes.</h1>
+      <h1>کل منبع،<br />کل اپیزود.</h1>
     {:else if screen === 'faq'}
-      <h1>How it works,<br />straight up.</h1>
+      <h1>راهنمای استفاده<br />و پرسش‌های رایج</h1>
     {:else if screen === 'listen' && job}
       <h1>{job.title}</h1>
     {/if}
   </header>
 {#if screen === 'watchlist'}
   {#await getWatchlistScreen()}
-    <div class="watchlist-screen mono loading-screen" style="padding: var(--space-6); text-align: center;">// loading watchlist...</div>
+    <div class="watchlist-screen mono loading-screen" style="padding: var(--space-6); text-align: center;">در حال بارگیری پایش خوراک‌ها…</div>
   {:then WatchlistScreen}
     <WatchlistScreen
       watchlists={watchlists}
@@ -1318,19 +1312,19 @@
       onUpdateSettings={handleUpdateWatchlistSettings}
     />
   {:catch err}
-    <p class="mono err" role="alert">// failed to load watchlist &middot; <button onclick={() => { watchlistPromise = null }}>retry</button></p>
+    <p class="mono err" role="alert">پایش خوراک‌ها بارگیری نشد · <button onclick={() => { watchlistPromise = null }}>تلاش دوباره</button></p>
   {/await}
 {:else if screen === 'content'}
   {#await getContentScreen()}
-    <div class="content-screen mono loading-screen" style="padding: var(--space-6); text-align: center;">// loading content runs...</div>
+    <div class="content-screen mono loading-screen" style="padding: var(--space-6); text-align: center;">// در حال بارگذاری اجراهای محتوا...</div>
   {:then ContentScreen}
     <ContentScreen onback={leaveHash} />
   {:catch err}
-    <p class="mono err" role="alert">// failed to load content &middot; <button onclick={() => { contentPromise = null }}>retry</button></p>
+    <p class="mono err" role="alert">// بارگذاری محتوا ناموفق بود &middot; <button onclick={() => { contentPromise = null }}>تلاش دوباره</button></p>
   {/await}
 {:else if screen === 'library'}
   {#await getLibraryScreen()}
-    <div class="library-screen mono loading-screen" style="padding: var(--space-6); text-align: center;">// loading library...</div>
+    <div class="library-screen mono loading-screen" style="padding: var(--space-6); text-align: center;">در حال بارگیری کتابخانه…</div>
   {:then LibraryScreen}
     <LibraryScreen
       episodes={library}
@@ -1338,54 +1332,54 @@
       onback={leaveHash}
     />
   {:catch err}
-    <p class="mono err" role="alert">// failed to load library &middot; <button onclick={() => { libraryPromise = null }}>retry</button></p>
+    <p class="mono err" role="alert">کتابخانه بارگیری نشد · <button onclick={() => { libraryPromise = null }}>تلاش دوباره</button></p>
   {/await}
 {:else if screen === 'faq'}
   {#await getFaqScreen()}
-    <div class="faq-screen mono loading-screen" style="padding: var(--space-6); text-align: center;">// loading faq...</div>
+    <div class="faq-screen mono loading-screen" style="padding: var(--space-6); text-align: center;">در حال بارگیری راهنما…</div>
   {:then FaqScreen}
     <FaqScreen meta={meta} onback={() => (screen = 'compose')} />
   {:catch err}
-    <p class="mono err" role="alert">// failed to load faq &middot; <button onclick={() => { faqPromise = null }}>retry</button></p>
+    <p class="mono err" role="alert">راهنما بارگیری نشد · <button onclick={() => { faqPromise = null }}>تلاش دوباره</button></p>
   {/await}
 {:else if screen === 'about'}
   {#await getAboutScreen()}
-    <div class="about-screen mono loading-screen" style="padding: var(--space-6); text-align: center;">// loading about...</div>
+    <div class="about-screen mono loading-screen" style="padding: var(--space-6); text-align: center;">در حال بارگیری درباره…</div>
   {:then AboutScreen}
     <AboutScreen onback={leaveHash} />
   {:catch err}
-    <p class="mono err" role="alert">// failed to load about &middot; <button onclick={() => { aboutPromise = null }}>retry</button></p>
+    <p class="mono err" role="alert">درباره بارگیری نشد · <button onclick={() => { aboutPromise = null }}>تلاش دوباره</button></p>
   {/await}
 {:else if screen === 'agents'}
   {#await getAgentsScreen()}
-    <div class="agents-screen mono loading-screen" style="padding: var(--space-6); text-align: center;">// loading agents...</div>
+    <div class="agents-screen mono loading-screen" style="padding: var(--space-6); text-align: center;">در حال بارگیری دستیارها…</div>
   {:then AgentsScreen}
     <AgentsScreen onback={leaveHash} />
   {:catch err}
-    <p class="mono err" role="alert">// failed to load agents &middot; <button onclick={() => { agentsPromise = null }}>retry</button></p>
+    <p class="mono err" role="alert">دستیارها بارگیری نشد · <button onclick={() => { agentsPromise = null }}>تلاش دوباره</button></p>
   {/await}
 
 {:else if screen === 'settings'}
   {#await getSettingsScreen()}
-    <div class="settings-screen mono loading-screen" style="padding: var(--space-6); text-align: center;">// loading...</div>
+    <div class="settings-screen mono loading-screen" style="padding: var(--space-6); text-align: center;">در حال بارگیری تنظیمات…</div>
   {:then SettingsScreen}
-    <SettingsScreen meta={meta} {providers} onback={leaveHash} />
+    <SettingsScreen meta={meta} onback={leaveHash} />
   {:catch err}
-    <p class="mono err" role="alert">// failed to load settings &middot; <button onclick={() => { settingsPromise = null }}>retry</button></p>
+    <p class="mono err" role="alert">تنظیمات بارگیری نشد · <button onclick={() => { settingsPromise = null }}>تلاش دوباره</button></p>
   {/await}
 {:else if screen === 'profile'}
   {#await getProfileScreen()}
-    <div class="profile-screen mono loading-screen" style="padding: var(--space-6); text-align: center;">// loading profile...</div>
+    <div class="profile-screen mono loading-screen" style="padding: var(--space-6); text-align: center;">در حال بارگیری نمایه…</div>
   {:then NostrProfileScreen}
     {#key profileQuery}
       <NostrProfileScreen initial={profileQuery} onback={leaveHash} />
     {/key}
   {:catch err}
-    <p class="mono err" role="alert">// failed to load profile &middot; <button onclick={() => { profilePromise = null }}>retry</button></p>
+    <p class="mono err" role="alert">نمایه بارگیری نشد · <button onclick={() => { profilePromise = null }}>تلاش دوباره</button></p>
   {/await}
 {:else if screen === 'listen' && job}
   {#await getListenScreen()}
-    <div class="listen-screen mono loading-screen" style="padding: var(--space-6); text-align: center;">// loading player...</div>
+    <div class="listen-screen mono loading-screen" style="padding: var(--space-6); text-align: center;">در حال بارگیری پخش‌کننده…</div>
   {:then ListenScreen}
     <ListenScreen
       title={job.title}
@@ -1428,13 +1422,13 @@
       clipTurnEnd={clipTurnEnd}
     />
   {:catch err}
-    <p class="mono err" role="alert">// failed to load player &middot; <button onclick={() => { listenPromise = null }}>retry</button></p>
+    <p class="mono err" role="alert">پخش‌کننده بارگیری نشد · <button onclick={() => { listenPromise = null }}>تلاش دوباره</button></p>
   {/await}
 
     {:else}
     {#if screen === 'progress' && job}
       {#await getQueueComponent()}
-        <div class="mono loading-screen" style="padding: var(--space-6); text-align: center;">// loading queue...</div>
+        <div class="mono loading-screen" style="padding: var(--space-6); text-align: center;">در حال بارگیری صف…</div>
       {:then QueueIndicator}
         <QueueIndicator
           queuePosition={job.queue_position}
@@ -1447,47 +1441,45 @@
           billingEnabled={meta?.billing_enabled}
           jobTitle={job.title}
           voiceStageStarted={job.stages?.some((s) => s.name === 'voice' && (s.status === 'running' || s.status === 'done')) ?? false}
-          onCancel={async (id: string) => { await cancelJob(id); job = await getJob(id); }}
+          onCancel={cancel}
           jobId={job.id}
         />
       {:catch err}
-        <p class="mono err" role="alert">// failed to load queue &middot; <button onclick={() => { queuePromise = null }}>retry</button></p>
+        <p class="mono err" role="alert">صف بارگیری نشد · <button onclick={() => { queuePromise = null }}>تلاش دوباره</button></p>
       {/await}
       {#await getPipelineComponent()}
-        <div class="mono loading-screen" style="padding: var(--space-6); text-align: center;">// loading pipeline...</div>
+        <div class="mono loading-screen" style="padding: var(--space-6); text-align: center;">در حال بارگیری مراحل ساخت…</div>
       {:then PipelineChecklist}
         <PipelineChecklist stages={job.stages} title={job.title} queuePosition={job.queue_position} estimatedWaitMs={job.estimated_wait_ms} state={job.state} />
       {:catch err}
-        <p class="mono err" role="alert">// failed to load pipeline &middot; <button onclick={() => { pipelinePromise = null }}>retry</button></p>
+        <p class="mono err" role="alert">مراحل ساخت بارگیری نشد · <button onclick={() => { pipelinePromise = null }}>تلاش دوباره</button></p>
       {/await}
       {#if job.state === 'awaiting_review' && job.script}
         {#key job.id}
           {#await getScriptReview()}
-            <div class="mono loading-screen" style="padding: var(--space-6); text-align: center;">// loading script review...</div>
+            <div class="mono loading-screen" style="padding: var(--space-6); text-align: center;">در حال بارگیری بازبینی متن…</div>
           {:then ScriptReview}
             <ScriptReview script={job.script} title={job.title} names={Object.fromEntries(hostNames.map((n, i) => [panelVals.format === 'narration' ? 'Narrator' : 'ABC'[i] ?? '', n]))} busy={reviewBusy} onApprove={(lines, title) => void approveReview(lines, title)} />
           {:catch err}
-            <p class="mono err" role="alert">// failed to load script review &middot; <button onclick={() => { scriptReviewPromise = null }}>retry</button></p>
+            <p class="mono err" role="alert">بازبینی متن بارگیری نشد · <button onclick={() => { scriptReviewPromise = null }}>تلاش دوباره</button></p>
           {/await}
         {/key}
       {/if}
       {#if job.error}
         <p class="mono err" role="alert" aria-live="assertive">// {job.error}</p>
       {/if}
-      {#if error && job.state === 'awaiting_review'}
+      {#if error}
         <p class="mono err" role="alert" aria-live="assertive">// {error}</p>
       {/if}
       <div class="progress-actions">
-        {#if job.state === 'queued' || job.state === 'running'}
-          <button class="quiet mono danger" onclick={() => void cancel()}>cancel</button>
-        {:else if job.state === 'failed'}
-          <button class="quiet mono" onclick={() => void retryJob()}>try again</button>
+        {#if job.state === 'failed'}
+          <button class="quiet mono" onclick={() => void retryJob()}>تلاش دوباره</button>
         {/if}
-        <button class="quiet mono" onclick={reset}>← start over</button>
+        <button class="quiet mono" onclick={reset}>شروع دوباره</button>
       </div>
 {:else if screen === 'compose'}
       {#if showStickyBar}
-        <div class="sticky-action-bar" role="toolbar" aria-label="Quick launch bar">
+        <div class="sticky-action-bar" role="toolbar" aria-label="دسترسی سریع">
           <button
             type="button"
             class="sab-source-preview"
@@ -1495,26 +1487,26 @@
               window.scrollTo({ top: 0, behavior: 'smooth' })
               refocusSource()
             }}
-            title="Click to edit source link or text"
+            title="ویرایش نشانی یا متن منبع"
           >
             <Icon name={traySources.length > 0 ? 'brain' : (sourceKind === 'url' ? 'link' : 'brain')} size={15} />
             {#if traySources.length > 0}
               <span class="sab-text">
-                {traySources.length} source{traySources.length === 1 ? '' : 's'} · {traySources[0]?.title || 'draft'}
+                {traySources.length} منبع · {traySources[0]?.title || 'پیش‌نویس'}
               </span>
             {:else if sourceKind === 'url'}
               <span class="sab-text" class:sab-placeholder={!url.trim()}>
-                {url.trim() ? url.trim() : 'paste link or url...'}
+                {url.trim() ? url.trim() : 'نشانی را وارد کنید'}
               </span>
             {:else}
               <span class="sab-text" class:sab-placeholder={!text.trim()}>
-                {text.trim() ? `${text.trim().length} chars · draft` : 'paste notes / draft...'}
+                {text.trim() ? `${text.trim().length} نویسه · پیش‌نویس` : 'یادداشت یا پیش‌نویس را وارد کنید'}
               </span>
             {/if}
           </button>
 
           <div class="sab-right">
-            <span class="sab-badge" title="Selected show">
+            <span class="sab-badge" title="برنامهٔ انتخاب‌شده">
               {SHOWS.find((sh) => sh.id === selectedShowId)?.label ?? panelVals.style}
             </span>
             <button
@@ -1523,20 +1515,21 @@
               class:flash={goFlash}
               disabled={busy || (traySources.length === 0 && !url.trim() && !text.trim())}
               onclick={(e) => void submit(e)}
-              title="Launch episode generation"
-              aria-label="Generate podcast"
+              title="شروع ساخت قسمت"
+              aria-label="ساخت پادکست"
             >
               <Icon name="playtri" size={14} />
-              <span>{busy ? 'starting…' : 'make it talk'}</span>
+              <span>{busy ? 'در حال شروع…' : 'ساخت پادکست'}</span>
             </button>
           </div>
         </div>
       {/if}
 
       <section bind:this={sourceCardEl} class="ess source-card" class:launching={busy} aria-labelledby="source-h">
-        <h2 id="source-h" class="mono ess-h"><Icon name="brain" size={18} /> source</h2>
+        <h2 id="source-h" class="mono ess-h"><Icon name="brain" size={18} /> منبع</h2>
 
         <SourceTray
+          bind:this={tray}
           bind:sources={traySources}
           maxSources={meta?.limits?.max_sources ?? meta?.max_sources ?? 10}
           maxSourceChars={meta?.limits?.max_source_chars ?? meta?.max_source_chars ?? 120000}
@@ -1551,12 +1544,12 @@
 
         <div class="opts-row">
           <input id="c-focus" class="focus-input mono" type="text" maxlength="300" bind:value={focus}
-            placeholder="focus: e.g. the privacy angle, skip the history"
-            aria-label="Focus: what should the hosts dig into?" />
-          <select id="c-lang-top" class="lang-select mono" aria-label="Episode language" bind:value={panelVals.language}>
-            <option value="auto">language: auto</option>
+            placeholder="مثلاً بر حریم خصوصی تمرکز کن و از تاریخچه بگذر"
+            aria-label="گویندگان بیشتر به چه موضوعی بپردازند؟" />
+          <select id="c-lang-top" class="lang-select mono" aria-label="زبان قسمت" bind:value={panelVals.language}>
+            <option value="auto">زبان: خودکار</option>
             {#each Object.entries(meta?.languages ?? {}) as [code, name] (code)}
-              <option value={code}>language: {name}</option>
+              <option value={code}>زبان: {languageName(code, name)}</option>
             {/each}
           </select>
         </div>
@@ -1564,7 +1557,7 @@
         {#if busy}
           <div class="launch-status mono" role="status" aria-live="assertive">
             <Icon name="pulse" size={14} />
-            <span>studio engaged · composing dialogue script...</span>
+            <span>در حال نوشتن گفت‌وگو…</span>
           </div>
         {/if}
       </section>
@@ -1583,27 +1576,30 @@
 
       {#if customizeOpen}
         <div class="customize-head" bind:this={customizeEl} tabindex="-1" aria-labelledby="customize-h">
-          <h2 id="customize-h" class="mono ess-h"><Icon name="sliders" size={18} /> customize <span class="cz-scope">this episode only</span></h2>
-          <button type="button" class="link mono" onclick={closeCustomize}>done</button>
+          <h2 id="customize-h" class="mono ess-h"><Icon name="sliders" size={18} /> شخصی‌سازی <span class="cz-scope">فقط این قسمت</span></h2>
+          <button type="button" class="link mono" onclick={closeCustomize}>تأیید</button>
         </div>
 
         <section class="ess length-card" aria-labelledby="length-h">
-          <h2 id="length-h" class="mono ess-h"><Icon name="pacing" size={18} /> length</h2>
+          <h2 id="length-h" class="mono ess-h"><Icon name="pacing" size={18} /> مدت</h2>
           <div class="length-row">
-            <div class="seg" role="radiogroup" aria-label="Episode length">
+            <div class="seg" role="radiogroup" aria-label="مدت قسمت">
               {#each LENGTH_PRESETS as p (p.id)}
                 <button type="button" role="radio" aria-checked={!lengthMinutes && lengthPreset === p.id} class:sel={!lengthMinutes && lengthPreset === p.id}
                   onclick={() => { lengthPreset = p.id; lengthMinutes = null }}>{p.label}</button>
               {/each}
             </div>
-            <label class="len-min mono" for="len-min">or
+            <label class="len-min mono" for="len-min">یا
               <input id="len-min" type="number" min="1" max="60" step="1" inputmode="numeric" placeholder={String(episodeMinutes)}
                 value={lengthMinutes ?? ''} oninput={(e) => setLengthMinutes(e.currentTarget.value)} />
-              min</label>
+              دقیقه</label>
           </div>
-          <p class="mono source-help">about {episodeMinutes} minutes. a thin source is kept shorter, never padded with invented material.</p>
+          <p class="mono source-help">حدود {episodeMinutes} دقیقه؛ برای منابع کوتاه، زمان کاهش می‌یابد تا مطلب ساختگی اضافه نشود.</p>
         </section>
 
+        {#await essentialsPromise ?? loadEssentials()}
+          <p role="status">در حال بارگیری تنظیمات قسمت…</p>
+        {:then EssentialsSection}
         <EssentialsSection
           {meta}
           values={panelVals}
@@ -1641,40 +1637,43 @@
           changedFormat={changedFormat}
           changedHosts={changedHosts}
         />
+        {:catch}
+          <p role="alert">تنظیمات قسمت بارگیری نشد. <button onclick={() => { essentialsPromise = loadEssentials() }}>تلاش دوباره</button></p>
+        {/await}
 
         <section class="ess script-card" aria-labelledby="script-h">
-          <h2 id="script-h" class="mono ess-h"><Icon name="prompts" size={18} /> script</h2>
+          <h2 id="script-h" class="mono ess-h"><Icon name="prompts" size={18} /> متن</h2>
           <div class="script-ctrl-row">
-            <div class="seg" role="radiogroup" aria-label="Script">
+            <div class="seg" role="radiogroup" aria-label="متن">
               <button
                 type="button"
                 role="radio"
                 aria-checked={!reviewScript}
                 class:sel={!reviewScript}
                 onclick={() => { reviewTouched = true; reviewScript = false }}
-              >straight to audio</button>
+              >ساخت مستقیم صدا</button>
               <button
                 type="button"
                 role="radio"
                 aria-checked={reviewScript}
                 class:sel={reviewScript}
                 onclick={() => { reviewTouched = true; reviewScript = true }}
-              >script to me first</button>
+              >ابتدا بازبینی متن</button>
             </div>
             <div class="script-defaults">
               {#if changedReviewScript}
-                <span class="changed-marker">changed</span>
-                <button type="button" class="link mono back-to-default" onclick={() => resetToDefault('reviewScript')}>back to default</button>
+                <span class="changed-marker">تغییریافته</span>
+                <button type="button" class="link mono back-to-default" onclick={() => resetToDefault('reviewScript')}>بازگشت به پیش‌فرض</button>
               {:else}
-                <span class="default-marker">(default)</span>
+                <span class="default-marker">(پیش‌فرض)</span>
               {/if}
             </div>
           </div>
           <p class="mono source-help">
             {#if reviewScript}
-              script to me first: the script and title are generated first for your review and editing; audio is voiced only after you approve.
+              ابتدا عنوان و متن را ویرایش و تأیید کنید؛ سپس صدا ساخته می‌شود.
             {:else}
-              straight to audio: script, title and audio are all voiced automatically in one continuous run.
+              عنوان، متن و صدا به‌طور خودکار و در یک اجرا ساخته می‌شوند.
             {/if}
           </p>
         </section>
@@ -1682,9 +1681,9 @@
 
       <div class="settings-cta-row">
         <button type="button" class="settings-cta mono" onclick={openSettings}>
-          <Icon name="sliders" size={18} /> defaults for every episode
+          <Icon name="sliders" size={18} /> پیش‌فرض همهٔ قسمت‌ها
         </button>
-        <span class="mono cta-hint">engines, feed, value for value, prompts</span>
+        <span class="mono cta-hint">موتورها، خوراک، پشتیبانی و دستورهای نگارش</span>
       </div>
 
       {#if error}
@@ -1692,10 +1691,10 @@
       {/if}
 
       <section class="ess recent-card" aria-labelledby="recent-h">
-        <h2 id="recent-h" class="mono ess-h"><Icon name="history" size={18} /> recent episodes</h2>
+        <h2 id="recent-h" class="mono ess-h"><Icon name="history" size={18} /> قسمت‌های اخیر</h2>
         <p class="mono sec-help">
-          pick up where you left off. everything lives in
-          <button class="link mono" onclick={openLibrary}>the library</button>.
+          ادامهٔ شنیدن از همان‌جا که ماندید. همهٔ قسمت‌ها در
+          <button class="link mono" onclick={openLibrary}>کتابخانه</button>.
         </p>
         {#if recent.length > 0}
           <div class="rlinks">
@@ -1707,35 +1706,38 @@
               >
                 <span class="rtitle">{r.title}</span>
                 <span class="mono rmeta">
-                  {r.created_at ? new Date(r.created_at * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''}
-                  {r.style ? ` · ${r.style}` : ''}
-                  {r.format ? ` · ${r.format === 'narration' ? 'read aloud' : 'conversation'}` : ''}
-                  {r.audio_seconds ? ` · ${Math.round(r.audio_seconds / 60)} min` : ''}
+                  {r.created_at ? new Date(r.created_at * 1000).toLocaleDateString('fa-IR', { month: 'short', day: 'numeric' }) : ''}
+                  {r.style ? ` · ${styleName(r.style)}` : ''}
+                  {r.format ? ` · ${r.format === 'narration' ? 'روایت' : 'گفت‌وگو'}` : ''}
+                  {r.audio_seconds ? ` · ${Math.round(r.audio_seconds / 60)} دقیقه` : ''}
                 </span>
               </button>
             {/each}
             {#if recent.length > 4}
-              <button class="link mono" onclick={openLibrary}>all {recent.length} →</button>
+              <button class="link mono" onclick={openLibrary}>همه {recent.length} →</button>
             {/if}
           </div>
         {:else}
-          <p class="mono styledoc">// nothing yet. paste something worth hearing.</p>
+          <p class="mono styledoc">هنوز قسمتی نساخته‌اید. یک منبع اضافه کنید.</p>
         {/if}
       </section>
     {/if}
 
     {/if}
     <footer class="foot">
-      <nav class="foot-nav" aria-label="Places">
-        <button class="foot-link mono" onclick={goAbout}>about</button>
-        <button class="foot-link mono" onclick={goFaq}>faq</button>
-        <button class="foot-link mono" onclick={goAgents}>agents</button>
-        <button class="foot-link mono" onclick={openLibrary}>library</button>
-        <button class="foot-link mono" onclick={openWatchlist}>watchlist</button>
-        <button class="foot-link mono" onclick={openContent}>content</button>
+      <nav class="foot-nav" aria-label="بخش‌ها">
+        <button class="foot-link mono" onclick={reset}>ساخت</button>
+        <button class="foot-link mono" onclick={openLibrary}>کتابخانه</button>
+        <button class="foot-link mono" onclick={openContent}>متن و کتاب</button>
+        <button class="foot-link mono" onclick={openWatchlist}>پایش خوراک‌ها</button>
+        <button class="foot-link mono" onclick={openSettings}>تنظیمات</button>
+        <button class="foot-link mono" onclick={goFaq}>پرسش‌های رایج</button>
+        <button class="foot-link mono" onclick={goAgents}>دستیارها</button>
+        <button class="foot-link mono" onclick={goAbout}>درباره</button>
       </nav>
       <div class="foot-meta mono tagline">
-        {#if meta}<span class="nobrk"><a href="https://vozonda.com/changelog/" target="_blank" rel="noopener" class="dev-link">v{meta.version}</a> ·</span> {/if}<span class="nobrk">sovereign audio overview</span> · <span class="nobrk">nostr-native</span> · <span class="nobrk">multi-engine</span> · <span class="nobrk">open source</span>
+        {#if meta}<span class="nobrk"><a href="https://vozonda.com/changelog/" target="_blank" rel="noopener" class="dev-link">v{meta.version}</a> ·</span> {/if}
+          <span class="nobrk">پادکست شخصی</span> · <span class="nobrk">سازگار با نوستر</span> · <span class="nobrk">چند موتور صوتی</span> · <span class="nobrk">متن‌باز</span>
       </div>
     </footer>
   </main>
@@ -2134,10 +2136,6 @@
     margin-top: 0;
     padding: var(--space-1) var(--space-1);
     min-height: 28px;
-  }
-
-  .quiet.danger:hover {
-    color: var(--voice-b);
   }
 
   footer.foot {

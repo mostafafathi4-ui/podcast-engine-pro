@@ -1,7 +1,9 @@
 {
-  "name": "Vozonda",
-  "short_name": "Vozonda",
-  "description": "Vozonda reads them, voices make waves, you listen.",
+  "lang": "fa",
+  "dir": "rtl",
+  "name": "وزوندا · ساخت پادکست",
+  "short_name": "وزوندا",
+  "description": "از منابع خود پادکست بسازید و بشنوید.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

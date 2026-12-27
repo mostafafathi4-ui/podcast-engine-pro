@@ -5,22 +5,20 @@
   import ZapModal from './ZapModal.svelte'
   import HighlightModal from './HighlightModal.svelte'
   import TranscriptHighlighter from './TranscriptHighlighter.svelte'
-  import { LANG_NAMES, type AudioFacts, type DialogueLine, type ClipListItem, coverUrl, createClip, listClips, deleteClip, renameJob } from '../api'
-  import { styleDocFor } from '../styles'
+  import { type AudioFacts, type DialogueLine, type ClipListItem, coverUrl, createClip, listClips, deleteClip, renameJob } from '../api'
+  import { styleDocFor, styleName, languageName, emotionName } from '../styles'
   import {
     getEpisodePlayCount,
     incrementEpisodePlayCount,
     getEpisodeZappedSats,
     getEpisodeZapCount,
-    quickZap,
-    hasAnyWallet,
+    getEpisodeBoosts,
+    prepareBoost,
+    payWithWebLN,
     hasWebLN,
-    hasNWC,
     recordEpisodeBoost,
     getStreamSatsPerMin,
-    setStreamSatsPerMin,
-    getNWCUri,
-    isValidNWCUri
+    setStreamSatsPerMin
   } from '../zaps'
   import { setEpisodeHighlightCount, categorizeHighlight, type HighlightParsed } from '../highlights'
   import { shortNpub, getActiveIdentity } from '../nostr'
@@ -140,7 +138,7 @@
   let nostrPublishError = $state('')
 
   // Episode rename affordance (VOZONDA-RENAME)
-  let currentTitle = $state(title || '')
+  let currentTitle = $derived(title || '')
   let isRenaming = $state(false)
   let renameDraft = $state('')
   let renameBusy = $state(false)
@@ -149,11 +147,6 @@
   let headerH1El = $state<HTMLElement | null>(null)
   let headerH1Found = $state(false)
 
-  $effect(() => {
-    if (title && !isRenaming) {
-      currentTitle = title
-    }
-  })
 
   function updateLocalRecentTitle(id: string, newTitle: string) {
     if (typeof localStorage === 'undefined') return
@@ -298,7 +291,10 @@
   let activeTab = $state<ListenTab>('transcript')
   let mode = $derived<'podcast' | 'takeaways'>(activeTab === 'takeaways' ? 'takeaways' : 'podcast')
   let streamingSats = $state(false)
-  let streamingInterval: ReturnType<typeof setInterval> | null = null
+  let streamSession = 0
+  let episodeVersion = 0
+  let elapsed = 0
+  let sample: { clock: number; position: number } | null = null
   let streamingTotalSats = $state(0)
   let zapInitialSats = $state<number | undefined>(undefined)
   let zapInitialComment = $state<string>('')
@@ -306,15 +302,16 @@
   let copiedSummary = $state(false)
 
   // V4V 1-click boost state (DUE-074)
-  let boostNote = $state('')
   let boostBusy = $state(false)
   let boostFeedback = $state('')
   let boostError = $state('')
   let streamingRate = $state(getStreamSatsPerMin())
   let showStreamRate = $state(false)
-  let walletConnected = $state(false)
   $effect(() => {
-    try { walletConnected = hasAnyWallet() } catch { walletConnected = false }
+    void jobId
+    void src
+    void JSON.stringify(valueTip)
+    return () => { episodeVersion++; stopStreaming(); zapOpen = false }
   })
 
   // DUE-088 A/B Test Variant for Boost Placement:
@@ -346,7 +343,8 @@
       if (!needle) continue
       let at: number | undefined
       for (let i = 0; i < lines.length; i++) {
-        const txt = (lines[i]?.text ?? '').toLowerCase()
+        const txt = (lines[i]?.text ?? '').trim().toLowerCase()
+        if (!txt) continue
         const shortNeedle = needle.slice(0, 40)
         const shortTxt = txt.slice(0, 40)
         if (txt.includes(shortNeedle) || needle.includes(shortTxt)) {
@@ -358,34 +356,19 @@
         }
       }
       if (at === undefined) continue
-      const id = `hl-${h.id ?? h.content.slice(0, 10).replace(/\s+/g, '-')}`
+      const id = `hl-${h.id || pins.length}`
       const label = h.content.slice(0, 48) + (h.content.length > 48 ? '...' : '')
       pins.push({ id, at, kind: 'highlight', label, detail: h.content })
     }
     // Boostagrams (NIP-57 streaming sats) persisted as timestamped boosts
-    if (jobId && typeof localStorage !== 'undefined') {
-      try {
-        const raw = localStorage.getItem(`vozonda_boosts_${jobId}`)
-        if (raw) {
-          const arr = JSON.parse(raw) as Array<{ at: number; sats: number; message?: string }>
-          if (Array.isArray(arr)) {
-            for (let i = 0; i < arr.length; i++) {
-              const b = arr[i] as { at: number; sats: number; message?: string }
-              if (typeof b.at !== 'number' || !Number.isFinite(b.at)) continue
-              const sats = typeof b.sats === 'number' && Number.isFinite(b.sats) ? Math.round(b.sats) : 100
-              const msg = typeof b.message === 'string' ? b.message : ''
-              pins.push({
-                id: `boost-${i}-${b.at}`,
-                at: b.at,
-                kind: 'boost',
-                label: msg ? msg.slice(0, 48) : `${sats} sats boost`,
-                detail: msg || `${sats} sats`,
-                sats
-              })
-            }
-          }
-        }
-      } catch {}
+    // Storage is not reactive. Refresh on the counter update after each confirmed boost.
+    void zapCount
+    for (const [idx, boost] of getEpisodeBoosts(jobId ?? '').entries()) {
+      const at = boost.timestampSeconds
+      if (at === undefined || !Number.isFinite(at) || at < 0) continue
+      const { sats, comment } = boost
+      pins.push({ id: `boost-${idx}-${at}`, at, kind: 'boost', sats,
+        label: comment.slice(0, 48) || `${sats} sats boost`, detail: comment || `${sats} sats` })
     }
     pins.sort((a, b) => a.at - b.at)
     return pins
@@ -420,7 +403,7 @@
   function clipLabel(clip: ClipListItem): string {
     if (clip.label) return clip.label
     if (clip.speaker && clip.quote_snippet) return `${clip.speaker} · "${clip.quote_snippet}" (${Math.round(clip.duration_seconds)}s)`
-    return `clip ${clip.turn_start}-${clip.turn_end}`
+    return `برش ${clip.turn_start}-${clip.turn_end}`
   }
 
   function sliceSpeakers(draft: { turnStart: number; turnEnd: number }): string {
@@ -507,15 +490,29 @@
     } catch {}
   }
 
-  async function handleCreateSlice() {
+  async function handleCreateSlice(withBoost = false) {
     if (!jobId || !sliceDraft || clipBusy) return
+    const id = jobId
+    const draft = sliceDraft
     clipBusy = true
     clipError = ''
     try {
-      await createClip({ job_id: jobId, turn_start: sliceDraft.turnStart, turn_end: sliceDraft.turnEnd })
-      await refreshClips()
+      const existing = clips.find(c => c.turn_start === draft.turnStart && c.turn_end === draft.turnEnd)
+      const clip = existing ?? await createClip({ job_id: id, turn_start: draft.turnStart, turn_end: draft.turnEnd })
+      if (id !== jobId || draft !== sliceDraft) return
+      if (!existing) void refreshClips()
+      if (withBoost) {
+        const url = new URL(clip.share_url || `/e/${id}/clip/${draft.turnStart}-${draft.turnEnd}`, location.origin)
+        if (!['http:', 'https:'].includes(url.protocol)) throw new Error('invalid clip address')
+        // Private access keys must not travel in public Nostr comments.
+        const link = `${url.origin}${url.pathname}`
+        zapInitialComment = `${link}\n${draft.textSnippet.slice(0, 100)}`.slice(0, 300)
+        zapInitialSats = 100
+        zapTimestamp = Math.round(lines[draft.turnStart]?.t0 ?? time)
+        zapOpen = true
+      }
     } catch (e) {
-      clipError = (e as Error).message ?? 'create failed'
+      clipError = (e as Error).message ?? 'ساخت ناموفق بود'
       setTimeout(() => { clipError = '' }, 5000)
     } finally {
       clipBusy = false
@@ -537,7 +534,7 @@
       await deleteClip(jobId, filename)
       await refreshClips()
     } catch (e) {
-      clipError = (e as Error).message ?? 'delete failed'
+      clipError = (e as Error).message ?? 'حذف ناموفق بود'
       setTimeout(() => { clipError = '' }, 5000)
     }
   }
@@ -761,18 +758,14 @@
     if (/^https?:\/\//i.test(u)) {
       return u.replace(/^https?:\/\//i, '').replace(/\/$/, '')
     }
-    return `pasted text · ${u.split(/\s+/).filter(Boolean).length} words`
+    return `متن ورودی · ${u.split(/\s+/).filter(Boolean).length} واژه`
   })
 
   const dateLabel = $derived.by(() => {
     if (!createdAt) return ''
     const d = new Date(createdAt * 1000)
-    const now = new Date()
-    const isSameYear = d.getFullYear() === now.getFullYear()
-    const day = d.getDate()
-    const month = d.toLocaleDateString('en-US', { month: 'short' })
-    const time = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false })
-    const datePart = isSameYear ? `${day} ${month}` : `${day} ${month} ${d.getFullYear()}`
+    const datePart = d.toLocaleDateString('fa-IR', { day: 'numeric', month: 'long', year: 'numeric' })
+    const time = d.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', hour12: false })
     return `${datePart} · ${time}`
   })
 
@@ -783,16 +776,16 @@
   const tuningLabel = $derived.by(() => {
     if (!jobTuning) return ''
     const parts: string[] = []
-    if (jobTuning.speed !== undefined && Math.abs(jobTuning.speed - 1) > 0.01) parts.push(`${jobTuning.speed}x speed`)
-    if (jobTuning.emotion && jobTuning.emotion !== 'neutral') parts.push(`${jobTuning.emotion}`)
-    if (jobTuning.gap_ms) parts.push(`${jobTuning.gap_ms}ms gaps`)
+    if (jobTuning.speed !== undefined && Math.abs(jobTuning.speed - 1) > 0.01) parts.push(`سرعت ${jobTuning.speed}×`)
+    if (jobTuning.emotion && jobTuning.emotion !== 'neutral') parts.push(`${emotionName(jobTuning.emotion)}`)
+    if (jobTuning.gap_ms) parts.push(`مکث ${jobTuning.gap_ms} میلی‌ثانیه`)
     return parts.join(' · ')
   })
 
   const voicesLabel = $derived(
     jobVoices?.length
       ? jobVoices.join(' + ')
-      : `${voiceCount} ${voiceCount === 1 ? 'narrator' : 'hosts'}`
+      : `${voiceCount} گوینده`
   )
 
   // DUE-078: burned-in display names, shown only when they exist so the
@@ -806,78 +799,53 @@
   })
 
   const hostByLabel = $derived.by(() => {
-    if (castLabel) return `by: ${castLabel.replace(/ · /g, ' & ').toLowerCase()}`
-    if (jobVoices?.length) return `by: ${jobVoices.join(' & ')}`
-    return `by: ${voiceCount === 1 ? 'narrator' : `${voiceCount} hosts`}`
+    if (castLabel) return `با صدای ${castLabel.replace(/ · /g, ' و ')}`
+    if (jobVoices?.length) return `با صدای ${jobVoices.join(' و ')}`
+    return `با صدای ${voiceCount === 1 ? 'راوی' : `${voiceCount} گوینده`}`
   })
 
   const languageFact = $derived.by(() => {
-    const jobLangName = jobLanguage && jobLanguage !== 'auto' ? LANG_NAMES[jobLanguage] ?? jobLanguage : null
-    const srcLangName = sourceLang && sourceLang !== 'auto' ? LANG_NAMES[sourceLang] ?? sourceLang : null
+    const jobLangName = jobLanguage && jobLanguage !== 'auto' ? languageName(jobLanguage) : null
+    const srcLangName = sourceLang && sourceLang !== 'auto' ? languageName(sourceLang) : null
 
     if (jobLangName && srcLangName && jobLanguage !== sourceLang) {
-      return `${jobLangName} (translated from ${srcLangName} source)`
+      return `${jobLangName} (ترجمه از ${srcLangName})`
     }
     if (jobLangName) {
-      return `${jobLangName} (source language)`
+      return `${jobLangName} (زبان منبع)`
     }
     if (srcLangName) {
-      return `${srcLangName} (source language)`
+      return `${srcLangName} (زبان منبع)`
     }
-    return 'original source language'
+    return 'زبان اصلی منبع'
   })
 
   const audioLabel = $derived.by(() => {
     if (!jobAudio?.bytes) {
-      return jobTuning?.music_bed ? 'MP3 audio · intro song' : 'MP3 audio'
+      return jobTuning?.music_bed ? 'صدای MP3 همراه با موسیقی آغاز' : 'صدای MP3'
     }
     const mb = (jobAudio.bytes / (1024 * 1024)).toFixed(1)
     const parts = [`${mb} MB`, `${jobAudio.kbps} kbps`]
     if (jobAudio.sample_rate) parts.push(`${(jobAudio.sample_rate / 1000).toFixed(1)} kHz`)
-    if (jobTuning?.music_bed) parts.push('intro song')
+    if (jobTuning?.music_bed) parts.push('موسیقی آغاز')
     return parts.join(' · ')
   })
 
   const llmFact = $derived.by(() => {
     const scriptMeta = jobStages?.find((s) => s.name === 'script')?.meta as Record<string, unknown> | undefined
-    if (scriptMeta?.llm_model) {
-      return `${String(scriptMeta.llm_model)} (${String(scriptMeta.llm_provider || 'local')})`
-    }
-    const prov = (jobProvider || '').toLowerCase()
-    if (prov === 'mistral') return 'mistral-small-4 (sglang :30000)'
-    if (prov === 'claude') return 'claude-3.7-sonnet'
-    if (prov) return `${prov} (local)`
-    return 'local model (your endpoint)'
+    const provider = scriptMeta?.llm_provider || jobProvider
+    if (scriptMeta?.llm_model) return `${scriptMeta.llm_model}${provider ? ` (${provider})` : ''}`
+    return provider ? String(provider) : 'ثبت نشده'
   })
 
   const ttsFact = $derived.by(() => {
-    const voiceStage = jobStages?.find((s) => s.name === 'voice')
-    const voiceMeta = voiceStage?.meta as Record<string, unknown> | undefined
-    if (voiceMeta?.engine) {
-      return `${String(voiceMeta.engine).replace('_', '-')} (local)`
-    }
-    if (voiceStage?.detail) {
-      const match = voiceStage.detail.match(/via\s+([a-zA-Z0-9_-]+)/i)
-      if (match?.[1]) return `${match[1].replace('_', '-')} (local)`
-    }
-    return 'qwen-tts (local torch)'
+    const voice = jobStages?.find((s) => s.name === 'voice')
+    const engine = (voice?.meta as Record<string, unknown> | undefined)?.engine
+    return engine ? String(engine) : voice?.detail?.match(/via\s+([a-zA-Z0-9_-]+)/i)?.[1] ?? 'ثبت نشده'
   })
 
-  const musicBedFact = $derived.by(() => {
-    if (jobTuning?.music_bed === true) return 'intro & outro song (music bed active)'
-    if (jobTuning?.music_bed === false) return 'off (speech only, no music bed)'
-    return 'off (speech only)'
-  })
-
-  const mp3QualityFact = $derived.by(() => {
-    const kbps = jobAudio?.kbps || 128
-    const sr = jobAudio?.sample_rate ? `${(jobAudio.sample_rate / 1000).toFixed(1)} kHz` : '48.0 kHz'
-    const mb = jobAudio?.bytes ? `${(jobAudio.bytes / (1024 * 1024)).toFixed(1)} MB` : ''
-    const parts = [`${kbps} kbps MP3`, sr]
-    if (mb) parts.push(mb)
-    parts.push('stereo loudnorm')
-    return parts.join(' · ')
-  })
+  const musicBedFact = $derived(jobTuning?.music_bed == null ? 'ثبت نشده' : jobTuning.music_bed ? 'فعال' : 'فقط گفتار')
+  const mp3QualityFact = $derived(jobAudio?.kbps ? `MP3 · ${jobAudio.kbps} kbps` : 'ثبت نشده')
 
   const stageTimingsFact = $derived.by(() => {
     if (!jobStages?.length) return ''
@@ -885,7 +853,7 @@
     for (const name of ['script', 'voice', 'master'] as const) {
       const st = jobStages.find((s) => s.name === name)
       if (st?.ms && st.ms > 0) {
-        parts.push(`${name} ${(st.ms / 1000).toFixed(0)}s`)
+        parts.push(`${({script: 'متن', voice: 'صدا', master: 'تدوین'})[name]} ${(st.ms / 1000).toFixed(0)} ثانیه`)
       }
     }
     return parts.length > 0 ? parts.join(' · ') : ''
@@ -893,11 +861,11 @@
 
   const pacingFact = $derived.by(() => {
     const parts: string[] = []
-    if (jobTuning?.speed !== undefined) parts.push(`${jobTuning.speed}x speed`)
-    if (jobTuning?.gap_ms !== undefined) parts.push(`${jobTuning.gap_ms}ms turn gap`)
-    if (jobTuning?.emotion && jobTuning.emotion !== 'neutral') parts.push(`emotion: ${jobTuning.emotion}`)
-    if (jobTone && jobTone !== 'neutral') parts.push(`tone: ${jobTone}`)
-    if (jobExplicit) parts.push('explicit: on')
+    if (jobTuning?.speed !== undefined) parts.push(`سرعت ${jobTuning.speed}×`)
+    if (jobTuning?.gap_ms !== undefined) parts.push(`مکث ${jobTuning.gap_ms} میلی‌ثانیه`)
+    if (jobTuning?.emotion && jobTuning.emotion !== 'neutral') parts.push(`احساس: ${emotionName(jobTuning.emotion)}`)
+    if (jobTone && jobTone !== 'neutral') parts.push(`لحن: ${emotionName(jobTone)}`)
+    if (jobExplicit) parts.push('محتوای بزرگسالان')
     return parts.join(' · ')
   })
 
@@ -1018,7 +986,7 @@
       { name: 'creator', address: creatorAddr, split: creatorSplit },
       { name: 'source', address: sourceAddr, split: sourceSplit },
       { name: 'app', address: appAddr, split: appSplit }
-    ].filter((r) => !!r.address && r.split > 0)
+    ].filter((r) => !!r.address && Number.isFinite(r.split) && r.split > 0)
     if (raw.length === 0 && creatorAddr) raw.push({ name: 'creator', address: creatorAddr, split: 100 })
     if (raw.length === 0) return []
     // Normalize to 100 if sum !=100 (auto-balance like feed.xml does via presets)
@@ -1036,25 +1004,33 @@
     return raw.map((r, i) => ({ address: r.address, sats: satsAlloc[i] ?? 0, name: r.name, split: r.split }))
   }
 
-  async function payV4VSplits(totalSats: number, comment: string): Promise<void> {
+  async function payV4VSplits(totalSats: number, comment: string, active: () => boolean): Promise<void> {
     const recipients = buildV4VRecipients(totalSats)
     if (recipients.length === 0) throw new Error('no lightning address configured (set Creator/App address in settings)')
-    if (!hasAnyWallet()) throw new Error('no wallet connected (enable WebLN/Alby or set NWC)')
+    const eventId = jobId && /^[0-9a-f]{64}$/i.test(jobId) ? jobId : undefined
+    const invoices: string[] = []
     for (const r of recipients) {
       if (r.sats <= 0) continue
+      if (!active()) throw new Error('cancelled')
       const note = recipients.length > 1 ? `${comment} [${r.name} ${r.split}%]` : comment
-      await quickZap(r.address, r.sats, note, ['wss://relay.damus.io', 'wss://nos.lol'], undefined, jobId ?? undefined)
+      const { pr } = await prepareBoost(r.address, r.sats, note, undefined, undefined, eventId, { generatedNote: true })
+      if (invoices.some(inv => inv.toLowerCase() === pr.toLowerCase())) throw new Error('duplicate invoice')
+      invoices.push(pr)
     }
+    if (!invoices.length) throw new Error('no payable split')
+    for (const pr of invoices) await payWithWebLN(pr, active)
   }
 
   async function handleBoost(amount: number) {
-    if (boostBusy) return
+    if (boostBusy || zapOpen) return
+    const version = episodeVersion
+    const at = Math.round(time)
+    const id = jobId
     const sats = Math.max(1, Math.round(amount))
-    const rawNote = boostNote.trim()
-    const note = rawNote || `Boost ${sats} sats at ${fmt(time)}`
+    const note = `Boost ${sats} sats at ${fmt(time)}`
     // If no wallet or no recipients, fall back to full ZapModal (supports copy invoice)
     const recipients = buildV4VRecipients(sats)
-    const canPayDirect = recipients.length > 0 && hasAnyWallet()
+    const canPayDirect = recipients.length > 0 && hasWebLN()
     if (!canPayDirect) {
       zapInitialSats = sats
       zapInitialComment = note
@@ -1066,28 +1042,26 @@
     boostError = ''
     boostFeedback = ''
     try {
-      await payV4VSplits(sats, note)
-      streamingTotalSats += 0 // keep type
-      if (jobId) {
+      await payV4VSplits(sats, note, () => version === episodeVersion && id === jobId && !zapOpen)
+      if (id) {
         recordEpisodeBoost({
           id: `boost-${Date.now()}`,
-          episodeId: jobId,
+          episodeId: id,
           sats,
           comment: note,
-          timestampSeconds: Math.round(time),
+          timestampSeconds: at,
           createdAt: Date.now()
         })
+        if (id !== jobId) return
         // refresh local counters
         zappedSats = getEpisodeZappedSats(jobId)
         zapCount = getEpisodeZapCount(jobId)
       }
-      boostFeedback = `boosted ${sats} sats`
+      boostFeedback = `حمایت ${sats} ساتوشی`
       setTimeout(() => (boostFeedback = ''), 3000)
-    } catch (e) {
-      boostError = e instanceof Error ? e.message : String(e)
-      // On pay failure, offer modal as fallback so user can still copy invoice
-      // Keep error visible for 4s
-      setTimeout(() => (boostError = ''), 4000)
+    } catch {
+      stopStreaming()
+      boostError = 'حمایت ناقص است. پرداخت‌های احتمالی را در کیف پول بررسی کنید.'
     } finally {
       boostBusy = false
     }
@@ -1098,68 +1072,76 @@
   }
 
   function toggleStreamingSats() {
-    streamingSats = !streamingSats
-    if (streamingSats) {
-      startStreaming()
-    } else {
-      stopStreaming()
+    if (streamingSats) return stopStreaming()
+    if (boostBusy || zapOpen) return
+    boostFeedback = ''
+    boostError = ''
+    if (!buildV4VRecipients(streamingRate).length) {
+      boostError = 'set lightning addresses in settings to enable streaming'
+      return
     }
+    if (!hasWebLN()) {
+      boostError = 'connect WebLN to stream sats'
+      return
+    }
+    streamingTotalSats = 0
+    streamingSats = true
+    samplePlayback()
   }
 
-  function startStreaming() {
-    if (streamingInterval) clearInterval(streamingInterval)
-    if (!valueTip || (!valueTip.address && !valueTip.creatorAddress && !valueTip.appAddress && !valueTip.sourceAddress)) {
-      boostError = 'set lightning addresses in settings to enable streaming'
-      streamingSats = false
-      setTimeout(() => (boostError = ''), 4000)
+  function samplePlayback() {
+    if (!streamingSats || !audio || !playing || audio.paused || audio.seeking || audio.ended || boostBusy || zapOpen) {
+      sample = null
       return
     }
-    if (!hasAnyWallet()) {
-      boostError = 'connect WebLN (Alby) or NWC to stream sats'
-      streamingSats = false
-      setTimeout(() => (boostError = ''), 4000)
-      return
-    }
-    const satsPerMin = Math.max(1, Math.min(100, Math.round(streamingRate || getStreamSatsPerMin())))
-    streamingTotalSats = 0
-    async function sendOne() {
-      try {
-        await payV4VSplits(satsPerMin, `Stream ${satsPerMin} sats/min at ${fmt(time)}`)
-        streamingTotalSats += satsPerMin
-        if (jobId)
-          recordEpisodeBoost({
-            id: `boost-stream-${Date.now()}`,
-            episodeId: jobId,
-            sats: satsPerMin,
-            comment: `streaming ${satsPerMin} sats/min`,
-            timestampSeconds: Math.round(time),
-            createdAt: Date.now()
-          })
-        if (jobId) {
-          zappedSats = getEpisodeZappedSats(jobId)
-          zapCount = getEpisodeZapCount(jobId)
-        }
-      } catch {
-        // silent fail - stream continues; surface one-time error if needed
+    const previous = sample
+    sample = { clock: performance.now(), position: audio.currentTime }
+    if (!previous) return
+    const clock = sample.clock - previous.clock
+    const progress = (sample.position - previous.position) * 1000 / audio.playbackRate
+    // Discard jumps, stalls and long gaps rather than billing missed minutes.
+    if (clock <= 0 || clock > 5000 || progress <= 0 || progress > clock + 500) return
+    elapsed += Math.min(clock, progress)
+    if (elapsed < 60000) return
+    elapsed = 0
+    sample = null
+    void payMinute(Math.round(audio.currentTime))
+  }
+
+  async function payMinute(at: number) {
+    const session = streamSession, id = jobId, sats = streamingRate
+    const active = () => session === streamSession && id === jobId && streamingSats && playing &&
+      !!audio && !audio.paused && !audio.ended && !audio.seeking && !zapOpen
+    const note = `stream ${sats} sats/min at ${fmt(at)}`
+    boostBusy = true
+    boostFeedback = ''
+    try {
+      await payV4VSplits(sats, note, active)
+      if (id) recordEpisodeBoost({ id: `boost-stream-${Date.now()}`, episodeId: id, sats,
+        comment: note, timestampSeconds: at, createdAt: Date.now() })
+      if (session === streamSession) streamingTotalSats += sats
+      if (id && id === jobId) {
+        zappedSats = getEpisodeZappedSats(id)
+        zapCount = getEpisodeZapCount(id)
       }
+    } catch {
+      stopStreaming()
+      boostError = 'پرداخت پیوسته متوقف شد. کیف پول را بررسی کنید.'
+    } finally {
+      boostBusy = false
     }
-    // Pay immediately on toggle, then every 60s while playing
-    void sendOne()
-    streamingInterval = setInterval(() => {
-      if (!streamingSats || !playing) return
-      void sendOne()
-    }, 60000)
   }
 
   function stopStreaming() {
-    if (streamingInterval) {
-      clearInterval(streamingInterval)
-      streamingInterval = null
-    }
+    streamSession++
+    streamingSats = false
+    elapsed = 0
+    sample = null
   }
 
   function handleStreamingRateInput(val: string) {
     const n = Math.max(1, Math.min(100, Math.round(Number(val) || 10)))
+    if (streamingRate !== n) { elapsed = 0; sample = null }
     streamingRate = n
     setStreamSatsPerMin(n)
   }
@@ -1177,7 +1159,7 @@
       nostrPublishStatus = 'published'
     } catch (err) {
       nostrPublishStatus = 'failed'
-      nostrPublishError = err instanceof Error ? err.message : 'publish failed'
+      nostrPublishError = err instanceof Error ? err.message : 'انتشار ناموفق بود'
     } finally {
       nostrPublishBusy = false
     }
@@ -1256,14 +1238,11 @@
     } catch {}
   }
 
-  function handleClipAndBoost() {
-    if (sliceDraft) {
-      zapInitialSats = 100
-      zapInitialComment = `Clipped snippet: "${sliceDraft.textSnippet.slice(0, 50)}..."`
-      const t0 = lines[sliceDraft.turnStart]?.t0
-      zapTimestamp = typeof t0 === 'number' ? Math.round(t0) : Math.round(time)
-      zapOpen = true
-    }
+  function openCustomBoost() {
+    zapInitialSats = 500
+    zapInitialComment = ''
+    zapTimestamp = Math.round(time)
+    zapOpen = true
   }
 
   function getWordState(lineText: string, t0: number | undefined, nextT0: number | undefined, currentTime: number) {
@@ -1382,7 +1361,7 @@
       try {
         await navigator.share({
           title: clipLabel(clip),
-          text: `Clip from ${title || 'Vozonda'}`,
+          text: `برش از ${title || 'Vozonda'}`,
           url
         })
         return
@@ -1409,7 +1388,7 @@
           if (parsed > 3) {
             time = parsed
             if (audio) audio.currentTime = parsed
-            resumedHint = `resumed at ${fmt(parsed)}`
+            resumedHint = `ادامه از ${fmt(parsed)}`
             resumeTimer = setTimeout(() => (resumedHint = ''), 3500)
           }
         }
@@ -1623,8 +1602,8 @@
   <div class="mono meta">
     <div class="meta-left">
       {#if watchlistId}
-        <span class="mono badge-watchlist" title="Generated automatically from watchlist feed">
-          <Icon name="rss" size={11} /> watchlist
+        <span class="mono badge-watchlist" title="ساخت خودکار از خوراک">
+          <Icon name="rss" size={11} /> پایش خوراک‌ها
         </span>
       {/if}
       <span class="meta-date">{dateLabel}</span>
@@ -1637,22 +1616,22 @@
           class="meta-boost-pill meta-boost-primary"
           onclick={() => triggerQuickZap(100)}
           disabled={boostBusy}
-          aria-label="Boost 100 sats"
-          title="1-click boost 100 sats via WebLN/NWC with splits"
+          aria-label="حمایت با ۱۰۰ ساتوشی"
+          title="حمایت ۱۰۰ ساتوشی از طریق WebLN"
         >
-          <Icon name="zap" size={11} /> +100 sats
+          <Icon name="zap" size={11} /> ۱۰۰ ساتوشی
         </button>
         <button
           type="button"
           class="meta-boost-pill meta-boost-more"
-          onclick={() => (zapOpen = true)}
-          title="Open boost modal with custom amount, recipient splits and NIP-57 receipt"
-          aria-label="Custom boost"
+          onclick={openCustomBoost}
+          title="بررسی مبلغ دلخواه برای حمایت"
+          aria-label="حمایت دلخواه"
         >
-          boost...
+          حمایت…
         </button>
         {#if boostBusy}
-          <span class="meta-boost-status" role="status" aria-live="polite">paying...</span>
+          <span class="meta-boost-status" role="status" aria-live="polite">در حال پرداخت…</span>
         {:else if boostFeedback}
           <span class="meta-boost-status ok" role="status" aria-live="polite">{boostFeedback}</span>
         {:else if boostError}
@@ -1677,7 +1656,7 @@
     <div class="player-inner">
       <div class="player-main">
         <div class="player-top-row">
-          <button class="play" onclick={toggle} aria-label={playing ? 'Pause' : 'Play'}>
+          <button class="play" onclick={toggle} aria-label={playing ? 'مکث' : 'پخش'}>
             <Icon name={playing ? 'pausebars' : 'playtri'} size={20} />
           </button>
           <div class="player-meta-block mono">
@@ -1699,14 +1678,14 @@
         </div>
 
         <div class="player-controls mono">
-          <span class="time">{fmt(time)} / {fmt(Math.round(dur))}</span>
+          <span class="time" dir="ltr">{fmt(time)} / {fmt(Math.round(dur))}</span>
           <div class="player-controls-right">
             {#if sleepMode !== 'off' && sleepRemaining > 0}
               <button
                 type="button"
                 class="sleep-indicator"
                 onclick={() => (showPlayerMenu = true)}
-                title="Sleep timer active. Click to adjust."
+                title="زمان‌سنج خواب فعال است؛ برای تنظیم کلیک کنید."
               >
                 <Icon name="moon" size={11} /> {fmtSleep(sleepRemaining)}
               </button>
@@ -1715,8 +1694,8 @@
               type="button"
               class="speed-btn"
               onclick={cycleSpeed}
-              title="Playback speed (click to cycle, shortcut: s)"
-              aria-label={`Playback speed ${currentSpeed}x`}
+              title="سرعت پخش (میان‌بر: S)"
+              aria-label={`سرعت پخش ${currentSpeed}x`}
             >
               {currentSpeed}x
             </button>
@@ -1725,11 +1704,11 @@
               class="opt-btn"
               class:open={showPlayerMenu}
               onclick={() => (showPlayerMenu = !showPlayerMenu)}
-              title="Player and transcript options"
-              aria-label="Player and transcript options"
+              title="تنظیمات پخش و متن"
+              aria-label="گزینه‌ها، تنظیمات پخش و متن"
               aria-expanded={showPlayerMenu}
             >
-              <Icon name="sliders" size={13} /> <span>options</span>
+              <Icon name="sliders" size={13} /> <span>گزینه‌ها</span>
             </button>
           </div>
         </div>
@@ -1739,7 +1718,7 @@
         <div class="player-cover">
           <img
             src={coverSrc}
-            alt="Episode cover"
+            alt="جلد قسمت"
             class="cover-art"
             onerror={() => (imageFailed = true)}
           />
@@ -1748,10 +1727,10 @@
     </div>
 
     {#if showPlayerMenu}
-      <div class="player-menu mono" role="region" aria-label="Player and transcript options">
-        <div class="menu-sec-title">// playback</div>
+      <div class="player-menu mono" role="region" aria-label="گزینه‌ها، تنظیمات پخش و متن">
+        <div class="menu-sec-title">پخش</div>
         <div class="menu-row">
-          <span class="menu-lab">speed</span>
+          <span class="menu-lab">سرعت</span>
           <div class="menu-chips">
             {#each SPEEDS as spd}
               <button
@@ -1766,7 +1745,7 @@
           </div>
         </div>
         <div class="menu-row">
-          <span class="menu-lab">jump</span>
+          <span class="menu-lab">پرش</span>
           <div class="menu-chips">
             <button type="button" class="menu-chip" onclick={() => jump(-15)}>
               <Icon name="rewind" size={12} /> -15s
@@ -1777,7 +1756,7 @@
           </div>
         </div>
         <div class="menu-row">
-          <span class="menu-lab">sleep</span>
+          <span class="menu-lab">خواب</span>
           <div class="menu-chips">
             {#each ['off', '15', '30', '45', 'end'] as const as sm}
               <button
@@ -1786,7 +1765,7 @@
                 class:active={sleepMode === sm}
                 onclick={() => setSleepTimer(sm)}
               >
-                {sm === 'off' ? 'off' : sm === 'end' ? 'end' : `${sm}m`}
+                {sm === 'off' ? 'خاموش' : sm === 'end' ? 'پایان' : `${sm} دقیقه`}
               </button>
             {/each}
             {#if sleepMode !== 'off' && sleepRemaining > 0}
@@ -1795,9 +1774,9 @@
           </div>
         </div>
 
-        <div class="menu-sec-title">// transcript</div>
+        <div class="menu-sec-title">متن</div>
         <div class="menu-row">
-          <span class="menu-lab">karaoke</span>
+          <span class="menu-lab">همگام‌سازی واژه‌ها</span>
           <div class="menu-chips">
             <button
               type="button"
@@ -1806,7 +1785,7 @@
               onclick={() => setKaraoke(true)}
               aria-pressed={karaokeEnabled}
             >
-              on
+              برای
             </button>
             <button
               type="button"
@@ -1815,15 +1794,15 @@
               onclick={() => setKaraoke(false)}
               aria-pressed={!karaokeEnabled}
             >
-              off
+              خاموش
             </button>
-            <span class="menu-hint">real-time word follow</span>
+            <span class="menu-hint">دنبال کردن واژه‌ها هنگام پخش</span>
           </div>
         </div>
 
         {#if isDigestEpisode || (chapters && chapters.length > 1)}
           <div class="menu-row">
-            <span class="menu-lab">chapters</span>
+            <span class="menu-lab">فصل‌ها</span>
             <div class="menu-chips">
               <button
                 type="button"
@@ -1832,7 +1811,7 @@
                 onclick={() => setChapterBreaks(true)}
                 aria-pressed={chapterBreaksEnabled}
               >
-                on
+                برای
               </button>
               <button
                 type="button"
@@ -1841,15 +1820,15 @@
                 onclick={() => setChapterBreaks(false)}
                 aria-pressed={!chapterBreaksEnabled}
               >
-                off
+                خاموش
               </button>
-              <span class="menu-hint">section headers in text</span>
+              <span class="menu-hint">عنوان بخش‌ها در متن</span>
             </div>
           </div>
         {/if}
 
         <div class="menu-row">
-          <span class="menu-lab">autoscroll</span>
+          <span class="menu-lab">پیمایش خودکار</span>
           <div class="menu-chips">
             <button
               type="button"
@@ -1858,7 +1837,7 @@
               onclick={() => setAutoscroll(true)}
               aria-pressed={autoscrollEnabled}
             >
-              follow
+              دنبال کردن
             </button>
             <button
               type="button"
@@ -1867,14 +1846,14 @@
               onclick={() => setAutoscroll(false)}
               aria-pressed={!autoscrollEnabled}
             >
-              free
+              آزاد
             </button>
-            <span class="menu-hint">keep current turn in view</span>
+            <span class="menu-hint">نمایش بخش در حال پخش</span>
           </div>
         </div>
 
         <div class="menu-row">
-          <span class="menu-lab">text size</span>
+          <span class="menu-lab">اندازهٔ متن</span>
           <div class="menu-chips">
             {#each ['normal', 'large', 'compact'] as const as sz}
               <button
@@ -1883,32 +1862,32 @@
                 class:active={textSize === sz}
                 onclick={() => setTextSize(sz)}
               >
-                {sz}
+                {sz === 'large' ? 'درشت' : sz === 'compact' ? 'فشرده' : 'معمولی'}
               </button>
             {/each}
           </div>
         </div>
 
-        <div class="menu-sec-title">// more</div>
+        <div class="menu-sec-title">بیشتر</div>
         <div class="menu-row">
-          <span class="menu-lab">specs</span>
+          <span class="menu-lab">مشخصات</span>
           <div class="menu-chips">
             <button
               type="button"
               class="menu-chip"
               onclick={() => { showPlayerMenu = false; activeTab = 'facts' }}
-              title="Jump to episode facts, downloads, models, and provenance"
+              title="جزئیات، دریافت فایل، مدل‌ها و زمان‌بندی"
             >
-              <Icon name="info" size={12} /> view episode facts
+              <Icon name="info" size={12} /> مشاهدهٔ مشخصات قسمت
             </button>
-            <span class="menu-hint">downloads, models, timing & remix</span>
+            <span class="menu-hint">دریافت، مدل‌ها، زمان‌بندی و بازسازی</span>
           </div>
         </div>
 
         <div class="menu-row shortcuts">
-          <span class="menu-lab">shortcuts</span>
+          <span class="menu-lab">میان‌برها</span>
           <span class="menu-hint">
-            <kbd>Space</kbd> play · <kbd>s</kbd> speed · <kbd>←</kbd><kbd>→</kbd> 5s seek · <kbd>↑</kbd><kbd>↓</kbd> turn · <kbd>j</kbd><kbd>k</kbd> episode
+            <kbd>کلید فاصله</kbd> پخش · <kbd>s</kbd> سرعت · <kbd>←</kbd><kbd>→</kbd> پرش ۵ ثانیه · <kbd>↑</kbd><kbd>↓</kbd> نوبت · <kbd>j</kbd><kbd>k</kbd> قسمت
           </span>
         </div>
       </div>
@@ -1920,28 +1899,29 @@
     aria-valuenow={dur > 0 ? Math.round((time / dur) * 100) : 0}
     aria-valuemin={0}
     aria-valuemax={100}
-    aria-label="Playback position"
-    aria-valuetext={`${fmt(time)} of ${fmt(Math.round(dur))}`}
+    aria-label="موقعیت پخش"
+    aria-valuetext={`${fmt(time)} از ${fmt(Math.round(dur))}`}
     class="sr-only"
   >
-    {fmt(time)} of {fmt(Math.round(dur))}
+    {fmt(time)} از {fmt(Math.round(dur))}
   </div>
 
-  <div class="v4v-quick-strip mono" aria-label="Value for Value Boosts">
+  <div class="v4v-quick-strip mono" aria-label="حمایت از سازنده">
     {#if boostVariant === 'strip'}
       <div class="v4v-boost-actions">
-        <span class="v4v-lab"><Icon name="zap" size={12} /> boost:</span>
-        <button type="button" class="v4v-pill v4v-pill-primary" onclick={() => triggerQuickZap(100)} disabled={boostBusy} aria-label="Boost 100 sats" title="1-click boost 100 sats via WebLN/NWC with splits">
-          <Icon name="zap" size={11} /> +100 sats
+        <span class="v4v-lab"><Icon name="zap" size={12} /> حمایت:</span>
+        <button type="button" class="v4v-pill" onclick={() => triggerQuickZap(50)} disabled={boostBusy} aria-label="حمایت ۵۰ ساتوشی">۵۰ ساتوشی</button>
+        <button type="button" class="v4v-pill v4v-pill-primary" onclick={() => triggerQuickZap(100)} disabled={boostBusy} aria-label="حمایت با ۱۰۰ ساتوشی" title="حمایت ۱۰۰ ساتوشی از طریق WebLN">
+          <Icon name="zap" size={11} /> ۱۰۰ ساتوشی
         </button>
-        <button type="button" class="v4v-pill" onclick={() => triggerQuickZap(500)} disabled={boostBusy} aria-label="Boost 500 sats" title="1-click boost 500 sats via WebLN/NWC with splits">
+        <button type="button" class="v4v-pill" onclick={() => triggerQuickZap(500)} disabled={boostBusy} aria-label="حمایت ۵۰۰ ساتوشی" title="حمایت ۵۰۰ ساتوشی با تقسیم مبلغ">
           +500
         </button>
-        <button type="button" class="v4v-pill v4v-custom-btn" onclick={() => (zapOpen = true)} title="Open boost modal with custom amount, recipient splits and NIP-57 receipt">
-          <Icon name="zap" size={11} /> <span>boost...</span>
+        <button type="button" class="v4v-pill v4v-custom-btn" onclick={openCustomBoost} title="بررسی مبلغ دلخواه برای حمایت">
+          <Icon name="zap" size={11} /> <span>حمایت…</span>
         </button>
         {#if boostBusy}
-          <span class="v4v-feedback mono" role="status" aria-live="polite">paying...</span>
+          <span class="v4v-feedback mono" role="status" aria-live="polite">در حال پرداخت…</span>
         {:else if boostFeedback}
           <span class="v4v-feedback mono ok" role="status" aria-live="polite">{boostFeedback}</span>
         {:else if boostError}
@@ -1956,20 +1936,20 @@
         class="v4v-stream-toggle"
         class:active={streamingSats}
         onclick={toggleStreamingSats}
-        title="Stream sats per minute while listening via WebLN/NWC across splits"
+        title="پرداخت با WebLN پس از هر دقیقه شنیدن"
         aria-pressed={streamingSats}
       >
-        <span>stream:</span>
+        <span>پرداخت پیوسته:</span>
         {#if streamingSats}
-          <Icon name="zap" size={11} /> <span>on ({streamingTotalSats > 0 ? `${streamingTotalSats} sats` : `${streamingRate} sats/m`})</span>
+          <Icon name="zap" size={11} /> <span>روشن ({streamingTotalSats > 0 ? `${streamingTotalSats} ساتوشی` : `${streamingRate} ساتوشی در دقیقه`})</span>
         {:else}
-          <span>off</span>
+          <span>خاموش</span>
         {/if}
       </button>
 
       {#if showStreamRate || streamingSats}
-        <div class="v4v-rate-popover" role="region" aria-label="Stream rate configuration">
-          <label class="v4v-rate-label mono" for="stream-rate">rate</label>
+        <div class="v4v-rate-popover" role="region" aria-label="تنظیم نرخ پرداخت">
+          <label class="v4v-rate-label mono" for="stream-rate">نرخ</label>
           <input
             id="stream-rate"
             type="number"
@@ -1978,16 +1958,16 @@
             max="100"
             value={streamingRate}
             oninput={(e) => handleStreamingRateInput(e.currentTarget.value)}
-            aria-label="Streaming sats per minute"
-            title="Sats per minute for streaming while playing"
+            aria-label="ساتوشی در دقیقه"
+            title="مبلغ هر دقیقه پخش"
           />
-          <span class="v4v-rate-suffix mono">sats/m</span>
+          <span class="v4v-rate-suffix mono">ساتوشی در دقیقه</span>
           <button
             type="button"
             class="v4v-rate-close"
             onclick={() => (showStreamRate = false)}
-            aria-label="Close rate setting"
-            title="Close rate setting"
+            aria-label="بستن تنظیم نرخ"
+            title="بستن تنظیم نرخ"
           >
             ✕
           </button>
@@ -1997,17 +1977,17 @@
           type="button"
           class="v4v-rate-btn"
           onclick={() => (showStreamRate = true)}
-          title="Configure streaming sats per minute rate"
-          aria-label="Configure stream rate"
+          title="تنظیم مبلغ در دقیقه"
+          aria-label={`تنظیم نرخ: ${streamingRate} در دقیقه`}
         >
-          <span>{streamingRate}/m</span>
+          <span>{streamingRate} در دقیقه</span>
         </button>
       {/if}
     </div>
   </div>
 
   <div class="mode-switch-strip mono">
-    <div class="seg" role="tablist" aria-label="Episode navigation">
+    <div class="seg" role="tablist" aria-label="بخش‌های قسمت">
       <button
         type="button"
         role="tab"
@@ -2023,9 +2003,9 @@
             if (next) { next.focus(); next.click() }
           }
         }}
-        title="Waveform and synchronized transcript"
+        title="موج صدا و متن همگام"
       >
-        <Icon name="file-text" size={13} /> <span>transcript</span>
+        <Icon name="file-text" size={13} /> <span>متن</span>
       </button>
 
       <button
@@ -2047,9 +2027,9 @@
             if (prev) { prev.focus(); prev.click() }
           }
         }}
-        title="Episode chapters and timestamps"
+        title="فصل‌ها و زمان شروع"
       >
-        <Icon name="layers" size={13} /> <span>chapters</span>
+        <Icon name="layers" size={13} /> <span>فصل‌ها</span>
         {#if chapterMarks.length > 0}
           <span class="mode-count">{chapterMarks.length}</span>
         {/if}
@@ -2074,9 +2054,9 @@
             if (prev) { prev.focus(); prev.click() }
           }
         }}
-        title="Executive summary and key insights (60s reader)"
+        title="خلاصه و نکات مهم"
       >
-        <Icon name="book" size={13} /> <span>takeaways</span>
+        <Icon name="book" size={13} /> <span>نکات کلیدی</span>
         {#if keyTakeaways && keyTakeaways.length > 0}
           <span class="mode-count">{keyTakeaways.length}</span>
         {/if}
@@ -2101,9 +2081,9 @@
             if (prev) { prev.focus(); prev.click() }
           }
         }}
-        title="Community highlights on Nostr (NIP-84)"
+        title="برگزیده‌های نوستر"
       >
-        <Icon name="highlighter" size={13} /> <span>highlights</span>
+        <Icon name="highlighter" size={13} /> <span>برگزیده‌ها</span>
         {#if highlightCount > 0}
           <span class="mode-count">{highlightCount}</span>
         {/if}
@@ -2129,9 +2109,9 @@
               if (prev) { prev.focus(); prev.click() }
             }
           }}
-          title="Audio snippet clips"
+          title="برش‌های صوتی"
         >
-          <Icon name="slice" size={13} /> <span>clips</span>
+          <Icon name="slice" size={13} /> <span>برش‌ها</span>
           {#if clips.length > 0}
             <span class="mode-count">{clips.length}</span>
           {/if}
@@ -2154,9 +2134,9 @@
             if (prev) { prev.focus(); prev.click() }
           }
         }}
-        title="Episode provenance, voice cast, and technical facts"
+        title="منابع، گویندگان و جزئیات فنی"
       >
-        <Icon name="info" size={13} /> <span>facts</span>
+        <Icon name="info" size={13} /> <span>مشخصات</span>
       </button>
     </div>
   </div>
@@ -2171,20 +2151,20 @@
     {#if sliceDraft && slicePreviewMeta}
       <div class="slice-banner mono">
         <span class="slice-banner-info">
-          <Icon name="slice" size={12} /> turns {sliceDraft.turnStart + 1}-{sliceDraft.turnEnd + 1} ({sliceDraft.turnEnd - sliceDraft.turnStart + 1} turns · ~{Math.round(slicePreviewMeta.duration)}s)
+          <Icon name="slice" size={12} /> نوبت {sliceDraft.turnStart + 1}-{sliceDraft.turnEnd + 1} ({sliceDraft.turnEnd - sliceDraft.turnStart + 1} نوبت · حدود{Math.round(slicePreviewMeta.duration)}s)
         </span>
         <div class="slice-banner-actions">
-          <button type="button" class="chip slice-preview-play" onclick={handlePreviewSlice} title="Play preview in main audio">
-            <Icon name={slicePreviewPlaying ? 'pausebars' : 'playtri'} size={11} /> {slicePreviewPlaying ? 'playing…' : 'preview'}
+          <button type="button" class="chip slice-preview-play" onclick={handlePreviewSlice} title="پخش نمونه در صوت اصلی">
+            <Icon name={slicePreviewPlaying ? 'pausebars' : 'playtri'} size={11} /> {slicePreviewPlaying ? 'در حال پخش…' : 'پیش‌نمایش'}
           </button>
-          <button type="button" class="chip slice-create-action" onclick={handleCreateSlice} disabled={clipBusy}>
-            <Icon name="slice" size={11} /> create clip
+          <button type="button" class="chip slice-create-action" onclick={() => handleCreateSlice()} disabled={clipBusy}>
+            <Icon name="slice" size={11} /> ساخت برش
           </button>
           <button type="button" class="chip" onclick={() => (activeTab = 'clips')}>
-            view in clips tab
+            مشاهده در برش‌ها
           </button>
           <button type="button" class="chip" onclick={() => { sliceDraft = null; clipError = ''; if (slicePreviewTimer) clearTimeout(slicePreviewTimer); slicePreviewPlaying = false }}>
-            cancel
+            انصراف
           </button>
         </div>
       </div>
@@ -2202,9 +2182,9 @@
     >
 
     {#if chapterBreaksEnabled && groupedTranscript}
-      <ol class="transcript" class:text-large={textSize === 'large'} class:text-compact={textSize === 'compact'} aria-label="Episode transcript">
+      <ol class="transcript" class:text-large={textSize === 'large'} class:text-compact={textSize === 'compact'} aria-label="متن قسمت">
         {#each groupedTranscript as sec (sec.header)}
-          <li class="section-head mono" aria-label={`Section ${sec.header}`}>
+          <li class="section-head mono" aria-label={`بخش ${sec.header}`}>
             {sec.header}
           </li>
           {#each sec.lines as line, localIdx (sec.globalIdxs[localIdx])}
@@ -2226,8 +2206,8 @@
                     class="speaker-btn speaker mono"
                     onclick={() => seekTo(line.t0)}
                     disabled={line.t0 === undefined}
-                    title={`Jump to ${fmt(line.t0 ?? 0)}`}
-                    aria-label={`Seek to ${fmt(line.t0 ?? 0)}: ${labelFor(line)}`}
+                    title={`پخش از ${fmt(line.t0 ?? 0)}`}
+                    aria-label={`پخش از ${fmt(line.t0 ?? 0)}: ${labelFor(line)}`}
                   >
                     {labelFor(line)}
                   </button>
@@ -2253,12 +2233,12 @@
                   class="quote-btn"
                   class:copied={copiedTurnIdx === globalIdx}
                   onclick={(e) => copyTurnLink(e, line, globalIdx)}
-                  title="Copy shareable link to this quote"
-                  aria-label={`Copy quote link for ${labelFor(line)}`}
+                  title="کپی پیوند نقل‌قول"
+                  aria-label={`کپی پیوند نقل‌قول از ${labelFor(line)}`}
                 >
                   <Icon name="link" size={12} />
                   {#if copiedTurnIdx === globalIdx}
-                    <span class="copied-tag mono">copied!</span>
+                    <span class="copied-tag mono">کپی شد</span>
                   {/if}
                 </button>
                 <button
@@ -2266,8 +2246,8 @@
                   class="slice-handle"
                   class:active={inSlice}
                   onclick={() => handleTurnSliceClick(globalIdx)}
-                  title={inSlice ? 'Remove from clip selection' : `Slice from turn ${globalIdx}`}
-                  aria-label={inSlice ? `Remove turn ${globalIdx} from clip` : `Select turn ${globalIdx} for clip`}
+                  title={inSlice ? 'خروج از انتخاب برش' : `برش از نوبت ${globalIdx}`}
+                  aria-label={inSlice ? `حذف نوبت ${globalIdx} از برش` : `انتخاب نوبت ${globalIdx} برای برش`}
                   aria-pressed={inSlice}
                 >
                   <Icon name="slice" size={12} />
@@ -2278,7 +2258,7 @@
         {/each}
       </ol>
     {:else}
-      <ol class="transcript" class:text-large={textSize === 'large'} class:text-compact={textSize === 'compact'} aria-label="Episode transcript">
+      <ol class="transcript" class:text-large={textSize === 'large'} class:text-compact={textSize === 'compact'} aria-label="متن قسمت">
         {#each lines as line, i (i)}
           {@const inSliceElse = sliceDraft !== null && i >= sliceDraft.turnStart && i <= sliceDraft.turnEnd}
           <li
@@ -2297,8 +2277,8 @@
                   class="speaker-btn speaker mono"
                   onclick={() => seekTo(line.t0)}
                   disabled={line.t0 === undefined}
-                  title={`Jump to ${fmt(line.t0 ?? 0)}`}
-                  aria-label={`Seek to ${fmt(line.t0 ?? 0)}: ${labelFor(line)}`}
+                  title={`پخش از ${fmt(line.t0 ?? 0)}`}
+                  aria-label={`پخش از ${fmt(line.t0 ?? 0)}: ${labelFor(line)}`}
                 >
                   {labelFor(line)}
                 </button>
@@ -2324,12 +2304,12 @@
                 class="quote-btn"
                 class:copied={copiedTurnIdx === i}
                 onclick={(e) => copyTurnLink(e, line, i)}
-                title="Copy shareable link to this quote"
-                aria-label={`Copy quote link for ${labelFor(line)}`}
+                title="کپی پیوند نقل‌قول"
+                aria-label={`کپی پیوند نقل‌قول از ${labelFor(line)}`}
               >
                 <Icon name="link" size={12} />
                 {#if copiedTurnIdx === i}
-                  <span class="copied-tag mono">copied!</span>
+                  <span class="copied-tag mono">کپی شد</span>
                 {/if}
               </button>
               <button
@@ -2337,8 +2317,8 @@
                 class="slice-handle"
                 class:active={inSliceElse}
                 onclick={() => handleTurnSliceClick(i)}
-                title={inSliceElse ? 'Remove from clip selection' : `Slice from turn ${i}`}
-                aria-label={inSliceElse ? `Remove turn ${i} from clip` : `Select turn ${i} for clip`}
+                title={inSliceElse ? 'خروج از انتخاب برش' : `برش از نوبت ${i}`}
+                aria-label={inSliceElse ? `حذف نوبت ${i} از برش` : `انتخاب نوبت ${i} برای برش`}
                 aria-pressed={inSliceElse}
               >
                 <Icon name="slice" size={12} />
@@ -2359,7 +2339,7 @@
     hidden={activeTab !== 'chapters'}
   >
     {#if chapterMarks.length > 0}
-      <nav class="chapters" aria-label="Episode chapters">
+      <nav class="chapters" aria-label="فصل‌های قسمت">
         <ol class="ch-list">
           {#each chapterMarks as c, idx (c.index)}
             {@const nextC = chapterMarks[idx + 1]}
@@ -2385,8 +2365,8 @@
     {:else}
       <div class="tab-empty-state mono">
         <div class="empty-icon"><Icon name="layers" size={22} /></div>
-        <p class="empty-title">no chapters recorded for this episode</p>
-        <p class="empty-sub">Chapters are automatically generated when podcast:chapters metadata or structured topics are present.</p>
+        <p class="empty-title">این قسمت فصل‌بندی ندارد.</p>
+        <p class="empty-sub">فصل‌ها هنگام ساخت قسمت به‌صورت خودکار تهیه می‌شوند.</p>
       </div>
     {/if}
   </div>
@@ -2398,21 +2378,21 @@
     class="tab-panel tab-panel-takeaways"
     hidden={activeTab !== 'takeaways'}
   >
-    <section class="takeaways-view" aria-label="Executive Summary and Key Takeaways">
+    <section class="takeaways-view" aria-label="خلاصه و نکات کلیدی">
       {#if executiveSummary}
         <div class="exec-summary-card">
           <div class="exec-head mono">
-            <span class="exec-tag"><Icon name="sparkles" size={13} /> Executive Summary (TL;DR)</span>
+            <span class="exec-tag"><Icon name="sparkles" size={13} /> خلاصهٔ کوتاه</span>
             <div class="exec-actions">
-              <button type="button" class="exec-btn" onclick={copySummaryMarkdown} title="Copy executive summary as Markdown" aria-label="Copy executive summary as Markdown">
-                <Icon name="copy" size={12} /> {copiedSummary ? 'Copied!' : 'Copy Markdown'}
+              <button type="button" class="exec-btn" onclick={copySummaryMarkdown} title="کپی خلاصه به‌صورت مارک‌داون" aria-label="کپی خلاصه به‌صورت مارک‌داون">
+                <Icon name="copy" size={12} /> {copiedSummary ? 'کپی شد' : 'کپی مارک‌داون'}
               </button>
-              <button type="button" class="exec-btn" onclick={shareNostrDraft} title="Draft a Nostr note with takeaways" aria-label="Share takeaways to Nostr (copy note draft)">
-                <Icon name="share" size={12} /> Share to Nostr
+              <button type="button" class="exec-btn" onclick={shareNostrDraft} title="تهیهٔ پیش‌نویس برای نوستر" aria-label="کپی پیش‌نویس نکات مهم برای نوستر">
+                <Icon name="share" size={12} /> اشتراک در نوستر
               </button>
             </div>
           </div>
-          <p class="exec-text">{executiveSummary}</p>
+          <p class="exec-text" dir="auto">{executiveSummary}</p>
           {#if executiveQuote}
             <div class="exec-quote-row mono">
               <button
@@ -2420,19 +2400,19 @@
                 class="quote-toggle"
                 onclick={() => (showExecQuote = !showExecQuote)}
                 aria-expanded={showExecQuote}
-                aria-label="Show or hide source quote for executive summary"
+                aria-label="نمایش یا پنهان کردن نقل‌قول منبع"
               >
-                <span class="arrow">{showExecQuote ? '▾' : '▸'}</span> source
+                <span class="arrow">{showExecQuote ? '▾' : '▸'}</span> منبع
               </button>
               {#if showExecQuote}
-                <blockquote class="source-quote">"{executiveQuote}"</blockquote>
+                <blockquote class="source-quote" dir="auto">"{executiveQuote}"</blockquote>
               {/if}
             </div>
           {/if}
           {#if factualityScore !== null && factualityScore !== undefined}
-            <div class="factuality-badge mono" title="Factuality score: verified source quotes / total">
-              <span class="fact-label">grounded</span>
-              <span class="fact-score" class:fact-low={factualityScore < 0.85}>{Math.round(factualityScore * 100)}% verified</span>
+            <div class="factuality-badge mono" title="نسبت نقل‌قول‌های تأییدشده به کل نقل‌قول‌ها">
+              <span class="fact-label">مستند</span>
+              <span class="fact-score" class:fact-low={factualityScore < 0.85}>{Math.round(factualityScore * 100)}٪ تأییدشده</span>
             </div>
           {/if}
         </div>
@@ -2440,7 +2420,7 @@
 
       {#if keyTakeaways && keyTakeaways.length > 0}
         <div class="takeaways-list" role="list">
-          {#each keyTakeaways as tk, idx (tk.id ?? idx)}
+          {#each keyTakeaways as tk, idx (`${idx}:${tk.id}`)}
             {@const isExpanded = expandedQuotes.has(idx)}
             <div class="takeaway-card" role="listitem">
               <div class="tk-header">
@@ -2448,14 +2428,14 @@
                   type="button"
                   class="tk-jump-btn mono"
                   onclick={() => seekTakeaway(tk, idx)}
-                  title={`Jump to ${tk.time_formatted || '00:00'} where co-hosts debate this takeaway`}
-                  aria-label={`Seek to ${tk.time_formatted || '00:00'}: ${tk.title}`}
+                  title={`پخش از ${tk.time_formatted || '00:00'}، بحث دربارهٔ این نکته`}
+                  aria-label={`پخش از ${tk.time_formatted || '00:00'}: ${tk.title}`}
                 >
                   <span aria-hidden="true">[ ▶ {tk.time_formatted || '00:00'} ]</span><span class="sr-only"> {tk.time_formatted || '00:00'}</span>
                 </button>
-                <h3 class="tk-title">{tk.title}</h3>
+                <h3 class="tk-title" dir="auto">{tk.title}</h3>
               </div>
-              <p class="tk-body">{tk.text}</p>
+              <p class="tk-body" dir="auto">{tk.text}</p>
               {#if tk.source_quote}
                 <div class="tk-quote-row mono">
                   <button
@@ -2468,12 +2448,12 @@
                       expandedQuotes = next
                     }}
                     aria-expanded={isExpanded}
-                    aria-label={`Show or hide source quote for ${tk.title}`}
+                    aria-label={`نمایش یا پنهان کردن منبع ${tk.title}`}
                   >
-                    <span class="arrow">{isExpanded ? '▾' : '▸'}</span> source
+                    <span class="arrow">{isExpanded ? '▾' : '▸'}</span> منبع
                   </button>
                   {#if isExpanded}
-                    <blockquote class="source-quote">"{tk.source_quote}"</blockquote>
+                    <blockquote class="source-quote" dir="auto">"{tk.source_quote}"</blockquote>
                   {/if}
                 </div>
               {/if}
@@ -2483,8 +2463,8 @@
       {:else if !executiveSummary}
         <div class="tab-empty-state mono">
           <div class="empty-icon"><Icon name="book" size={22} /></div>
-          <p class="empty-title">no key takeaways extracted yet</p>
-          <p class="empty-sub">Key takeaways and executive insights are generated during audio overview synthesis.</p>
+          <p class="empty-title">هنوز نکته‌ای استخراج نشده است.</p>
+          <p class="empty-sub">نکات مهم هنگام ساخت قسمت استخراج می‌شوند.</p>
         </div>
       {/if}
     </section>
@@ -2500,29 +2480,29 @@
     <div class="tab-kicker-banner">
       <span class="kicker-lead">
         <Icon name="highlighter" size={13} />
-        <span>highlight tip: select any phrase in the <strong>transcript</strong> tab to create and sign a Nostr (NIP-84) quote</span>
+        <span>عبارتی را در زبانهٔ <strong>متن</strong> انتخاب و در نوستر امضا کنید.</span>
       </span>
       {#if highlightsList.length > 0}
         <button
           type="button"
           class="kicker-action-btn mono"
           onclick={() => (highlightOpen = true)}
-          title="Open full highlights modal with social filter"
+          title="باز کردن پنجرهٔ برگزیده‌ها"
         >
-          <Icon name="sliders" size={11} /> <span>modal view</span>
+          <Icon name="sliders" size={11} /> <span>نمایش در پنجره</span>
         </button>
       {/if}
     </div>
 
     {#if highlightsList.length > 0}
-      <div class="hl-filter-bar mono" role="group" aria-label="Highlight categories">
+      <div class="hl-filter-bar mono" role="group" aria-label="دسته‌های برگزیده">
         <button
           type="button"
           class="hl-filter-chip"
           class:active={hlFilter === 'all'}
           onclick={() => (hlFilter = 'all')}
         >
-          all ({hlCounts.all})
+          همه ({hlCounts.all})
         </button>
         {#if hlCounts.user > 0}
           <button
@@ -2531,7 +2511,7 @@
             class:active={hlFilter === 'user'}
             onclick={() => (hlFilter = 'user')}
           >
-            <span class="hl-dot hl-dot-user"></span> you ({hlCounts.user})
+            <span class="hl-dot hl-dot-user"></span> شما ({hlCounts.user})
           </button>
         {/if}
         {#if hlCounts.friend > 0}
@@ -2541,7 +2521,7 @@
             class:active={hlFilter === 'friend'}
             onclick={() => (hlFilter = 'friend')}
           >
-            <span class="hl-dot hl-dot-friend"></span> friends ({hlCounts.friend})
+            <span class="hl-dot hl-dot-friend"></span> دوستان ({hlCounts.friend})
           </button>
         {/if}
         <button
@@ -2550,11 +2530,11 @@
           class:active={hlFilter === 'global'}
           onclick={() => (hlFilter = 'global')}
         >
-          <span class="hl-dot hl-dot-global"></span> global ({hlCounts.global})
+          <span class="hl-dot hl-dot-global"></span> همه ({hlCounts.global})
         </button>
       </div>
 
-      <div class="hl-list" role="feed" aria-label="Episode highlights list">
+      <div class="hl-list" role="feed" aria-label="فهرست برگزیده‌های قسمت">
         {#each filteredHighlights as h, idx (h.id || idx)}
           {@const cat = categorizeHighlight(h, userPubkey, new Set())}
           <article class="hl-item hl-item-{cat}">
@@ -2562,7 +2542,7 @@
               <div class="hl-author-group">
                 <span class="hl-badge hl-badge-{cat}">{cat}</span>
                 {#if h.pubkey}
-                  <span class="hl-author" title={h.pubkey}>by {shortNpub(h.pubkey)}</span>
+                  <span class="hl-author" title={h.pubkey}>از {shortNpub(h.pubkey)}</span>
                 {/if}
               </div>
               <div class="hl-actions">
@@ -2586,17 +2566,17 @@
                       }, 60)
                     }
                   }}
-                  title="Jump to quote in playback"
+                  title="پخش از نقل‌قول"
                 >
-                  <Icon name="playtri" size={10} /> <span>jump to quote</span>
+                  <Icon name="playtri" size={10} /> <span>رفتن به نقل‌قول</span>
                 </button>
                 <button
                   type="button"
                   class="secondary hl-action-btn mono"
                   onclick={(e) => copyHighlightText(e, h.content.trim(), idx)}
-                  title="Copy quote text"
+                  title="کپی متن نقل‌قول"
                 >
-                  <Icon name="copy" size={10} /> <span>{hlCopiedIdx === idx ? 'copied!' : 'copy'}</span>
+                  <Icon name="copy" size={10} /> <span>{hlCopiedIdx === idx ? 'کپی شد' : 'کپی'}</span>
                 </button>
               </div>
             </div>
@@ -2609,10 +2589,10 @@
     {:else}
       <div class="tab-empty-state mono">
         <div class="empty-icon"><Icon name="highlighter" size={22} /></div>
-        <p class="empty-title">no highlights recorded yet</p>
-        <p class="empty-sub">Select any sentence in the transcript tab to highlight and sign a NIP-84 quote to Nostr relays.</p>
+        <p class="empty-title">هنوز برگزیده‌ای ندارید.</p>
+        <p class="empty-sub">در متن، جمله‌ای را برای برگزیدن انتخاب کنید.</p>
         <button type="button" class="empty-action" onclick={() => (activeTab = 'transcript')}>
-          <Icon name="file-text" size={12} /> <span>go to transcript</span>
+          <Icon name="file-text" size={12} /> <span>رفتن به متن</span>
         </button>
       </div>
     {/if}
@@ -2630,22 +2610,22 @@
         <div class="tab-kicker-banner">
           <span class="kicker-lead">
             <Icon name="slice" size={13} />
-            <span>clip tip: tap the <strong>slice icon</strong> on dialogue turns or select text to create a shareable audio snippet</span>
+            <span>برای ساخت برش، <strong>نماد برش</strong> را کنار گفت‌وگو بزنید یا متن را انتخاب کنید.</span>
           </span>
           <button
             type="button"
             class="kicker-action-btn mono"
             onclick={() => (activeTab = 'transcript')}
-            title="Open transcript to slice a new clip"
+            title="انتخاب بخش تازه از متن"
           >
-            <Icon name="file-text" size={11} /> <span>go to transcript</span>
+            <Icon name="file-text" size={11} /> <span>رفتن به متن</span>
           </button>
         </div>
 
         {#if sliceDraft && slicePreviewMeta}
-          <div class="slice-preview" role="region" aria-label="Clip preview">
+          <div class="slice-preview" role="region" aria-label="پیش‌نمایش برش">
             <div class="slice-preview-head">
-              <span class="slice-range mono">turns {sliceDraft.turnStart + 1}-{sliceDraft.turnEnd + 1} · {sliceDraft.turnEnd - sliceDraft.turnStart + 1} turns</span>
+              <span class="slice-range mono">نوبت {sliceDraft.turnStart + 1}-{sliceDraft.turnEnd + 1} · {sliceDraft.turnEnd - sliceDraft.turnStart + 1} نوبت</span>
               <span class="slice-speakers mono">{slicePreviewMeta.speakers}</span>
               <span class="slice-dur mono">~{Math.round(slicePreviewMeta.duration)}s</span>
             </div>
@@ -2653,20 +2633,20 @@
               <p class="slice-snippet mono">"{sliceDraft.textSnippet.slice(0, 140)}{sliceDraft.textSnippet.length > 140 ? '…' : ''}"</p>
             {/if}
             <div class="slice-preview-actions">
-              <button type="button" class="chip slice-preview-play" onclick={handlePreviewSlice} aria-label="Preview clip in main player" title="Play preview in main audio">
-                <Icon name={slicePreviewPlaying ? 'pausebars' : 'playtri'} size={12} /> {slicePreviewPlaying ? 'playing preview…' : 'preview'}
+              <button type="button" class="chip slice-preview-play" onclick={handlePreviewSlice} aria-label="پخش برش در پخش‌کننده" title="پخش نمونه در صوت اصلی">
+                <Icon name={slicePreviewPlaying ? 'pausebars' : 'playtri'} size={12} /> {slicePreviewPlaying ? 'در حال پخش نمونه…' : 'پیش‌نمایش'}
               </button>
-              <button type="button" class="chip slice-create-action" onclick={handleCreateSlice} disabled={clipBusy} aria-label="Create audio clip">
+              <button type="button" class="chip slice-create-action" onclick={() => handleCreateSlice()} disabled={clipBusy} aria-label="ساخت برش صوتی">
                 {#if clipBusy}
-                  creating…
+                  در حال ساخت…
                 {:else}
-                  <Icon name="slice" size={12} /> create clip
+                  <Icon name="slice" size={12} /> ساخت برش
                 {/if}
               </button>
-              <button type="button" class="chip slice-boost-action" onclick={handleClipAndBoost} title="Tip and attach zap to this clip snippet">
-                <Icon name="zap" size={12} /> Clip & Boost
+              <button type="button" class="chip slice-boost-action" onclick={() => handleCreateSlice(true)} disabled={clipBusy} title="ساخت برش و بررسی حمایت">
+                <Icon name="zap" size={12} /> برش و حمایت
               </button>
-              <button type="button" class="chip" onclick={() => { sliceDraft = null; clipError = ''; if (slicePreviewTimer) clearTimeout(slicePreviewTimer); slicePreviewPlaying = false }} aria-label="Cancel clip preview">cancel</button>
+              <button type="button" class="chip" onclick={() => { sliceDraft = null; clipError = ''; if (slicePreviewTimer) clearTimeout(slicePreviewTimer); slicePreviewPlaying = false }} aria-label="لغو پیش‌نمایش">انصراف</button>
             </div>
             {#if clipError}
               <p class="mono clip-err" role="alert">{clipError}</p>
@@ -2675,10 +2655,10 @@
         {:else if clips.length === 0}
           <div class="tab-empty-state mono">
             <div class="empty-icon"><Icon name="slice" size={22} /></div>
-            <p class="empty-title">no audio clips saved yet</p>
-            <p class="empty-sub">Select text in the transcript or tap the slice icon next to dialogue turns to craft an audio snippet.</p>
+            <p class="empty-title">برشی ذخیره نشده است.</p>
+            <p class="empty-sub">متن را انتخاب کنید یا دکمهٔ برش را بزنید.</p>
             <button type="button" class="empty-action" onclick={() => (activeTab = 'transcript')}>
-              <Icon name="file-text" size={12} /> <span>open transcript to clip</span>
+              <Icon name="file-text" size={12} /> <span>برش از متن</span>
             </button>
           </div>
         {/if}
@@ -2709,27 +2689,27 @@
                       if (a !== el) (a as HTMLAudioElement).pause()
                     })
                     if (el) { if (el.paused) el.play(); else el.pause() }
-                  }} aria-label={clipPlayingMap[idx] ? 'Pause clip' : 'Play clip'}>
+                  }} aria-label={clipPlayingMap[idx] ? 'مکث برش' : 'پخش برش'}>
                     {#if clipPlayingMap[idx]}
-                      <Icon name="pausebars" size={12} /> pause
+                      <Icon name="pausebars" size={12} /> مکث
                     {:else}
-                      <Icon name="playtri" size={12} /> play
+                      <Icon name="playtri" size={12} /> پخش
                     {/if}
                   </button>
                   <span class="clip-time mono">{fmtTime(clipTimeMap[idx] ?? 0)} / {fmtTime(clipDurMap[idx] ?? clip.duration_seconds)}</span>
-                  <button type="button" class="chip clip-share-btn" onclick={(e) => copyClipUrl(e, idx)} aria-label="Copy share link">
+                  <button type="button" class="chip clip-share-btn" onclick={(e) => copyClipUrl(e, idx)} aria-label="کپی پیوند اشتراک">
                     <Icon name="link" size={12} /> {clipCopiedIdx === idx ? 'copied!' : 'share'}
                   </button>
-                  <a class="chip clip-download-btn" href={clip.url} download aria-label="Download clip MP3">
-                    <Icon name="download" size={12} /> mp3
+                  <a class="chip clip-download-btn" href={clip.url} download aria-label="دریافت برش MP3">
+                    <Icon name="download" size={12} /> صوت
                   </a>
-                  <button type="button" class="chip clip-delete-btn" onclick={() => handleDeleteClip(clip.filename)} aria-label="Delete clip" title="Delete clip">
+                  <button type="button" class="chip clip-delete-btn" onclick={() => handleDeleteClip(clip.filename)} aria-label="حذف برش" title="حذف برش">
                     <Icon name="trash" size={12} />
                   </button>
                 </div>
                 <div class="clip-share-row mono">
                   <span class="clip-url mono" title={clipShareUrl(clip)}>{clipShareUrl(clip)}</span>
-                  <button type="button" class="chip clip-copy-url" onclick={(e) => copyClipUrl(e, idx)} aria-label="Copy clip share URL">
+                  <button type="button" class="chip clip-copy-url" onclick={(e) => copyClipUrl(e, idx)} aria-label="کپی پیوند برش">
                     <Icon name="copy" size={11} /> {clipCopiedIdx === idx ? 'copied!' : 'copy link'}
                   </button>
                 </div>
@@ -2752,18 +2732,18 @@
     hidden={activeTab !== 'facts'}
   >
     <div class="facts-actions-bar">
-      <a href={src} download class="facts-action-pill primary" aria-label="Download episode MP3" title="Download audio file as MP3">
+      <a href={src} download class="facts-action-pill primary" aria-label="دریافت قسمت MP3" title="دریافت فایل صوتی MP3">
         <Icon name="download" size={13} />
-        <span class="action-text">download mp3</span>
+        <span class="action-text">دریافت MP3</span>
         {#if jobAudio?.bytes}
-          <span class="action-badge">{(jobAudio.bytes / (1024 * 1024)).toFixed(1)} MB</span>
+          <span class="action-badge">{(jobAudio.bytes / (1024 * 1024)).toFixed(1)} مگابایت</span>
         {/if}
       </a>
 
-      <button type="button" class="facts-action-pill" onclick={copyTranscript} aria-label="Copy transcript" title="Copy episode script to clipboard">
+      <button type="button" class="facts-action-pill" onclick={copyTranscript} aria-label="کپی متن" title="کپی متن قسمت">
         <Icon name={copiedTranscript ? 'check' : 'copy'} size={13} />
         <span class="action-text">{copiedTranscript ? 'copied!' : 'copy transcript'}</span>
-        <span class="action-badge">{lines.length} turns</span>
+        <span class="action-badge">{lines.length} نوبت</span>
       </button>
 
       {#if onremix}
@@ -2771,27 +2751,27 @@
           type="button"
           class="facts-action-pill"
           onclick={() => onremix?.(sourceUrl || jobId || '', /^https?:\/\//i.test(sourceUrl ?? ''))}
-          title="Load episode and settings into composer to create a new variant"
+          title="ساخت نسخهٔ تازه با همین منابع و تنظیمات"
         >
           <Icon name="sliders" size={13} />
-          <span class="action-text">create variant</span>
+          <span class="action-text">نسخهٔ تازه</span>
         </button>
       {/if}
 
       {#if /^https?:\/\//i.test(sourceUrl ?? '')}
-        <a href={sourceUrl} target="_blank" rel="noopener noreferrer" class="facts-action-pill" title="Open source URL in new tab">
+        <a href={sourceUrl} target="_blank" rel="noopener noreferrer" class="facts-action-pill" title="باز کردن منبع در زبانهٔ تازه">
           <Icon name="link" size={13} />
-          <span class="action-text">open source</span>
+          <span class="action-text">متن‌باز</span>
         </a>
       {/if}
     </div>
 
     <dl class="mono facts">
-      <div class="facts-section-label">// episode & dialogue</div>
-      <div class="fact-row fact-title"><dt>title</dt><dd>
+      <div class="facts-section-label">قسمت و گفت‌وگو</div>
+      <div class="fact-row fact-title"><dt>عنوان</dt><dd>
         {#if !isRenaming}
           <span class="fact-title-text">{currentTitle}</span>
-          <button type="button" class="rename-link mono" onclick={startRename} aria-label="rename episode">rename</button>
+          <button type="button" class="rename-link mono" onclick={startRename} aria-label="تغییر نام قسمت">تغییر نام</button>
         {:else}
           <div class="rename-inline">
             <input
@@ -2801,13 +2781,13 @@
               maxlength="120"
               bind:value={renameDraft}
               onkeydown={handleRenameKeydown}
-              aria-label="episode title"
+              aria-label="عنوان قسمت"
             />
-            <button type="button" class="rename-btn rename-save mono" onclick={saveRename} disabled={renameBusy} aria-label="save title">
+            <button type="button" class="rename-btn rename-save mono" onclick={saveRename} disabled={renameBusy} aria-label="ذخیرهٔ عنوان">
               {renameBusy ? 'saving...' : 'save'}
             </button>
-            <button type="button" class="rename-btn rename-cancel mono" onclick={cancelRename} disabled={renameBusy} aria-label="cancel rename">
-              cancel
+            <button type="button" class="rename-btn rename-cancel mono" onclick={cancelRename} disabled={renameBusy} aria-label="انصراف از تغییر نام">
+              انصراف
             </button>
             {#if renameError}
               <span class="rename-error mono" role="alert">{renameError}</span>
@@ -2815,50 +2795,50 @@
           </div>
         {/if}
       </dd></div>
-      <div class="fact-row"><dt>source</dt><dd>
+      <div class="fact-row"><dt>منبع</dt><dd>
         {#if /^https?:\/\//i.test(sourceUrl ?? '')}
           <a href={sourceUrl} target="_blank" rel="noopener noreferrer" class="fact-link" title={sourceUrl}>
             <Icon name="link" size={11} /> <span>{sourceLabel.slice(0, 72)}{sourceLabel.length > 72 ? '…' : ''}</span>
           </a>
         {:else if sourceLabel && jobId}
-          <a href={`/source/${jobId}`} class="fact-link" title="View captured source text">
+          <a href={`/source/${jobId}`} class="fact-link" title="مشاهدهٔ متن منبع">
             <Icon name="file-text" size={11} /> <span>{sourceLabel}</span>
           </a>
         {:else if sourceLabel}
           <span>{sourceLabel}</span>
         {:else}
-          <span class="fact-dim">none recorded</span>
+          <span class="fact-dim">ثبت نشده</span>
         {/if}
       </dd></div>
-      {#if showName}<div class="fact-row"><dt>series</dt><dd>{showName}</dd></div>{/if}
-      <div class="fact-row"><dt>format</dt><dd>{jobFormat === 'narration' ? 'read aloud' : `${voiceCount} hosts`}</dd></div>
-      <div class="fact-row"><dt>style</dt><dd><span class="fact-tag">{jobStyle || 'balanced'}</span></dd></div>
-      <div class="fact-row"><dt>language</dt><dd>{languageFact}</dd></div>
-      <div class="fact-row"><dt>voices</dt><dd>{voicesLabel}</dd></div>
-      {#if castLabel}<div class="fact-row"><dt>cast</dt><dd>{castLabel}</dd></div>{/if}
-      <div class="fact-row"><dt>script</dt><dd>{wordCount} words · {lines.length} turns</dd></div>
+      {#if showName}<div class="fact-row"><dt>مجموعه</dt><dd>{showName}</dd></div>{/if}
+      <div class="fact-row"><dt>قالب</dt><dd>{jobFormat === 'narration' ? 'روایت' : `${voiceCount} گوینده`}</dd></div>
+      <div class="fact-row"><dt>سبک</dt><dd><span class="fact-tag">{styleName(jobStyle || 'balanced')}</span></dd></div>
+      <div class="fact-row"><dt>زبان</dt><dd>{languageFact}</dd></div>
+      <div class="fact-row"><dt>صداها</dt><dd>{voicesLabel}</dd></div>
+      {#if castLabel}<div class="fact-row"><dt>گویندگان</dt><dd>{castLabel}</dd></div>{/if}
+      <div class="fact-row"><dt>متن</dt><dd>{wordCount} واژه · {lines.length} نوبت</dd></div>
 
-      <div class="facts-section-label">// audio & models</div>
-      <div class="fact-row"><dt>audio</dt><dd>{audioLabel || 'MP3 audio'}</dd></div>
-      <div class="fact-row"><dt>llm writer</dt><dd>{llmFact}</dd></div>
-      <div class="fact-row"><dt>tts engine</dt><dd>{ttsFact}</dd></div>
-      <div class="fact-row"><dt>music bed</dt><dd>{musicBedFact}</dd></div>
-      {#if mp3QualityFact}<div class="fact-row"><dt>mp3 specs</dt><dd>{mp3QualityFact}</dd></div>{/if}
-      {#if tuningLabel}<div class="fact-row"><dt>tuning</dt><dd>{tuningLabel}</dd></div>{/if}
-      {#if jobDurationMs}<div class="fact-row"><dt>render</dt><dd>{Math.round(jobDurationMs / 1000)}s to render{#if stageTimingsFact} ({stageTimingsFact}){/if}</dd></div>{/if}
+      <div class="facts-section-label">صدا و مدل‌ها</div>
+      <div class="fact-row"><dt>صدا</dt><dd>{audioLabel || 'صدای MP3'}</dd></div>
+      <div class="fact-row"><dt>نویسنده</dt><dd>{llmFact}</dd></div>
+      <div class="fact-row"><dt>موتور گفتار</dt><dd>{ttsFact}</dd></div>
+      <div class="fact-row"><dt>موسیقی زمینه</dt><dd>{musicBedFact}</dd></div>
+      {#if mp3QualityFact}<div class="fact-row"><dt>مشخصات MP3</dt><dd>{mp3QualityFact}</dd></div>{/if}
+      {#if tuningLabel}<div class="fact-row"><dt>تنظیم</dt><dd>{tuningLabel}</dd></div>{/if}
+      {#if jobDurationMs}<div class="fact-row"><dt>ساخت</dt><dd>{Math.round(jobDurationMs / 1000)}ثانیه زمان ساخت{#if stageTimingsFact} ({stageTimingsFact}){/if}</dd></div>{/if}
 
-      <div class="facts-section-label">// community & value</div>
-      <div class="fact-row"><dt>stats</dt><dd>{playCount} {playCount === 1 ? 'play' : 'plays'} · {zapCount} {zapCount === 1 ? 'zap' : 'zaps'} (total {zappedSats.toLocaleString()} sats) · {highlightCount} {highlightCount === 1 ? 'highlight' : 'highlights'}</dd></div>
+      <div class="facts-section-label">جامعه و حمایت</div>
+      <div class="fact-row"><dt>آمار</dt><dd>{playCount} پخش · {zapCount} حمایت (مجموع {zappedSats.toLocaleString()} ساتوشی) · {highlightCount} برگزیده</dd></div>
       {#if valueTip}
-        <div class="fact-row"><dt>value</dt><dd>
+        <div class="fact-row"><dt>سهم</dt><dd>
           <a href={`lightning:${valueTip.address}`} rel="payment" class="fact-link">
-            <Icon name="zap" size={11} /> <span>zap {valueTip.split}% to the maker</span>
+            <Icon name="zap" size={11} /> <span>حمایت {valueTip.split}٪ برای سازنده</span>
           </a>
-          {#if valueTip.appAddress && valueTip.split < 100}<span class="fact-dim"> · {100 - valueTip.split}% vozonda</span>{/if}
+          {#if valueTip.appAddress && valueTip.split < 100}<span class="fact-dim"> · {100 - valueTip.split}٪ وزوندا</span>{/if}
         </dd></div>
       {/if}
       {#if styleDocFact}
-        <div class="fact-row"><dt>directive</dt><dd class="fact-directive-text">{styleDocFact}</dd></div>
+        <div class="fact-row"><dt>دستور</dt><dd class="fact-directive-text">{styleDocFact}</dd></div>
       {/if}
     </dl>
 
@@ -2867,12 +2847,12 @@
       <div class="nostr-status-bar">
         <span class="mono nostr-status-text" role="status" aria-live="polite">
           {#if nostrPublishStatus === 'published'}
-            // nostr: published to {nostrSuccessCount}/{nostrRelayCount} relays
+            انتشار در نوستر: {nostrSuccessCount}/{nostrRelayCount} رله
           {:else if nostrPublishStatus === 'failed' || nostrStatus === 'failed'}
-            // nostr: failed ·
-            <button class="nostr-retry-btn mono" onclick={retryNostrPublish} aria-label="Retry nostr publishing" disabled={nostrPublishBusy}>retry</button>
+            انتشار در نوستر ناموفق بود ·
+            <button class="nostr-retry-btn mono" onclick={retryNostrPublish} aria-label="تلاش دوباره برای انتشار در نوستر" disabled={nostrPublishBusy}>تلاش دوباره</button>
           {:else}
-            // nostr: ready to publish
+            آمادهٔ انتشار در نوستر
           {/if}
         </span>
       </div>
@@ -2880,8 +2860,8 @@
   </div>
 
   <div class="listen-cta-row">
-    <a href="/?new" class="listen-cta mono" aria-label="Compose a new episode from your next sources">
-      <Icon name="plus" size={16} /> <span>turn your next sources into a podcast</span>
+    <a href="/?new" class="listen-cta mono" aria-label="ساخت قسمت از منبع تازه">
+      <Icon name="plus" size={16} /> <span>ساخت پادکست بعدی</span>
     </a>
   </div>
 </article>
@@ -2895,7 +2875,7 @@
       zapCount = getEpisodeZapCount(jobId)
     }
   }}
-  lightningAddress={valueTip?.address ?? ''}
+  lightningAddress={valueTip?.creatorAddress || valueTip?.address || ''}
   recipientPubkey={''}
   jobId={jobId ?? ''}
   relays={['wss://relay.damus.io', 'wss://nos.lol']}
@@ -2930,7 +2910,11 @@
       playCount = getEpisodePlayCount(jobId)
     }
   }}
-  onpause={() => (playing = false)}
+  onplaying={samplePlayback}
+  ontimeupdate={samplePlayback}
+  onseeking={() => { sample = null }}
+  onwaiting={() => { sample = null }}
+  onpause={() => { playing = false; sample = null }}
   onended={() => {
     playing = false
     stopStreaming()
@@ -3967,7 +3951,6 @@
 
   .word.w-future {
     color: var(--ink-soft);
-    opacity: 0.75;
   }
 
   .listen-cta-row {

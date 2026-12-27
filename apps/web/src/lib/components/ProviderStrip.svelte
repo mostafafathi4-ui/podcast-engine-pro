@@ -34,10 +34,9 @@
 </script>
 
 <section class="ess" aria-labelledby="prov-h">
-  <h2 id="prov-h" class="mono ess-h"><Icon name="pulse" size={18} /> system status</h2>
+  <h2 id="prov-h" class="mono ess-h"><Icon name="pulse" size={18} /> وضعیت سیستم</h2>
   <p class="mono sec-help">
-    which engine renders your episodes. green = active, grey = installed
-    but idle, hollow = not installed.
+    موتور ساخت قسمت؛ سبز یعنی آماده.
   </p>
   <div class="cells">
     {#each providers.providers as p (p.id)}
@@ -46,25 +45,25 @@
         class="cell"
         title={p.installed
           ? isActive
-            ? `${p.label} - active engine`
-            : `${p.label} - installed, not active`
-          : `${p.label} - not installed. fix: ${p.fix}`}
+            ? `${p.id} · موتور فعال`
+            : `${p.id} · نصب شده و غیرفعال`
+          : `${p.id} · نصب نشده${p.fix ? ` · راه‌اندازی: ${p.fix}` : ''}`}
       >
         <span class="dot" class:ok={isActive} class:dim={p.installed && !isActive}></span>
         <span class="pid">{p.id}</span>
-        <span class="pstate">{!p.installed ? 'not installed' : isActive ? 'active' : 'installed'}</span>
+        <span class="pstate">{!p.installed ? 'نصب نشده' : isActive ? 'فعال' : 'نصب شده'}</span>
       </span>
     {/each}
     {#if providers.providers.length === 0}
-      <span class="pstate">// no engines reported by the api</span>
+      <span class="pstate">موتوری گزارش نشد.</span>
     {/if}
   </div>
 
   {#if doctorLoading}
-    <p class="mono warn">// loading diagnostics…</p>
+    <p class="mono warn">در حال بررسی…</p>
   {:else if doctorChecks.length > 0}
     <details class="doctor-details">
-      <summary class="mono doctor-summary">diagnostics ({doctorChecks.filter(c => c.ok).length}/{doctorChecks.length} ok)</summary>
+      <summary class="mono doctor-summary">نتیجهٔ بررسی ({doctorChecks.filter(c => c.ok).length}/{doctorChecks.length} موفق)</summary>
       <div class="doctor-grid">
         {#each doctorChecks as c (c.id)}
           {@const isOptionalIdle = c.optional === true || (c.id.startsWith('engine_') && !c.ok && c.hint.includes('not installed'))}
@@ -72,10 +71,10 @@
           <div class="doctor-row" class:fail={showFail} class:idle={isOptionalIdle}>
             <span class="doctor-id">{c.id}</span>
             <span class="doctor-status" class:ok={c.ok} class:fail={showFail} class:idle={isOptionalIdle}>
-              {c.ok ? 'ok' : isOptionalIdle ? 'not installed' : 'fail'}
+              {c.ok ? 'آماده' : isOptionalIdle ? 'نصب نشده' : 'ناموفق'}
             </span>
             {#if c.hint}
-              <span class="doctor-hint">{c.hint}</span>
+              <span class="doctor-hint" dir="auto">{c.hint}</span>
             {/if}
           </div>
         {/each}
@@ -85,8 +84,7 @@
 
   {#if !allGood && doctorChecks.length === 0}
     <p class="mono warn" role="status">
-      // partial setup. episodes still render with the active engine.
-      install hints: hover an engine.
+      برخی امکانات آماده نیستند. موتورهای فعال قابل استفاده‌اند.
     </p>
   {/if}
 </section>

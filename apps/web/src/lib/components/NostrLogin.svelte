@@ -158,23 +158,23 @@
   <div class="overlay" role="presentation" onclick={closeIfBackdrop}>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="nostr-login-title">
       <div class="modal-head">
-        <h2 id="nostr-login-title" class="mono"><Icon name="info" size={16} /> nostr login</h2>
-        <button class="close mono" onclick={onClose} aria-label="Close">close</button>
+        <h2 id="nostr-login-title" class="mono"><Icon name="info" size={16} /> ورود با نوستر</h2>
+        <button class="close mono" onclick={onClose} aria-label="بستن">بستن</button>
       </div>
 
       {#if active}
         <div class="active-card">
-          <span class="mono badge">active identity</span>
+          <span class="mono badge">هویت فعال</span>
           <p class="mono npub">{shortNpub(active.npub)}</p>
           <p class="mono sub">{active.pubkey.slice(0,16)}... · {active.signer}</p>
           <div class="row">
-            <button class="quiet mono" onclick={handleLogout}>sign out</button>
-            <button class="quiet mono" onclick={onClose}>continue</button>
+            <button class="quiet mono" onclick={handleLogout}>خروج</button>
+            <button class="quiet mono" onclick={onClose}>ادامه</button>
           </div>
         </div>
         {#if stored.length > 1}
           <div class="stored">
-            <p class="mono label">switch identity</p>
+            <p class="mono label">تغییر هویت</p>
             <div class="chips">
               {#each stored as s (s.pubkey)}
                 <button class="chip mono" class:sel={s.pubkey===active.pubkey} onclick={()=>selectStored(s)} title={s.npub}>
@@ -187,57 +187,57 @@
         <hr class="sep" />
       {/if}
 
-      <div class="tabs mono" role="tablist" aria-label="Signer">
-        <button role="tab" aria-selected={tab==='extension'} class:sel={tab==='extension'} onclick={()=>tab='extension'}>extension</button>
-        <button role="tab" aria-selected={tab==='amber'} class:sel={tab==='amber'} onclick={()=>tab='amber'}>amber</button>
+      <div class="tabs mono" role="tablist" aria-label="امضاکننده">
+        <button role="tab" aria-selected={tab==='extension'} class:sel={tab==='extension'} onclick={()=>tab='extension'}>افزونه</button>
+        <button role="tab" aria-selected={tab==='amber'} class:sel={tab==='amber'} onclick={()=>tab='amber'}>امبر</button>
         <button role="tab" aria-selected={tab==='npub'} class:sel={tab==='npub'} onclick={()=>tab='npub'}>npub</button>
       </div>
 
       {#if tab==='extension'}
         <section class="pane">
-          <p class="mono help">NIP-07 browser extension (Alby, nos2x, Flaming). No nsec ever leaves the extension.</p>
+          <p class="mono help">افزونهٔ مرورگر NIP-07</p>
           {#if !hasNip07Extension()}
-            <p class="mono warn">no extension detected. Install Alby and reload.</p>
+            <p class="mono warn">افزونه پیدا نشد. پس از نصب، صفحه را تازه کنید.</p>
           {/if}
           <button class="primary mono" disabled={busy} onclick={()=>void loginWithExtension()}>{busy ? 'waiting...' : 'login with extension'}</button>
-          <p class="mono hint">signs a one-time challenge (kind 27235). Private key stays in the extension.</p>
+          <p class="mono hint">چالش یک‌بارمصرف را امضا می‌کند. کلید خصوصی در افزونه می‌ماند.</p>
         </section>
       {:else if tab==='amber'}
         <section class="pane">
-          <p class="mono help">NIP-46 Amber / bunker signer. Paste your bunker:// URL from Amber or enter the remote pubkey.</p>
-          <label class="mono lab" for="bunker">bunker url or pubkey</label>
+          <p class="mono help">برای امضا با امبر نشانی اتصال را وارد کنید.</p>
+          <label class="mono lab" for="bunker">نشانی بانکر یا کلید عمومی</label>
           <input id="bunker" class="mono text-in" placeholder="bunker://pubkey?relay=wss://relay.damus.io&secret=..." bind:value={bunkerInput} />
           <div class="grid2">
             <div>
-              <label class="mono lab" for="amber-relay">relay</label>
+              <label class="mono lab" for="amber-relay">رله</label>
               <input id="amber-relay" class="mono text-in" placeholder="wss://relay.damus.io" bind:value={amberRelays} />
             </div>
             <div>
-              <label class="mono lab" for="amber-pk">or pubkey (npub/hex)</label>
-              <input id="amber-pk" class="mono text-in" placeholder="npub1... or hex" bind:value={amberPubkey} />
+              <label class="mono lab" for="amber-pk">یا کلید عمومی (npub یا هگز)</label>
+              <input id="amber-pk" class="mono text-in" placeholder="شناسهٔ npub یا هگز" bind:value={amberPubkey} />
             </div>
           </div>
           <button class="primary mono" disabled={busy} onclick={()=>void loginWithAmber()}>{busy ? 'connecting...' : 'connect Amber'}</button>
           {#if amberStatus}<p class="mono ok">{amberStatus}</p>{/if}
-          <p class="mono hint">Amber signs on your phone. Vozonda only stores the npub. Relay handling is NIP-46 bunker.</p>
+          <p class="mono hint">امضا روی گوشی شما انجام می‌شود.</p>
         </section>
       {:else}
         <section class="pane">
-          <p class="mono help">npub identification. Paste your npub or hex pubkey for read-only login.</p>
-          <label class="mono lab" for="npub-in">npub or hex</label>
-          <input id="npub-in" class="mono text-in" placeholder="npub1... or 64-char hex" value={npubInput} oninput={(e)=>onNpubInput(e.currentTarget.value)} autocomplete="off" spellcheck="false" />
-          {#if npubChecking}<p class="mono sub">validating...</p>{/if}
+          <p class="mono help">برای شناسایی، کلید عمومی خود را وارد کنید.</p>
+          <label class="mono lab" for="npub-in">شناسهٔ npub یا هگز</label>
+          <input id="npub-in" class="mono text-in" placeholder="شناسهٔ npub یا هگز ۶۴ نویسه‌ای" value={npubInput} oninput={(e)=>onNpubInput(e.currentTarget.value)} autocomplete="off" spellcheck="false" />
+          {#if npubChecking}<p class="mono sub">در حال بررسی…</p>{/if}
           {#if npubValid===true}
             <div class="valid-card mono">
-              <span class="ok">valid</span>
+              <span class="ok">معتبر</span>
               <span class="npub">{shortNpub(npubNorm)}</span>
               <span class="sub">{npubHex.slice(0,16)}...</span>
             </div>
           {:else if npubValid===false}
-            <p class="mono warn">invalid npub or hex</p>
+            <p class="mono warn">کلید عمومی معتبر نیست</p>
           {/if}
           <button class="primary mono" disabled={busy || !npubValid} onclick={()=>void loginReadOnly()}>{busy ? '...' : 'use this identity'}</button>
-          <p class="mono hint">read-only mode: you can browse and link content, signing requires extension or Amber.</p>
+          <p class="mono hint">حالت فقط خواندن؛ امضا ممکن نیست.</p>
         </section>
       {/if}
 
@@ -245,7 +245,7 @@
 
       {#if stored.length > 0 && !active}
         <div class="stored">
-          <p class="mono label">recent identities</p>
+          <p class="mono label">هویت‌های اخیر</p>
           <div class="chips">
             {#each stored as s (s.pubkey)}
               <button class="chip mono" onclick={()=>selectStored(s)} title={s.npub}>
@@ -256,7 +256,7 @@
         </div>
       {/if}
 
-      <p class="mono foot-note">vozonda never stores nsec. Only npub/hex is kept for linking and recovery.</p>
+      <p class="mono foot-note">فقط کلید عمومی ذخیره می‌شود؛ کلید خصوصی خود را وارد نکنید.</p>
     </div>
   </div>
 {/if}

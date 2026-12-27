@@ -23,6 +23,27 @@ export interface StyleGroup {
 /** Group order shown in the UI. Same order as before. */
 export const STYLE_GROUP_ORDER = ['learn', 'mood', 'drama', 'play', 'custom'] as const
 
+const groupLabels = { learn: 'آموزش', mood: 'حال‌وهوا', drama: 'نمایشی', play: 'سرگرمی', custom: 'شخصی' }
+const names: Record<string, string> = {
+  balanced: 'متعادل', eli5: 'توضیح ساده', serious: 'جدی', socrates: 'سقراطی',
+  asmr: 'نجوا', meditation: 'مراقبه', slang: 'خودمانی', noir: 'نوآر',
+  sensational: 'هیجان‌انگیز', storyteller: 'داستان‌گو', debate: 'مناظره', courtroom: 'دادگاه',
+  clash: 'تقابل', conspiracy: 'توطئه', true_crime: 'جنایی', crisis_room: 'اتاق بحران',
+  futbol: 'فوتبال', dude: 'رفیقانه', tech_roast: 'طنز فناوری', trivia: 'دانستنی‌ها'
+}
+export const styleName = (id: string) => names[id] ?? id.replace(/_/g, ' ')
+
+const emotions: Record<string, string> = {
+  neutral: 'خنثی', warm: 'صمیمی', calm: 'آرام', energetic: 'پرانرژی', dramatic: 'نمایشی', cheerful: 'شاد', serious: 'جدی'
+}
+export const emotionName = (id: string) => emotions[id] ?? id
+
+const faLanguages = new Intl.DisplayNames(['fa'], { type: 'language', fallback: 'none' })
+export function languageName(code: string, fallback = code): string {
+  if (code === 'auto') return 'خودکار'
+  try { return faLanguages.of(code.replace(/_/g, '-')) ?? fallback } catch { return fallback }
+}
+
 /**
  * Chip order within each group. Same order as the old hardcoded copies (the
  * backend registry ships energy-axis order, which differs). Style ids the
@@ -89,7 +110,7 @@ export function buildStyleGroups(meta?: MetaWithStyles | null): StyleGroup[] {
       if (ib === -1) return -1
       return ia - ib
     })
-    return { key, label: key, styles: ids }
+    return { key, label: groupLabels[key], styles: ids }
   }).filter((g) => g.styles.length > 0)
 }
 
@@ -110,6 +131,19 @@ export function buildStyleDocs(meta?: MetaWithStyles | null): Record<string, str
   const overrides = meta?.style_docs
   if (overrides) {
     for (const [k, v] of Object.entries(overrides)) out[k] = v
+  }
+  // Translate built-ins only. Preserve user-authored and server-specific descriptions.
+  const descriptions: Record<string, string> = {
+    balanced: 'میزبان کنجکاو و مهمان کارشناس', serious: 'دقیق، مستند و بدون شوخی',
+    sensational: 'پرانرژی بدون اغراق در واقعیت‌ها', storyteller: 'روایت داستانی و پیوسته',
+    eli5: 'توضیح ساده با مثال', socrates: 'کشف پاسخ با پرسش',
+    debate: 'بررسی موافق و مخالف', courtroom: 'استدلال در قالب دادگاه', clash: 'تقابل دیدگاه‌ها',
+    asmr: 'بیان نرم و نجواگونه', meditation: 'روایت آرام با مکث', slang: 'گفت‌وگوی عامیانه', noir: 'روایت معمایی',
+    conspiracy: 'بررسی فرضیه‌های پنهان', true_crime: 'بازخوانی شواهد پرونده', crisis_room: 'تحلیل فوری بحران',
+    futbol: 'گزارش پرهیجان ورزشی', dude: 'گپ دوستانه', tech_roast: 'نقد طنزآمیز فناوری', trivia: 'پرسش و پاسخ سرگرم‌کننده'
+  }
+  for (const { id, doc } of FALLBACK_STYLE_META) {
+    if (out[id] === doc && descriptions[id]) out[id] = descriptions[id]
   }
   return out
 }

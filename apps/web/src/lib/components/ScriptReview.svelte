@@ -3,6 +3,7 @@
   // turn drops it; nothing is voiced until "voice it". Only an edited script is
   // sent back, an unchanged one is approved as is.
   import Icon from './Icon.svelte'
+  import { untrack } from 'svelte'
   import type { DialogueLine } from '../api'
 
   let {
@@ -21,7 +22,7 @@
   } = $props()
 
   // plain snapshot of the stored script: the editable draft starts from it
-  const original = script.map((l) => ({ speaker: l.speaker, text: l.text, name: l.name, src: l.src }))
+  const original = untrack(() => script.map((l) => ({ speaker: l.speaker, text: l.text, name: l.name, src: l.src })))
   let draft = $state(original.map((l) => ({ ...l })))
 
   const kept = $derived(draft.filter((l) => l.text.trim()))
@@ -31,13 +32,13 @@
     kept.length !== original.length || kept.some((l, i) => l.text.trim() !== original[i]?.text.trim())
   )
 
-  let titleDraft = $state(title.trim())
+  let titleDraft = $state(untrack(() => title.trim()))
   const titleEdited = $derived(titleDraft !== title.trim())
 
   function who(l: { speaker: string; name?: string }): string {
     if (l.name) return l.name
     if (names[l.speaker]) return names[l.speaker]!
-    return l.speaker === 'Narrator' ? 'narrator' : `host ${l.speaker.toLowerCase()}`
+    return l.speaker === 'Narrator' ? 'راوی' : `گویندهٔ ${l.speaker}`
   }
 
   function approve() {
@@ -49,11 +50,11 @@
 </script>
 
 <section class="ess review" aria-labelledby="review-h">
-  <h2 id="review-h" class="mono ess-h"><Icon name="prompts" size={18} /> script ready</h2>
-  <p class="mono help">read it, change anything, then voice it. nothing is voiced before that. clear a line to drop it.</p>
+  <h2 id="review-h" class="mono ess-h"><Icon name="prompts" size={18} /> متن آماده است</h2>
+  <p class="mono help">عنوان و متن را بازبینی کنید. پس از تأیید، صدا ساخته می‌شود.</p>
 
-  <label class="title-label mono" for="rv-title">title</label>
-  <input id="rv-title" class="title" type="text" maxlength="120" bind:value={titleDraft} disabled={busy} aria-label="Episode title" />
+  <label class="title-label mono" for="rv-title">عنوان</label>
+  <input id="rv-title" class="title" type="text" maxlength="120" bind:value={titleDraft} disabled={busy} aria-label="عنوان قسمت" />
 
   <ol class="lines">
     {#each draft as line, i (i)}
@@ -61,7 +62,7 @@
         <div class="speaker-col">
           <label class="who mono" for="rv-{i}">{who(line)}</label>
           {#if line.src && line.src.length > 0}
-            <span class="src-citations mono" title="Sources: {line.src.map((s) => `[${s}]`).join(' ')}">
+            <span class="src-citations mono" title="منابع: {line.src.map((s) => `[${s}]`).join(' ')}">
               {#each line.src as s}
                 <span class="src-badge">[{s}]</span>
               {/each}
@@ -75,9 +76,9 @@
   </ol>
 
   <div class="footer">
-    <span class="mono meta">{kept.length} turns · {words} words · about {minutes} min{edited ? ' · edited' : ''}{titleEdited ? ' · title edited' : ''}</span>
+    <span class="mono meta">{kept.length} نوبت · {words} واژه · حدود {minutes} دقیقه{edited ? ' · متن ویرایش شد' : ''}{titleEdited ? ' · عنوان ویرایش شد' : ''}</span>
     <button type="button" class="go mono" onclick={approve} disabled={busy || kept.length === 0}>
-      <Icon name="playtri" size={14} /> {busy ? 'starting…' : 'voice it'}
+      <Icon name="playtri" size={14} /> {busy ? 'در حال شروع…' : 'تأیید و ساخت صدا'}
     </button>
   </div>
 </section>

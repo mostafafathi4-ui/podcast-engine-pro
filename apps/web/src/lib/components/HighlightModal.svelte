@@ -68,38 +68,38 @@
     >
       <div class="modal-head">
         <h2 id="hl-modal-title">
-          <Icon name="highlighter" size={14} /> highlights · nostr NIP-84
+          <Icon name="highlighter" size={14} /> برگزیده‌های نوستر · NIP-84
         </h2>
         <button
           type="button"
           class="close mono"
           onclick={onClose}
-          aria-label="Close modal"
+          aria-label="بستن پنجره"
         >
-          close
+          بستن
         </button>
       </div>
 
       <p class="help">
-        Quotes and key passages highlighted by listeners in this episode and published to decentralized Nostr relays.
+        نقل‌قول‌های این قسمت که شنوندگان در نوستر منتشر کرده‌اند.
       </p>
 
       <div class="hl-stats">
         <span class="hl-total">{highlights.length} {highlights.length === 1 ? 'highlight' : 'highlights'}</span>
-        <span class="hl-dot hl-dot-user"></span> you ({counts.user})
-        <span class="hl-dot hl-dot-friend"></span> friends ({counts.friend})
-        <span class="hl-dot hl-dot-global"></span> global ({counts.global})
+        <span class="hl-dot hl-dot-user"></span> شما ({counts.user})
+        <span class="hl-dot hl-dot-friend"></span> دوستان ({counts.friend})
+        <span class="hl-dot hl-dot-global"></span> همه ({counts.global})
       </div>
 
       {#if highlights.length > 0}
-        <div class="hl-list" role="feed" aria-label="Episode highlights list">
+        <div class="hl-list" role="feed" aria-label="فهرست برگزیده‌های قسمت">
           {#each highlights as h, idx (h.id || idx)}
             {@const cat = categorizeHighlight(h, userPubkey, friendSet)}
             <article class="hl-item hl-item-{cat}">
               <div class="hl-item-top">
                 <span class="hl-badge hl-badge-{cat}">{cat}</span>
                 {#if h.pubkey}
-                  <span class="hl-author" title={h.pubkey}>by {shortNpub(h.pubkey)}</span>
+                  <span class="hl-author" title={h.pubkey}>از {shortNpub(h.pubkey)}</span>
                 {/if}
                 {#if onSeekTurn}
                   <button
@@ -109,9 +109,9 @@
                       onSeekTurn?.(h.content)
                       onClose()
                     }}
-                    title="Jump to this quote in audio"
+                    title="پخش از محل نقل‌قول"
                   >
-                    <Icon name="playtri" size={10} /> <span>jump to quote</span>
+                    <Icon name="playtri" size={10} /> <span>رفتن به نقل‌قول</span>
                   </button>
                 {/if}
               </div>
@@ -123,21 +123,21 @@
         </div>
       {:else}
         <div class="empty-state">
-          No highlights shared on Nostr relays for this episode yet.
+          هنوز برگزیده‌ای در نوستر منتشر نشده است.
         </div>
       {/if}
 
       <div class="guide-card">
-        <p class="guide-title"><Icon name="help" size={12} /> how to create your own highlights:</p>
+        <p class="guide-title"><Icon name="help" size={12} /> روش ساخت برگزیده:</p>
         <ol class="guide-steps">
-          <li>Select any phrase or sentence in the transcript below.</li>
-          <li>Click <strong>highlight (NIP-84)</strong> in the popup menu.</li>
-          <li>Sign the quote with your Nostr extension (Alby / Amber / nos2x).</li>
+          <li>بخشی از متن را انتخاب کنید.</li>
+          <li>گزینهٔ <strong>برگزیدن (NIP-84)</strong> را از منو انتخاب کنید.</li>
+          <li>با افزونهٔ نوستر خود نقل‌قول را امضا کنید.</li>
         </ol>
       </div>
 
       <div class="actions">
-        <button type="button" class="primary mono" onclick={onClose}>done</button>
+        <button type="button" class="primary mono" onclick={onClose}>تأیید</button>
       </div>
     </div>
   </div>

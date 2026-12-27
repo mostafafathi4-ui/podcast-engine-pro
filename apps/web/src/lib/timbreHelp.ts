@@ -1,16 +1,17 @@
-// single source for voice temperament hints, shared by compose and
-// watchlist voice pickers. deliberately web-side, english-only:
-// i18n stays deferred until the UI ever goes multilingual (issue #109).
+// Presentation only: voice IDs are also persisted in casts.
 export const TIMBRE_HELP: Record<string, string> = {
-  aiden: 'confident host',
-  sohee: 'bright and quick',
-  serena: 'soft narrator',
-  vivian: 'lively storyteller',
-  ono_anna: 'calm and gentle',
-  ryan: 'laid-back co-host',
-  dylan: 'young energy',
-  eric: 'deep gravitas',
-  uncle_fu: 'big character voice'
+  aiden: 'مجری بااعتمادبه‌نفس', sohee: 'سرزنده و تند', serena: 'راوی نرم‌صدا',
+  vivian: 'قصه‌گوی پرشور', ono_anna: 'آرام و ملایم', ryan: 'هم‌صحبت خودمانی',
+  dylan: 'جوان و پرانرژی', eric: 'بم و باوقار', uncle_fu: 'پرقدرت و نمایشی'
+}
+
+const nativeNames: Record<string, string> = {
+  English: 'انگلیسی', Chinese: 'چینی', Korean: 'کره‌ای', Japanese: 'ژاپنی', Persian: 'فارسی',
+  French: 'فرانسوی', German: 'آلمانی', Spanish: 'اسپانیایی', Italian: 'ایتالیایی', Arabic: 'عربی'
+}
+
+export function writerLabel(label?: string): string {
+  return label === 'local model (your endpoint)' ? 'مدل محلی (سرور شما)' : label || 'نامشخص'
 }
 
 export function timbreLabel(
@@ -19,6 +20,7 @@ export function timbreLabel(
 ): string {
   const t = timbres.find((x) => x.id === id)
   if (!t) return id
-  const h = TIMBRE_HELP[id]
-  return h ? `${t.label} · ${h} · native ${t.native}` : `${t.label} · native ${t.native}`
+  const name = t.label.replace(/ \(m\)$/, ' (مرد)').replace(/ \(f\)$/, ' (زن)')
+  const language = t.native && `زبان مادری: ${nativeNames[t.native] ?? t.native}`
+  return [name, TIMBRE_HELP[id], language].filter(Boolean).join(' · ')
 }
