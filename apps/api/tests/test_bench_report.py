@@ -138,7 +138,7 @@ class TestReportHtml:
         # --- assertions ─────────────────────────────────────────────────
         html_path = out_dir / "report.html"
         assert html_path.exists()
-        html = html_path.read_text()
+        html = html_path.read_text(encoding="utf-8")
 
         # Both run IDs appear in HTML
         assert "run-a" in html, "run-a should appear in report HTML"
@@ -231,8 +231,8 @@ class TestJudgePack:
         assert pack_path.exists()
         assert key_path.exists()
 
-        pack = json.loads(pack_path.read_text())
-        key = json.loads(key_path.read_text())
+        pack = json.loads(pack_path.read_text(encoding="utf-8"))
+        key = json.loads(key_path.read_text(encoding="utf-8"))
 
         # Pack should have sources list
         assert "sources" in pack
@@ -345,7 +345,7 @@ class TestHtmlStructure:
             refs_dir=refs_d,
             out_dir=out_d,
         )
-        html = (out_d / "report.html").read_text()
+        html = (out_d / "report.html").read_text(encoding="utf-8")
         assert "prefers-color-scheme:dark" in html
 
     def test_viewport_meta(self, tmp_path: Path) -> None:
@@ -357,7 +357,7 @@ class TestHtmlStructure:
             refs_dir=refs_d,
             out_dir=out_d,
         )
-        html = (out_d / "report.html").read_text()
+        html = (out_d / "report.html").read_text(encoding="utf-8")
         assert 'width=390' in html
 
     def test_table_scope(self, tmp_path: Path) -> None:
@@ -369,7 +369,7 @@ class TestHtmlStructure:
             refs_dir=refs_d,
             out_dir=out_d,
         )
-        html = (out_d / "report.html").read_text()
+        html = (out_d / "report.html").read_text(encoding="utf-8")
         assert 'scope="col"' in html
 
     def test_self_contained_no_js(self, tmp_path: Path) -> None:
@@ -381,7 +381,7 @@ class TestHtmlStructure:
             refs_dir=refs_d,
             out_dir=out_d,
         )
-        html = (out_d / "report.html").read_text()
+        html = (out_d / "report.html").read_text(encoding="utf-8")
         assert "<script" not in html
 
 # ── real on-disk format (2026-09-25) ──────────────────────────────────────────

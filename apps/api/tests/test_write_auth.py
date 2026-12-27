@@ -56,7 +56,7 @@ def test_probe_with_a_foreign_base_url_needs_the_token(client, monkeypatch):
 
 
 def test_probe_takes_a_typed_key_in_the_body_not_in_the_url(client, monkeypatch):
-    import vozonda_api.main as main
+    from vozonda_api import main
 
     seen = {}
 
@@ -81,7 +81,8 @@ def test_probe_takes_a_typed_key_in_the_body_not_in_the_url(client, monkeypatch)
             return _Resp()
 
     monkeypatch.setattr(main.httpx, "AsyncClient", _Client)
-    body = {"engine": "custom", "custom_base": "http://172.16.5.20:8000/v1", "api_key": "sk-typed-123"}
+    body = {"engine": "custom", "custom_base": "http://172.16.5.20:8000/v1",
+            "custom_model": "m1", "api_key": "sk-typed-123"}
     r = client.post("/llm/probe", json=body)
     assert r.status_code == 200 and r.json()["status"] == "ok"
     assert seen["auth"] == "Bearer sk-typed-123"

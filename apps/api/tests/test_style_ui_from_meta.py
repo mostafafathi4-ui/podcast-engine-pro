@@ -70,7 +70,7 @@ def test_components_import_from_shared_styles_module() -> None:
 
 
 def _parse_fallback(src: str) -> dict[str, dict[str, str]]:
-    block = re.search(r"FALLBACK_STYLE_META:\s*StyleMeta\[\]\s*=\s*\[(.*?)\n\]", src, re.S)
+    block = re.search(r"FALLBACK_STYLE_META:\s*StyleMeta\[\]\s*=\s*\[(.*?)\n\]", src, re.DOTALL)
     assert block, "FALLBACK_STYLE_META list not found in lib/styles.ts"
     entries: dict[str, dict[str, str]] = {}
     pattern = re.compile(
@@ -123,7 +123,7 @@ def test_group_chip_order_covers_registry() -> None:
     from vozonda_api.style_registry import REGISTRY
 
     src = _read(STYLES_TS)
-    block = re.search(r"GROUP_STYLE_ORDER[^{]*\{(.*?)\n\}", src, re.S)
+    block = re.search(r"GROUP_STYLE_ORDER[^{]*\{(.*?)\n\}", src, re.DOTALL)
     assert block, "GROUP_STYLE_ORDER map not found in lib/styles.ts"
     ordered = re.findall(r"""'([a-z0-9_]+)'""", block.group(1))
     # keys learn/mood/drama/play also match; keep only real style ids

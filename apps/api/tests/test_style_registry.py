@@ -1,22 +1,21 @@
 """Tests for the style registry (single source of truth for style definitions)."""
 
-import importlib
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 import pytest
 
 from vozonda_api.style_registry import (
-    REGISTRY,
-    STYLE_IDS,
-    STYLE_DOCS,
-    STYLE_TEMPLATES,
-    STYLE_META,
-    HOOK_BRIEFS,
-    SCRIPT_PARAMS,
-    PROFILES,
     _STYLE_SPEAKER_INSTRUCTS,
-    get_style,
+    HOOK_BRIEFS,
+    PROFILES,
+    REGISTRY,
+    SCRIPT_PARAMS,
+    STYLE_DOCS,
+    STYLE_IDS,
+    STYLE_META,
+    STYLE_TEMPLATES,
     Style,
+    get_style,
 )
 
 
@@ -228,14 +227,9 @@ def test_dynamic_style_registration(fixture_registry_mod):
     """Registering one extra test style makes it appear in STYLE_IDS,
     /meta style_meta, a script prompt and profile_for, then disappears
     after removal."""
-    from unittest.mock import patch, MagicMock
 
     # Mock the registry builder to add a test style
     from vozonda_api import style_registry as sr
-
-    # Save original values
-    original_ids = list(sr.STYLE_IDS)
-    original_meta = list(sr.STYLE_META)
 
     # Simulate registering a new style
     # The registry dataclasses are frozen, so we can't add to them directly.
@@ -286,15 +280,14 @@ def fixture_registry_mod():
     new_ids = original_ids + [test_style_id]
 
     # Mock the module to have the new style
-    with patch.object(sr, "STYLE_IDS", new_ids):
-        with patch.object(sr, "STYLE_META", original_meta + [{
-            "id": test_style_id,
-            "doc": "A test style for fixture verification.",
-            "group": "play",
-            "icon": "test",
-            "hosts": "AB",
-        }]):
-            yield sr
+    with patch.object(sr, "STYLE_IDS", new_ids), patch.object(sr, "STYLE_META", original_meta + [{
+        "id": test_style_id,
+        "doc": "A test style for fixture verification.",
+        "group": "play",
+        "icon": "test",
+        "hosts": "AB",
+    }]):
+        yield sr
 
     # After fixture cleanup, values should be restored (patch handles this)
 

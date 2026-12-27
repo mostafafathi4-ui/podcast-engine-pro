@@ -14,12 +14,10 @@ def test_socketpair_works_but_local_provider_connections_stay_blocked():
     finally:
         left.close()
         right.close()
-    with socket.socket() as client:
-        with pytest.raises(ConnectionRefusedError, match="network disabled in tests"):
-            client.connect(("127.0.0.1", 9))
-    with socket.socket() as client:
-        with pytest.raises(ConnectionRefusedError, match="network disabled in tests"):
-            client.connect_ex(("127.0.0.1", 9))
+    with socket.socket() as client, pytest.raises(ConnectionRefusedError, match="network disabled in tests"):
+        client.connect(("127.0.0.1", 9))
+    with socket.socket() as client, pytest.raises(ConnectionRefusedError, match="network disabled in tests"):
+        client.connect_ex(("127.0.0.1", 9))
 
 
 def test_asyncio_self_pipe_works_with_network_guard():

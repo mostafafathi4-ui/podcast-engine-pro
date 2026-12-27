@@ -10,10 +10,12 @@ Runs ``npm run build`` inside apps/web before measuring.
 import gzip
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+from _web_gate import web_gate_lock
 
 WEB = Path(__file__).resolve().parent.parent.parent / "web"
 DIST = WEB / "dist"
@@ -28,30 +30,41 @@ def _build_web() -> None:
     """Run ``npm run build`` inside apps/web."""
     if not (WEB / "node_modules").is_dir():
         pytest.skip("web dependencies not installed (the CI web job runs svelte-check and the build)")
-    # svelte-check first
-    result = subprocess.run(
-        ["npx", "svelte-check", "--threshold", "error"],
-        capture_output=True,
-        text=True,
-        cwd=str(WEB),
-        check=False,
-    )
-    if result.returncode != 0:
-        pytest.fail(
-            f"svelte-check failed:\n{result.stderr[:3000]}\n{result.stdout[:3000]}"
+    # npm and npx are .cmd shims on Windows; CreateProcess needs the full path.
+    npm = shutil.which("npm")
+    npx = shutil.which("npx")
+    if not npm or not npx:
+        pytest.skip("npm and npx are not on PATH")
+    options = os.environ.get("NODE_OPTIONS", "")
+    env = {**os.environ, "NODE_OPTIONS": f"{options} --max-old-space-size=1536".strip()}
+    # One web gate at a time: three concurrent Node builds exhaust the RAM.
+    with web_gate_lock():
+        # svelte-check first
+        result = subprocess.run(
+            [npx, "svelte-check", "--threshold", "error"],
+            capture_output=True,
+            text=True,
+            cwd=str(WEB),
+            check=False,
+            env=env,
         )
+        if result.returncode != 0:
+            pytest.fail(
+                f"svelte-check failed:\n{result.stderr[:3000]}\n{result.stdout[:3000]}"
+            )
 
-    result = subprocess.run(
-        ["npm", "run", "build"],
-        capture_output=True,
-        text=True,
-        cwd=str(WEB),
-        check=False,
-    )
-    if result.returncode != 0:
-        pytest.fail(
-            f"npm build failed:\n{result.stderr[:3000]}\n{result.stdout[:3000]}"
+        result = subprocess.run(
+            [npm, "run", "build"],
+            capture_output=True,
+            text=True,
+            cwd=str(WEB),
+            check=False,
+            env=env,
         )
+        if result.returncode != 0:
+            pytest.fail(
+                f"npm build failed:\n{result.stderr[:3000]}\n{result.stdout[:3000]}"
+            )
 
 
 def _gzip_bytes(path: Path) -> int:
@@ -65,7 +78,7 @@ def _entry_chunks() -> list[dict]:
     if not html_path.exists():
         pytest.fail("dist/index.html not found; run `npm run build` first.")
 
-    html = html_path.read_text()
+    html = html_path.read_text(encoding="utf-8")
 
     # Collect all script srcs and modulepreload links
     raw_scripts = set(re.findall(
@@ -216,7 +229,7 @@ class TestJsBudget:
 
     def test_no_static_screen_imports(self):
         """Heavy non-compose screens must not be statically imported in App.svelte."""
-        app_svelte = (WEB / "src/App.svelte").read_text()
+        app_svelte = (WEB / "src/App.svelte").read_text(encoding="utf-8")
         # Match top-level `import X from './lib/components/...Screen.svelte'`
         # (without the wrapping function).
         static_screens = re.findall(

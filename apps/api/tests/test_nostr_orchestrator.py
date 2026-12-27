@@ -20,11 +20,17 @@ import pytest
 @pytest.fixture(autouse=True)
 def _secrets_dir(tmp_path: Path) -> Path:
     """Point VOZONDA_SECRETS_DIR at a temp directory for the test."""
-    with patch("vozonda_api.config.VOZONDA_SECRETS_DIR", tmp_path):
-        with patch("vozonda_api.podcast_key.VOZONDA_SECRETS_DIR", tmp_path):
-            with patch("vozonda_api.nostr_orchestrator.VOZONDA_SECRETS_DIR", tmp_path):
-                yield tmp_path
-def _make_show_settings(num: str = "1", name: str = "My Show", author: str = "Alice", nostr: str = "1") -> dict[str, str]:
+    with (
+        patch("vozonda_api.config.VOZONDA_SECRETS_DIR", tmp_path),
+        patch("vozonda_api.podcast_key.VOZONDA_SECRETS_DIR", tmp_path),
+        patch("vozonda_api.nostr_orchestrator.VOZONDA_SECRETS_DIR", tmp_path),
+    ):
+        yield tmp_path
+
+
+def _make_show_settings(
+    num: str = "1", name: str = "My Show", author: str = "Alice", nostr: str = "1"
+) -> dict[str, str]:
     return {
         f"show.{num}.name": name,
         f"show.{num}.author": author,
@@ -33,6 +39,8 @@ def _make_show_settings(num: str = "1", name: str = "My Show", author: str = "Al
         "nostr.relays": "wss://relay.example.com",
         "nostr.blossom_servers": "https://blossom.example.com",
     }
+
+
 def _make_job(
     job_id: str = "job-1",
     state: str = "done",
@@ -51,11 +59,15 @@ def _make_job(
         "og_image": "",
         "chapters": None,
     }
+
+
 def _mock_store(job_data: dict[str, Any]) -> MagicMock:
     """Return a mocked JobStore instance with get returning job_data."""
     instance = MagicMock()
     instance.get.return_value = job_data
     return instance
+
+
 # ---------------------------------------------------------------------------
 # Helper: run publish_job with patches
 # ---------------------------------------------------------------------------
@@ -68,6 +80,8 @@ def _patch_settings(settings: dict[str, str]) -> MagicMock:
 
     mock.side_effect = getter
     return mock
+
+
 # ---------------------------------------------------------------------------
 # Test: show off -> nothing
 # ---------------------------------------------------------------------------
@@ -82,11 +96,15 @@ class TestShowOff:
         with patch("vozonda_api.jobs.JobStore") as MockStore:
             instance = _mock_store(job_data)
             MockStore.return_value = instance
-            with patch("vozonda_api.nostr_orchestrator._get_show_config", return_value={"nostr": "0", "name": "My Show", "author": "Alice", "category": ""}):
-                
-                    await publish_job("job-1")
+            with patch(
+                "vozonda_api.nostr_orchestrator._get_show_config",
+                return_value={"nostr": "0", "name": "My Show", "author": "Alice", "category": ""},
+            ):
+                await publish_job("job-1")
 
         instance.get.assert_called_once_with("job-1")
+
+
 # ---------------------------------------------------------------------------
 # Test: show on -> one 10154 then 54
 # ---------------------------------------------------------------------------
@@ -116,25 +134,36 @@ class TestShowOn:
         with patch("vozonda_api.jobs.JobStore") as MockStore:
             instance = _mock_store(job_data)
             MockStore.return_value = instance
-            with patch("vozonda_api.nostr_orchestrator._get_show_config", return_value={"nostr": "1", "name": "My Show", "author": "Alice", "category": ""}):
-                with patch("vozonda_api.nostr_orchestrator.has_keypair", return_value=False):
-                    with patch("vozonda_api.nostr_orchestrator.generate_keypair"):
-                        with patch("vozonda_api.nostr_orchestrator.load_keypair", return_value=("00" * 32, "ab" * 32)):
-                            with patch("vozonda_api.nostr_orchestrator.sign_event", side_effect=mock_sign_event):
-                                with patch("vozonda_api.nostr_orchestrator.publish_async", new_callable=AsyncMock) as mock_publish:
-                                    mock_publish.return_value = [
-                                        MagicMock(ok=True, relay="wss://relay.example.com", reason=None),
-                                    ]
-                                    with patch("vozonda_api.nostr_orchestrator._upload_blob", new_callable=AsyncMock) as mock_upload:
-                                        mock_upload.return_value = (
-                                            MagicMock(url="https://blossom.example.com/abc123", sha256="abc123", size=100, type="audio/opus"),
-                                            [],
-                                        )
-                                        with patch("vozonda_api.nostr_orchestrator._audio_blob_for", return_value=(str(audio_path), "audio/opus")):
-                                            with patch("vozonda_api.nostr_orchestrator._transcript_path_for", return_value=str(transcript_path)):
-                                                with patch("vozonda_api.nostr_orchestrator._chapters_path_for", return_value=str(chapters_path)):
-                                                    
-                                                        await publish_job("job-1")
+            with (
+                patch(
+                    "vozonda_api.nostr_orchestrator._get_show_config",
+                    return_value={"nostr": "1", "name": "My Show", "author": "Alice", "category": ""},
+                ),
+                patch("vozonda_api.nostr_orchestrator.has_keypair", return_value=False),
+                patch("vozonda_api.nostr_orchestrator.generate_keypair"),
+                patch("vozonda_api.nostr_orchestrator.load_keypair", return_value=("00" * 32, "ab" * 32)),
+                patch("vozonda_api.nostr_orchestrator.sign_event", side_effect=mock_sign_event),
+                patch("vozonda_api.nostr_orchestrator.publish_async", new_callable=AsyncMock) as mock_publish,
+            ):
+                mock_publish.return_value = [
+                    MagicMock(ok=True, relay="wss://relay.example.com", reason=None),
+                ]
+                with patch("vozonda_api.nostr_orchestrator._upload_blob", new_callable=AsyncMock) as mock_upload:
+                    mock_upload.return_value = (
+                        MagicMock(
+                            url="https://blossom.example.com/abc123", sha256="abc123", size=100, type="audio/opus"
+                        ),
+                        [],
+                    )
+                    with (
+                        patch(
+                            "vozonda_api.nostr_orchestrator._audio_blob_for",
+                            return_value=(str(audio_path), "audio/opus"),
+                        ),
+                        patch("vozonda_api.nostr_orchestrator._transcript_path_for", return_value=str(transcript_path)),
+                        patch("vozonda_api.nostr_orchestrator._chapters_path_for", return_value=str(chapters_path)),
+                    ):
+                        await publish_job("job-1")
 
         # Should have signed two events: show (10154) and episode (54)
         assert len(signed_events) == 2
@@ -170,20 +199,26 @@ class TestShowOn:
         with patch("vozonda_api.jobs.JobStore") as MockStore:
             instance = _mock_store(job_data)
             MockStore.return_value = instance
-            with patch("vozonda_api.nostr_orchestrator._get_show_config", return_value={"nostr": "1", "name": "My Show", "author": "Alice", "category": ""}):
-                with patch("vozonda_api.nostr_orchestrator.has_keypair", return_value=True):
-                    with patch("vozonda_api.nostr_orchestrator.load_keypair", return_value=("00" * 32, "ab" * 32)):
-                        with patch("vozonda_api.nostr_orchestrator.sign_event", side_effect=mock_sign_event):
-                            with patch("vozonda_api.nostr_orchestrator.publish_async", new_callable=AsyncMock) as mock_publish:
-                                mock_publish.return_value = [MagicMock(ok=True, relay="wss://relay.example.com", reason=None)]
-                                with patch("vozonda_api.nostr_orchestrator._upload_blob", new_callable=AsyncMock) as mock_upload:
-                                    mock_upload.return_value = (
-                                        MagicMock(url="https://blossom.example.com/def456", sha256="def456", size=100, type="audio/mpeg"),
-                                        [],
-                                    )
-                                    with patch("vozonda_api.nostr_orchestrator._audio_blob_for", return_value=(None, None)):
-                                        
-                                            await publish_job("job-2")
+            with (
+                patch(
+                    "vozonda_api.nostr_orchestrator._get_show_config",
+                    return_value={"nostr": "1", "name": "My Show", "author": "Alice", "category": ""},
+                ),
+                patch("vozonda_api.nostr_orchestrator.has_keypair", return_value=True),
+                patch("vozonda_api.nostr_orchestrator.load_keypair", return_value=("00" * 32, "ab" * 32)),
+                patch("vozonda_api.nostr_orchestrator.sign_event", side_effect=mock_sign_event),
+                patch("vozonda_api.nostr_orchestrator.publish_async", new_callable=AsyncMock) as mock_publish,
+            ):
+                mock_publish.return_value = [MagicMock(ok=True, relay="wss://relay.example.com", reason=None)]
+                with patch("vozonda_api.nostr_orchestrator._upload_blob", new_callable=AsyncMock) as mock_upload:
+                    mock_upload.return_value = (
+                        MagicMock(
+                            url="https://blossom.example.com/def456", sha256="def456", size=100, type="audio/mpeg"
+                        ),
+                        [],
+                    )
+                    with patch("vozonda_api.nostr_orchestrator._audio_blob_for", return_value=(None, None)):
+                        await publish_job("job-2")
 
         # Only kind:54 should be published, not kind:10154
         kinds = [e["kind"] for e in signed_events]
@@ -212,23 +247,36 @@ class TestShowOn:
         with patch("vozonda_api.jobs.JobStore") as MockStore:
             instance = _mock_store(job_data)
             MockStore.return_value = instance
-            with patch("vozonda_api.nostr_orchestrator._get_show_config", return_value={"nostr": "1", "name": "My Show", "author": "Alice", "category": ""}):
-                with patch("vozonda_api.nostr_orchestrator.has_keypair", return_value=True):
-                    with patch("vozonda_api.nostr_orchestrator.load_keypair", return_value=("00" * 32, "ab" * 32)):
-                        with patch("vozonda_api.nostr_orchestrator.sign_event", side_effect=lambda _, e: {**e, "id": "mock", "sig": "sig"}):
-                            with patch("vozonda_api.nostr_orchestrator.publish_async", new_callable=AsyncMock, return_value=[MagicMock(ok=True, relay="wss://relay.example.com", reason=None)]):
-                                with patch("vozonda_api.nostr_orchestrator._upload_blob", new_callable=AsyncMock, side_effect=mock_upload):
-                                    with patch("vozonda_api.nostr_orchestrator._audio_blob_for", return_value=(str(audio_opus), "audio/opus")):
-                                        with patch("vozonda_api.nostr_orchestrator._transcript_path_for", return_value=None):
-                                            with patch("vozonda_api.nostr_orchestrator._chapters_path_for", return_value=None):
-                                                
-                                                    await publish_job("job-3")
+            with (
+                patch(
+                    "vozonda_api.nostr_orchestrator._get_show_config",
+                    return_value={"nostr": "1", "name": "My Show", "author": "Alice", "category": ""},
+                ),
+                patch("vozonda_api.nostr_orchestrator.has_keypair", return_value=True),
+                patch("vozonda_api.nostr_orchestrator.load_keypair", return_value=("00" * 32, "ab" * 32)),
+                patch(
+                    "vozonda_api.nostr_orchestrator.sign_event",
+                    side_effect=lambda _, e: {**e, "id": "mock", "sig": "sig"},
+                ),
+                patch(
+                    "vozonda_api.nostr_orchestrator.publish_async",
+                    new_callable=AsyncMock,
+                    return_value=[MagicMock(ok=True, relay="wss://relay.example.com", reason=None)],
+                ),
+                patch("vozonda_api.nostr_orchestrator._upload_blob", new_callable=AsyncMock, side_effect=mock_upload),
+                patch("vozonda_api.nostr_orchestrator._audio_blob_for", return_value=(str(audio_opus), "audio/opus")),
+                patch("vozonda_api.nostr_orchestrator._transcript_path_for", return_value=None),
+                patch("vozonda_api.nostr_orchestrator._chapters_path_for", return_value=None),
+            ):
+                await publish_job("job-3")
 
         # Check that opus was used (content_type should be audio/opus)
         assert len(captured_args) >= 1
         # _upload_blob signature: (file_path, content_type, servers, show_slug)
         captured_content_type = captured_args[0][0][1]
         assert captured_content_type == "audio/opus"
+
+
 # ---------------------------------------------------------------------------
 # Test: mirror with one server failing still succeeds
 # ---------------------------------------------------------------------------
@@ -260,20 +308,33 @@ class TestMirrorFailure:
         with patch("vozonda_api.jobs.JobStore") as MockStore:
             instance = _mock_store(job_data)
             MockStore.return_value = instance
-            with patch("vozonda_api.nostr_orchestrator._get_show_config", return_value={"nostr": "1", "name": "My Show", "author": "Alice", "category": ""}):
-                with patch("vozonda_api.nostr_orchestrator.has_keypair", return_value=True):
-                    with patch("vozonda_api.nostr_orchestrator.load_keypair", return_value=("00" * 32, "ab" * 32)):
-                        with patch("vozonda_api.nostr_orchestrator.sign_event", side_effect=lambda _, e: {**e, "id": "mock", "sig": "sig"}):
-                            with patch("vozonda_api.nostr_orchestrator.publish_async", new_callable=AsyncMock, return_value=[MagicMock(ok=True, relay="wss://relay.example.com", reason=None)]):
-                                with patch("vozonda_api.nostr_orchestrator._upload_blob", new_callable=AsyncMock, side_effect=mock_upload):
-                                    with patch("vozonda_api.nostr_orchestrator._audio_blob_for", return_value=(str(audio_path), "audio/opus")):
-                                        with patch("vozonda_api.nostr_orchestrator._transcript_path_for", return_value=None):
-                                            with patch("vozonda_api.nostr_orchestrator._chapters_path_for", return_value=None):
-                                                
-                                                    await publish_job("job-4")
+            with (
+                patch(
+                    "vozonda_api.nostr_orchestrator._get_show_config",
+                    return_value={"nostr": "1", "name": "My Show", "author": "Alice", "category": ""},
+                ),
+                patch("vozonda_api.nostr_orchestrator.has_keypair", return_value=True),
+                patch("vozonda_api.nostr_orchestrator.load_keypair", return_value=("00" * 32, "ab" * 32)),
+                patch(
+                    "vozonda_api.nostr_orchestrator.sign_event",
+                    side_effect=lambda _, e: {**e, "id": "mock", "sig": "sig"},
+                ),
+                patch(
+                    "vozonda_api.nostr_orchestrator.publish_async",
+                    new_callable=AsyncMock,
+                    return_value=[MagicMock(ok=True, relay="wss://relay.example.com", reason=None)],
+                ),
+                patch("vozonda_api.nostr_orchestrator._upload_blob", new_callable=AsyncMock, side_effect=mock_upload),
+                patch("vozonda_api.nostr_orchestrator._audio_blob_for", return_value=(str(audio_path), "audio/opus")),
+                patch("vozonda_api.nostr_orchestrator._transcript_path_for", return_value=None),
+                patch("vozonda_api.nostr_orchestrator._chapters_path_for", return_value=None),
+            ):
+                await publish_job("job-4")
 
         # Should still have published (audio upload succeeded, mirror failure was recorded)
         assert upload_count >= 1
+
+
 # ---------------------------------------------------------------------------
 # Test: relay OK false recorded
 # ---------------------------------------------------------------------------
@@ -285,22 +346,31 @@ class TestRelayFailure:
 
         job_data = _make_job("job-5")
 
-        with patch("vozonda_api.jobs.JobStore") as MockStore:
+        with (
+            patch("vozonda_api.jobs.JobStore") as MockStore,
+            patch(
+                "vozonda_api.nostr_orchestrator._get_show_config",
+                return_value={"nostr": "1", "name": "My Show", "author": "Alice", "category": ""},
+            ),
+            patch("vozonda_api.nostr_orchestrator.has_keypair", return_value=True),
+            patch("vozonda_api.nostr_orchestrator.load_keypair", return_value=("00" * 32, "ab" * 32)),
+            patch(
+                "vozonda_api.nostr_orchestrator.sign_event",
+                side_effect=lambda _, e: {**e, "id": "mock-event", "sig": "sig"},
+            ),
+            patch("vozonda_api.nostr_orchestrator.publish_async", new_callable=AsyncMock) as mock_publish,
+            patch(
+                "vozonda_api.nostr_orchestrator._upload_blob",
+                new_callable=AsyncMock,
+                return_value=(MagicMock(url="https://blossom.example.com/a.mp3"), []),
+            ),
+            patch("vozonda_api.nostr_orchestrator._audio_blob_for", return_value=("/tmp/job-5.mp3", "audio/mpeg")),
+            patch("vozonda_api.nostr_orchestrator._record_publish") as record,
+        ):
             instance = _mock_store(job_data)
             MockStore.return_value = instance
-            with patch("vozonda_api.nostr_orchestrator._get_show_config", return_value={"nostr": "1", "name": "My Show", "author": "Alice", "category": ""}):
-                with patch("vozonda_api.nostr_orchestrator.has_keypair", return_value=True):
-                    with patch("vozonda_api.nostr_orchestrator.load_keypair", return_value=("00" * 32, "ab" * 32)):
-                        with patch("vozonda_api.nostr_orchestrator.sign_event", side_effect=lambda _, e: {**e, "id": "mock-event", "sig": "sig"}):
-                            # Relay returns ok=False with a reason
-                            with patch("vozonda_api.nostr_orchestrator.publish_async", new_callable=AsyncMock) as mock_publish:
-                                mock_publish.return_value = [MagicMock(ok=False, relay="wss://relay.example.com", reason="rejected: spam")]
-                                # coordinator review: the upload must succeed, an episode without audio is never sent
-                                uploaded = (MagicMock(url="https://blossom.example.com/a.mp3"), [])
-                                with patch("vozonda_api.nostr_orchestrator._upload_blob", new_callable=AsyncMock, return_value=uploaded):
-                                    with patch("vozonda_api.nostr_orchestrator._audio_blob_for", return_value=("/tmp/job-5.mp3", "audio/mpeg")):
-                                        with patch("vozonda_api.nostr_orchestrator._record_publish") as record:
-                                            await publish_job("job-5")
+            mock_publish.return_value = [MagicMock(ok=False, relay="wss://relay.example.com", reason="rejected: spam")]
+            await publish_job("job-5")
 
         mock_publish.assert_called()
         # the show metadata (kind 10154, rejected by the same mock relay, no error text) is
@@ -313,6 +383,8 @@ class TestRelayFailure:
             and c.kwargs.get("relay_ok") is False
         ]
         assert rejected and rejected[0]["relay_ok"] is False and rejected[0]["error"] == "rejected: spam"
+
+
 # ---------------------------------------------------------------------------
 # Test: failure leaves job done
 # ---------------------------------------------------------------------------
@@ -331,16 +403,20 @@ class TestJobState:
         with patch("vozonda_api.jobs.JobStore") as MockStore:
             instance = _mock_store(job_data)
             MockStore.return_value = instance
-            with patch("vozonda_api.nostr_orchestrator._get_show_config", return_value={"nostr": "1", "name": "My Show", "author": "Alice", "category": ""}):
-                with patch("vozonda_api.nostr_orchestrator.has_keypair", return_value=True):
-                    with patch("vozonda_api.nostr_orchestrator.load_keypair", return_value=("00" * 32, "ab" * 32)):
-                        with patch("vozonda_api.nostr_orchestrator.sign_event", side_effect=always_fail):
-                            with patch("vozonda_api.nostr_orchestrator.publish_async", new_callable=AsyncMock):
-                                with patch("vozonda_api.nostr_orchestrator._upload_blob", new_callable=AsyncMock, return_value=None):
-                                    with patch("vozonda_api.nostr_orchestrator._audio_blob_for", return_value=(None, None)):
-                                        
-                                            # Should not raise
-                                            await publish_job("job-6")
+            with (
+                patch(
+                    "vozonda_api.nostr_orchestrator._get_show_config",
+                    return_value={"nostr": "1", "name": "My Show", "author": "Alice", "category": ""},
+                ),
+                patch("vozonda_api.nostr_orchestrator.has_keypair", return_value=True),
+                patch("vozonda_api.nostr_orchestrator.load_keypair", return_value=("00" * 32, "ab" * 32)),
+                patch("vozonda_api.nostr_orchestrator.sign_event", side_effect=always_fail),
+                patch("vozonda_api.nostr_orchestrator.publish_async", new_callable=AsyncMock),
+                patch("vozonda_api.nostr_orchestrator._upload_blob", new_callable=AsyncMock, return_value=None),
+                patch("vozonda_api.nostr_orchestrator._audio_blob_for", return_value=(None, None)),
+            ):
+                # Should not raise
+                await publish_job("job-6")
 
         # Job store get was called but update was never called (state unchanged)
         instance.get.assert_called()
@@ -356,9 +432,11 @@ class TestJobState:
         with patch("vozonda_api.jobs.JobStore") as MockStore:
             instance = _mock_store(job_data)
             MockStore.return_value = instance
-            with patch("vozonda_api.nostr_orchestrator._get_show_config", return_value={"nostr": "1", "name": "My Show", "author": "Alice", "category": ""}):
-                
-                    await publish_job("job-8")
+            with patch(
+                "vozonda_api.nostr_orchestrator._get_show_config",
+                return_value={"nostr": "1", "name": "My Show", "author": "Alice", "category": ""},
+            ):
+                await publish_job("job-8")
 
         instance.get.assert_called_once_with("job-8")
 
@@ -372,11 +450,15 @@ class TestJobState:
         with patch("vozonda_api.jobs.JobStore") as MockStore:
             instance = _mock_store(job_data)
             MockStore.return_value = instance
-            with patch("vozonda_api.nostr_orchestrator._get_show_config", return_value={"nostr": "1", "name": "My Show", "author": "Alice", "category": ""}):
-                
-                    await publish_job("job-9")
+            with patch(
+                "vozonda_api.nostr_orchestrator._get_show_config",
+                return_value={"nostr": "1", "name": "My Show", "author": "Alice", "category": ""},
+            ):
+                await publish_job("job-9")
 
         instance.get.assert_called_once_with("job-9")
+
+
 # ---------------------------------------------------------------------------
 # Test: key never regenerated
 # ---------------------------------------------------------------------------
@@ -392,46 +474,70 @@ class TestKeyPersistence:
         with patch("vozonda_api.jobs.JobStore") as MockStore:
             instance = _mock_store(job_data)
             MockStore.return_value = instance
-            with patch("vozonda_api.nostr_orchestrator._get_show_config", return_value={"nostr": "1", "name": "My Show", "author": "Alice", "category": ""}):
-                with patch("vozonda_api.nostr_orchestrator.has_keypair", return_value=False):
-                    with patch("vozonda_api.nostr_orchestrator.generate_keypair") as mock_gen:
-                        with patch("vozonda_api.nostr_orchestrator.load_keypair", return_value=("00" * 32, "ab" * 32)):
-                            with patch("vozonda_api.nostr_orchestrator.sign_event", side_effect=lambda _, e: {**e, "id": "mock", "sig": "sig"}):
-                                with patch("vozonda_api.nostr_orchestrator.publish_async", new_callable=AsyncMock, return_value=[MagicMock(ok=True, relay="wss://relay.example.com", reason=None)]):
-                                    with patch("vozonda_api.nostr_orchestrator._upload_blob", new_callable=AsyncMock, return_value=None):
-                                        with patch("vozonda_api.nostr_orchestrator._audio_blob_for", return_value=(None, None)):
-                                            
-                                                await publish_job("job-7")
+            with (
+                patch(
+                    "vozonda_api.nostr_orchestrator._get_show_config",
+                    return_value={"nostr": "1", "name": "My Show", "author": "Alice", "category": ""},
+                ),
+                patch("vozonda_api.nostr_orchestrator.has_keypair", return_value=False),
+                patch("vozonda_api.nostr_orchestrator.generate_keypair") as mock_gen,
+                patch("vozonda_api.nostr_orchestrator.load_keypair", return_value=("00" * 32, "ab" * 32)),
+                patch(
+                    "vozonda_api.nostr_orchestrator.sign_event",
+                    side_effect=lambda _, e: {**e, "id": "mock", "sig": "sig"},
+                ),
+                patch(
+                    "vozonda_api.nostr_orchestrator.publish_async",
+                    new_callable=AsyncMock,
+                    return_value=[MagicMock(ok=True, relay="wss://relay.example.com", reason=None)],
+                ),
+                patch("vozonda_api.nostr_orchestrator._upload_blob", new_callable=AsyncMock, return_value=None),
+                patch("vozonda_api.nostr_orchestrator._audio_blob_for", return_value=(None, None)),
+            ):
+                await publish_job("job-7")
 
         # generate_keypair should have been called exactly once
         mock_gen.assert_called_once()
 
         # Second call: key now exists, should NOT call generate again
         with patch("vozonda_api.jobs.JobStore") as MockStore2:
-            instance2 = _mock_store({
-                "id": "job-7b",
-                "state": "done",
-                "show_slug": "1",
-                "title": "Test Episode 2",
-                "url": "https://example.com/7b",
-                "description": "",
-                "created_at": 1700000001,
-                "digest_sources": None,
-                "model_ids": [],
-                "og_image": "",
-                "chapters": None,
-            })
+            instance2 = _mock_store(
+                {
+                    "id": "job-7b",
+                    "state": "done",
+                    "show_slug": "1",
+                    "title": "Test Episode 2",
+                    "url": "https://example.com/7b",
+                    "description": "",
+                    "created_at": 1700000001,
+                    "digest_sources": None,
+                    "model_ids": [],
+                    "og_image": "",
+                    "chapters": None,
+                }
+            )
             MockStore2.return_value = instance2
-            with patch("vozonda_api.nostr_orchestrator._get_show_config", return_value={"nostr": "1", "name": "My Show", "author": "Alice", "category": ""}):
-                with patch("vozonda_api.nostr_orchestrator.has_keypair", return_value=True):
-                    with patch("vozonda_api.nostr_orchestrator.generate_keypair") as mock_gen2:
-                        with patch("vozonda_api.nostr_orchestrator.load_keypair", return_value=("00" * 32, "ab" * 32)):
-                            with patch("vozonda_api.nostr_orchestrator.sign_event", side_effect=lambda _, e: {**e, "id": "mock", "sig": "sig"}):
-                                with patch("vozonda_api.nostr_orchestrator.publish_async", new_callable=AsyncMock, return_value=[MagicMock(ok=True, relay="wss://relay.example.com", reason=None)]):
-                                    with patch("vozonda_api.nostr_orchestrator._upload_blob", new_callable=AsyncMock, return_value=None):
-                                        with patch("vozonda_api.nostr_orchestrator._audio_blob_for", return_value=(None, None)):
-                                            
-                                                await publish_job("job-7b")
+            with (
+                patch(
+                    "vozonda_api.nostr_orchestrator._get_show_config",
+                    return_value={"nostr": "1", "name": "My Show", "author": "Alice", "category": ""},
+                ),
+                patch("vozonda_api.nostr_orchestrator.has_keypair", return_value=True),
+                patch("vozonda_api.nostr_orchestrator.generate_keypair") as mock_gen2,
+                patch("vozonda_api.nostr_orchestrator.load_keypair", return_value=("00" * 32, "ab" * 32)),
+                patch(
+                    "vozonda_api.nostr_orchestrator.sign_event",
+                    side_effect=lambda _, e: {**e, "id": "mock", "sig": "sig"},
+                ),
+                patch(
+                    "vozonda_api.nostr_orchestrator.publish_async",
+                    new_callable=AsyncMock,
+                    return_value=[MagicMock(ok=True, relay="wss://relay.example.com", reason=None)],
+                ),
+                patch("vozonda_api.nostr_orchestrator._upload_blob", new_callable=AsyncMock, return_value=None),
+                patch("vozonda_api.nostr_orchestrator._audio_blob_for", return_value=(None, None)),
+            ):
+                await publish_job("job-7b")
 
         # generate_keypair should NOT have been called the second time
         mock_gen2.assert_not_called()
@@ -450,6 +556,8 @@ class TestKeyPersistence:
         # Second call: should raise FileExistsError
         with pytest.raises(FileExistsError):
             generate_keypair("test-show")
+
+
 # ---------------------------------------------------------------------------
 # Test: async wrapper
 # ---------------------------------------------------------------------------

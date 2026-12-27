@@ -8,14 +8,12 @@ import asyncio
 import re
 import sys
 import types
-import urllib.error
 from pathlib import Path
 
 from vozonda_api import pipeline
 from vozonda_api import settings_store as ss
 from vozonda_api.jobs import JobStore
 from vozonda_api.providers import kokoro_supports_language, resolve_voice_engine
-
 
 EXPECTED_MAP = {
     "en": "en-us",
@@ -211,7 +209,7 @@ def test_renderer_runs_without_httpx(tmp_path):
         f"m = runpy.run_path({str(script)!r}); "
         "print(m['kokoro_lang_for']('fr') + '/' + m['default_voice_for']('fr'))"
     )
-    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=tmp_path)
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=tmp_path, check=False)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == "fr-fr/ff_siwis"
 

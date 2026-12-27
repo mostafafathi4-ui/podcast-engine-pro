@@ -29,9 +29,13 @@ def media(tmp_path, monkeypatch):
     return root
 
 
-def test_share_clip_escapes_the_clip_id(media):
+def test_share_clip_escapes_the_clip_id(media, monkeypatch):
     clip_id = 'x"><img src=x onerror=alert(1)>'
-    (media / f"{clip_id}.mp3").write_bytes(b"id3")
+    clip = media / "safe-name.mp3"
+    clip.write_bytes(b"id3")
+    # The route only needs an existing clip. Keep the malicious identifier in
+    # the URL while avoiding a filesystem filename that NTFS cannot represent.
+    monkeypatch.setattr(main, "_media_path", lambda _name: clip)
     r = TestClient(main.app).get(f"/share/{quote(clip_id)}")
     assert r.status_code == 200
     assert "<img src=x" not in r.text

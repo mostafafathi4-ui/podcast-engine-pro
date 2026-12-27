@@ -139,7 +139,7 @@ def test_legacy_digest_without_job_sources_still_works(env):
 
 
 def test_oversized_source_is_cut_and_recorded_as_truncated(env):
-    store, seen = env
+    store, _seen = env
     store.create(
         "digest-trunc1", "digest:digest-trunc1",
         digest=True,

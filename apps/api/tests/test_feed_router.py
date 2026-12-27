@@ -30,7 +30,7 @@ def test_feed_routes_registered_exactly_once():
     app_paths: list[str] = []
     for r in main_mod.app.routes:
         if hasattr(r, "path") and getattr(r, "path", None):
-            app_paths.append(getattr(r, "path"))
+            app_paths.append(r.path)
         elif type(r).__name__ == "_IncludedRouter":
             for ctx in r.effective_candidates():  # type: ignore[attr-defined]
                 app_paths.append(ctx.path)

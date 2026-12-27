@@ -2,14 +2,14 @@
 
 import asyncio
 import json
-from unittest.mock import MagicMock, patch
 from inspect import signature
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from vozonda_api.providers.script import (
-    _repair_json,
     _parse_first_json_array,
+    _repair_json,
     script_call,
     script_call_nonstreaming,
 )
@@ -307,7 +307,7 @@ def test_parse_first_json_array_truncated_repaired():
     """Truncated JSON (token cutoff) is repaired; the half-written last turn is dropped
     (2026-10-02: a script ending mid-sentence was voiced), complete turns stay."""
     content = '[{"speaker":"A","text":"A complete turn."},{"speaker":"B","text":"long article content goes'
-    result, offset = _parse_first_json_array(content)
+    result, _offset = _parse_first_json_array(content)
     assert len(result) == 1
     assert result[0]["speaker"] == "A"
     assert result[0]["text"] == "A complete turn."
@@ -316,7 +316,7 @@ def test_parse_first_json_array_truncated_repaired():
 def test_parse_first_json_array_complete():
     """Complete JSON is parsed without repair."""
     content = '[{"speaker":"A","text":"hi"},{"speaker":"B","text":"bye"}] extra'
-    result, offset = _parse_first_json_array(content)
+    result, _offset = _parse_first_json_array(content)
     assert len(result) == 2
 
 
@@ -331,7 +331,7 @@ def test_script_call_max_tokens_default_16384():
 def test_parse_first_json_array_with_section_tags():
     """Bracketed tags like [SECTION:0:Title] before JSON array do not break extraction."""
     content = '[SECTION:0:Story 1] Intro text\n[{"speaker":"A","text":"hi"}]\nDESCRIPTION: desc'
-    result, offset = _parse_first_json_array(content)
+    result, _offset = _parse_first_json_array(content)
     assert len(result) == 1
     assert result[0]["text"] == "hi"
 
@@ -339,7 +339,7 @@ def test_parse_first_json_array_with_section_tags():
 def test_parse_first_json_array_with_code_fences():
     """Markdown code fences around JSON array do not break extraction."""
     content = '```json\n[{"speaker":"A","text":"fenced"}]\n```\nDESCRIPTION: desc'
-    result, offset = _parse_first_json_array(content)
+    result, _offset = _parse_first_json_array(content)
     assert len(result) == 1
     assert result[0]["text"] == "fenced"
 

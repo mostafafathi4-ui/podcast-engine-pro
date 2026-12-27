@@ -195,7 +195,7 @@ def test_highlight_filter_cleaned_url_used_for_query():
     assert filt["#r"] == ["https://example.com/ep?id=1"]
     # event's r tag also cleaned, so filter matches
     evt = build_highlight_event("hi", raw)
-    r_in_event = [t[1] for t in evt["tags"] if t[0] == "r"][0]
+    r_in_event = next(t[1] for t in evt["tags"] if t[0] == "r")
     assert r_in_event == filt["#r"][0]
 
 

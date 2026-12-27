@@ -12,6 +12,11 @@ from unittest.mock import AsyncMock
 import pytest
 
 
+def _discard_background(coro):
+    if asyncio.iscoroutine(coro):
+        coro.close()
+
+
 @pytest.fixture()
 def tmp_store(tmp_path, monkeypatch):
     db = tmp_path / "jobs.db"
@@ -98,7 +103,7 @@ async def test_digest_cover_uses_final_title(tmp_store, tmp_path, monkeypatch):
     monkeypatch.setattr(pl_mod, "_finalize_insights_timings", lambda *args, **kwargs: None)
 
     # Mock _spawn_background
-    monkeypatch.setattr(pl_mod, "_spawn_background", lambda *args, **kwargs: None)
+    monkeypatch.setattr(pl_mod, "_spawn_background", _discard_background)
 
     # Mock _publish_job
     monkeypatch.setattr(pl_mod, "_publish_job", lambda *args, **kwargs: None)
@@ -236,7 +241,7 @@ async def test_digest_cover_uses_fallback_title(tmp_store, tmp_path, monkeypatch
     monkeypatch.setattr(pl_mod, "_finalize_insights_timings", lambda *args, **kwargs: None)
 
     # Mock _spawn_background
-    monkeypatch.setattr(pl_mod, "_spawn_background", lambda *args, **kwargs: None)
+    monkeypatch.setattr(pl_mod, "_spawn_background", _discard_background)
 
     # Mock _publish_job
     monkeypatch.setattr(pl_mod, "_publish_job", lambda *args, **kwargs: None)

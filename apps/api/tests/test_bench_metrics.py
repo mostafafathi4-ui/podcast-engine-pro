@@ -1,6 +1,5 @@
 """Tests for bench/metrics.py: KB path, language selection, markup_hits, bc_distinct, question_share."""
 
-import json
 import os
 import sys
 import tempfile
@@ -12,8 +11,8 @@ import pytest
 # bench/ is at repo root, 4 levels up from this file
 _bench_dir = Path(__file__).resolve().parent.parent.parent.parent / "bench"
 sys.path.insert(0, str(_bench_dir))
-import metrics as metrics  # noqa: I001, A004
-import report as report_mod  # noqa: I001, A004
+import metrics
+import report as report_mod
 
 
 class TestDefaultKBPath:
@@ -52,7 +51,6 @@ class TestLanguageSelection:
     """Test that the language parameter selects the correct KB files."""
 
     def test_english_language_uses_default_files(self):
-        kb = metrics._default_kb_dir()
         turns = [
             {"speaker": "A", "text": "Right. Exactly. Wow!"},
             {"speaker": "B", "text": "Yes, that is correct."},
@@ -63,7 +61,6 @@ class TestLanguageSelection:
         assert result["bc_distinct"] >= 1
 
     def test_german_language_uses_de_files(self):
-        kb = metrics._default_kb_dir()
         turns = [
             {"speaker": "A", "text": "Genau. Mhm, ja."},
             {"speaker": "B", "text": "Stimmt, und dann…"},

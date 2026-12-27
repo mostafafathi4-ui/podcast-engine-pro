@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-import vozonda_api.pipeline as pipeline
+from vozonda_api import pipeline
 from vozonda_api.pipeline import (
     SCRIPT_JSON_REMINDER,
     _script,
@@ -210,7 +210,7 @@ async def test_first_attempt_success_no_reminder(monkeypatch):
     monkeypatch.setattr(pipeline, "script_call", mock_script_call)
 
     base_prompt = "Generate a podcast dialogue script."
-    lines, desc = await _script_direct(
+    lines, _desc = await _script_direct(
         prompt=base_prompt,
         prov=SAMPLE_PROV,
         planned_words=None,

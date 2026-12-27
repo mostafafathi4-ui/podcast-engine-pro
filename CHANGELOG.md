@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- tests: run API checks offline on Windows and verify brand rendering without overwriting the site's images.
+- api: report missing or stalled PDF extraction tools and load model dependencies only for voice rendering.
 - content: preserve ambiguous writer requests as UNKNOWN instead of replaying them, retain queued source/profile snapshots across restarts, and keep provider discovery off the API event loop.
 - release: the release workflow no longer builds the container images a second time, for amd64 only, over the same tags. `docker.yml` is the only image build now.
 

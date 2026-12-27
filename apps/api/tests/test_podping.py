@@ -13,7 +13,6 @@ import pytest
 from vozonda_api.jobs import JobStore
 from vozonda_api.podping import ping_job
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -420,7 +419,6 @@ class TestDebounce:
     def test_debounce_within_60s(self, mock_httpx):
         mock_client, _ = _setup_http_mock(mock_httpx, 200)
 
-        import vozonda_api.podping as mod
 
         job = _make_job()
         store = _mock_store(job)

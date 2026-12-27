@@ -48,10 +48,9 @@ def test_no_hardcoded_data_paths():
                 # expected default (VOZONDA_ROOT fallback). We scan lines excluding that one.
                 lines = text.splitlines()
                 for i, line in enumerate(lines, 1):
-                    if '"/data/' in line:
-                        # The only allowed line is the VOZONDA_ROOT default
-                        if "VOZONDA_ROOT" not in line or '"/data"' not in line:
-                            offenders.append(f"{py}:{i}:{line.strip()}")
+                    if ('"/data/' in line
+                            and ("VOZONDA_ROOT" not in line or '"/data"' not in line)):
+                        offenders.append(f"{py}:{i}:{line.strip()}")
             else:
                 for i, line in enumerate(text.splitlines(), 1):
                     if '"/data/' in line:
@@ -62,7 +61,6 @@ def test_no_hardcoded_data_paths():
 def test_render_voxtral_runs_as_a_plain_script(tmp_path):
     """The pipeline runs renderers as files, not modules: a relative import of
     config crashed every Voxtral render (E1 landing review, 2026-09-23)."""
-    import os
     import subprocess
     import sys
     from pathlib import Path
@@ -74,6 +72,7 @@ def test_render_voxtral_runs_as_a_plain_script(tmp_path):
     env = {k: v for k, v in os.environ.items() if k not in ("MISTRAL_API_KEY", "VOXTRAL_API_KEY", "PYTHONPATH")}
     env["VOZONDA_SECRETS_DIR"] = str(secrets)
     code = f"import runpy; m = runpy.run_path({str(script)!r}); print(m['get_api_key']())"
-    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=tmp_path, env=env)
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=tmp_path, env=env,
+                         check=False)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == "sk-from-file"

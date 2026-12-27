@@ -13,8 +13,7 @@ import sys
 
 import pytest
 
-from vozonda_api.plugins import PluginKind, PluginMeta, Permission, PluginRegistry, registry
-
+from vozonda_api.plugins import Permission, PluginKind, PluginMeta, PluginRegistry
 
 # ---- Type construction ----
 

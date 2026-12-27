@@ -9,8 +9,7 @@ import json
 import httpx
 import pytest
 
-from vozonda_api import blossom
-from vozonda_api import fetcher
+from vozonda_api import blossom, fetcher
 
 
 def _signer(event: dict) -> dict:

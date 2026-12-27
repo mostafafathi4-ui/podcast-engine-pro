@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -154,17 +156,19 @@ def test_dia_in_tts_engines():
 def test_renderer_accepts_the_language_name_the_pipeline_passes(tmp_path: Path):
     """The pipeline sends display names ('English'); the landed renderer only
     accepted 'en' and refused every real render before loading the model."""
-    import subprocess
-
-    pytest.importorskip("torch")  # the renderer imports torch before the language check
-    import sys
-
+    # Stub only the optional engine modules. The empty-segment path exits before
+    # model construction, so this verifies language acceptance without downloads.
+    (tmp_path / "torch.py").write_text("", encoding="utf-8")
+    (tmp_path / "transformers.py").write_text(
+        "AutoProcessor = None\nDiaForConditionalGeneration = None\n", encoding="utf-8"
+    )
+    env = {**os.environ, "PYTHONPATH": str(tmp_path)}
     script = Path(__file__).resolve().parents[1] / "src" / "vozonda_api" / "render_dia.py"
     cfg = tmp_path / "cfg.json"
     cfg.write_text(json.dumps({"segments": [], "language": "English", "out": str(tmp_path / "o.wav")}))
     # No segments: the run stops with "no audio produced" before any model
     # load, but only after the language check has passed.
-    out = subprocess.run([sys.executable, str(script), "--config", str(cfg)], capture_output=True, text=True, check=False,
-                         timeout=120)
+    out = subprocess.run([sys.executable, str(script), "--config", str(cfg)], capture_output=True, text=True,
+                         check=False, timeout=120, env=env)
     assert "English only" not in out.stderr, out.stderr
     assert "no audio produced" in out.stderr, out.stderr

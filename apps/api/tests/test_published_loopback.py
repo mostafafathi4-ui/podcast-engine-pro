@@ -1,7 +1,6 @@
 """Docker quickstart: 0.0.0.0 inside the container, published on host loopback only."""
 
-from vozonda_api import doctor
-from vozonda_api import main
+from vozonda_api import doctor, main
 
 
 def test_container_bind_needs_a_token_unless_published_on_loopback(monkeypatch):
@@ -24,7 +23,7 @@ def test_missing_optional_engine_does_not_fail_the_doctor(monkeypatch):
     core = ["_llm_ok", "_tts_python_ok", "_tts_renderable", "_ffmpeg_ok", "_media_writable", "_model_cache_hint"]
     for fn in core:
         monkeypatch.setattr(doctor, fn, lambda: (True, ""))
-    import vozonda_api.providers as providers
+    from vozonda_api import providers
     monkeypatch.setattr(providers, "_probe_installed_engines",
                         lambda: [{"id": "piper", "label": "piper", "installed": True, "fix": ""},
                                  {"id": "dia", "label": "dia", "installed": False, "fix": "x"}])

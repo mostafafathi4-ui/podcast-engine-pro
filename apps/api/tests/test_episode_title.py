@@ -1,7 +1,6 @@
 """Tests for descriptive episode title generation from script."""
 
 import asyncio
-from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -12,8 +11,8 @@ from vozonda_api.jobs import JobStore
 def _script_result(raw: str | list, desc: str = ""):
     async def fake(*, prompt: str, **kwargs):
         if isinstance(raw, str):
-            import re
             import json
+            import re
 
             m = re.search(r"\[.*\]", raw, re.DOTALL)
             lines = json.loads(m.group(0)) if m else []
@@ -28,8 +27,8 @@ def _script_result(raw: str | list, desc: str = ""):
 
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
-    import vozonda_api.jobs as jobs_mod
     import vozonda_api.doctor as doc_mod
+    import vozonda_api.jobs as jobs_mod
 
     monkeypatch.setattr(jobs_mod, "DB_PATH", tmp_path / "jobs.db")
     monkeypatch.setattr(doc_mod, "blocking_problem", lambda: None)
@@ -52,7 +51,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline, "_master", fake_master)
     monkeypatch.setattr(pipeline, "_attach_insights", lambda *a, **k: asyncio.sleep(0))
     monkeypatch.setattr(pipeline, "download_og_image", lambda *a, **k: asyncio.sleep(0, result=False), raising=False)
-    monkeypatch.setattr(pipeline, "generate_template_cover", lambda *a, **k: asyncio.sleep(0), raising=False)
+    monkeypatch.setattr(pipeline, "generate_template_cover", lambda *a, **k: None, raising=False)
 
     return JobStore()
 
@@ -70,12 +69,6 @@ def test_generated_title_replaces_source_title(env, monkeypatch):
     job_id = "test-title-gen"
     store.create(job_id, "https://example.com/article", style="balanced", fmt="dialog")
 
-    script_turns = [
-        {"speaker": "A", "text": "Bitcoin and Ethereum take different roads to trustless money. Bitcoin uses proof of work."},
-        {"speaker": "B", "text": "Ethereum moved to proof of stake. Both achieve consensus but with different tradeoffs."},
-        {"speaker": "A", "text": "The security model of Bitcoin relies on hash power. Ethereum relies on staked capital."},
-        {"speaker": "B", "text": "This fundamental difference shapes their ecosystems and future development paths."},
-    ]
     script_content = '[{"speaker":"A","text":"Bitcoin and Ethereum take different roads to trustless money. Bitcoin uses proof of work."},{"speaker":"B","text":"Ethereum moved to proof of stake. Both achieve consensus but with different tradeoffs."},{"speaker":"A","text":"The security model of Bitcoin relies on hash power. Ethereum relies on staked capital."},{"speaker":"B","text":"This fundamental difference shapes their ecosystems and future development paths."}]\nDESCRIPTION: Bitcoin vs Ethereum comparison'
 
     generated_title = "Bitcoin vs Ethereum: two roads to trustless money"

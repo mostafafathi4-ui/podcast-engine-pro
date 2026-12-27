@@ -1,9 +1,23 @@
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def offline_watchlist_network(monkeypatch):
+    """CRUD must not launch a real immediate feed pull."""
+    from vozonda_api import watchlist_poller
+
+    async def empty_feed(url):
+        return ""
+
+    monkeypatch.setattr(watchlist_poller, "fetch_feed_text", empty_feed)
+
+
 def test_watchlist_crud(jobs_db, api_client):
     client = api_client
 
     # create
     resp = client.post("/watchlist", json={"feed_url": "https://example.com/rss.xml", "style": "balanced", "format": "dialog", "language": "auto", "hosts": 2})
-    assert resp.status_code == 200
+    assert resp.status_code == 200, resp.text
     data = resp.json()
     assert data["feed_url"] == "https://example.com/rss.xml"
     assert data["style"] == "balanced"

@@ -366,7 +366,7 @@ def test_repair_unclosed_string_in_object():
 
 def test_repair_trailing_comma_in_object():
     raw = '{"executive_summary":"hello","key_takeaways":[],"}'
-    exec_text, _, tks = insights._parse_insights_json(raw)
+    exec_text, _, _tks = insights._parse_insights_json(raw)
     assert exec_text == "hello"
 
 

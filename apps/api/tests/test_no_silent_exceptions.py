@@ -42,8 +42,9 @@ def test_no_silent_exceptions():
     root = Path(__file__).resolve().parents[1] / "src" / "vozonda_api"
     offenders = []
     for path in sorted(root.rglob("*.py")):
-        lines = path.read_text().splitlines()
-        tree = ast.parse(path.read_text())
+        # Windows defaults to cp1252; the source holds non-ASCII text.
+        lines = path.read_text(encoding="utf-8").splitlines()
+        tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if (
                 isinstance(node, ast.ExceptHandler)
@@ -73,8 +74,7 @@ def test_add_column_skips_duplicate_and_reraises(module_name):
 
 
 def test_og_image_failure_warns_and_job_completes(monkeypatch, caplog):
-    import vozonda_api.cover as cover
-    from vozonda_api import pipeline
+    from vozonda_api import cover, pipeline
     from vozonda_api.jobs import JobStore
 
     store = JobStore()

@@ -157,8 +157,8 @@ def test_rss_single_source_has_no_sources_list():
 
 
 def test_nostr_content_lists_sources(monkeypatch):
-    from vozonda_api import nostr_publish
     import vozonda_api.sources as sources_mod
+    from vozonda_api import nostr_publish
 
     monkeypatch.setattr(sources_mod, "job_sources", lambda job, with_text=False: _tray_items())
     job = {

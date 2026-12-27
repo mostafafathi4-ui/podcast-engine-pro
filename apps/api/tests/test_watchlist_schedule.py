@@ -14,8 +14,8 @@ Covers:
 import asyncio
 import datetime
 
-from fastapi.testclient import TestClient
 import pytest
+from fastapi.testclient import TestClient
 
 from vozonda_api import jobs as jobs_mod
 from vozonda_api.jobs import JobStore
@@ -84,7 +84,7 @@ def test_db(tmp_path, monkeypatch):
     # each test) to midnight before all slots; the tests pass their poll time explicitly.
     import vozonda_api.watchlist as watchlist_mod
 
-    _t0 = datetime.datetime(2026, 10, 1, 0, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+    _t0 = datetime.datetime(2026, 10, 1, 0, 0, 0, tzinfo=datetime.UTC).timestamp()
     monkeypatch.setattr(watchlist_mod.time, "time", lambda: _t0)
 
     # Stub out background pipeline execution
@@ -264,27 +264,27 @@ def test_is_schedule_due_daily():
     tz = "UTC"
 
     # 2026-10-01 07:59:00 UTC - before slot
-    t_before = datetime.datetime(2026, 10, 1, 7, 59, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_before = datetime.datetime(2026, 10, 1, 7, 59, 0, tzinfo=datetime.UTC).timestamp()
     assert not is_schedule_due(schedule, tz, None, t_before, created_at=t_before)
 
     # 2026-10-01 08:00:00 UTC - slot arrived
-    t_at = datetime.datetime(2026, 10, 1, 8, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_at = datetime.datetime(2026, 10, 1, 8, 0, 0, tzinfo=datetime.UTC).timestamp()
     assert is_schedule_due(schedule, tz, None, t_at, created_at=t_before)
 
     # 2026-10-01 08:00:30 UTC - inside slot, already run at 08:00:00
-    t_inside = datetime.datetime(2026, 10, 1, 8, 0, 30, tzinfo=datetime.timezone.utc).timestamp()
+    t_inside = datetime.datetime(2026, 10, 1, 8, 0, 30, tzinfo=datetime.UTC).timestamp()
     assert not is_schedule_due(schedule, tz, t_at, t_inside, created_at=t_before)
 
     # 2026-10-01 15:00:00 UTC - later same day
-    t_later = datetime.datetime(2026, 10, 1, 15, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_later = datetime.datetime(2026, 10, 1, 15, 0, 0, tzinfo=datetime.UTC).timestamp()
     assert not is_schedule_due(schedule, tz, t_at, t_later, created_at=t_before)
 
     # 2026-10-02 07:59:00 UTC - next day before slot
-    t_next_day_before = datetime.datetime(2026, 10, 2, 7, 59, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_next_day_before = datetime.datetime(2026, 10, 2, 7, 59, 0, tzinfo=datetime.UTC).timestamp()
     assert not is_schedule_due(schedule, tz, t_at, t_next_day_before, created_at=t_before)
 
     # 2026-10-02 08:00:00 UTC - next day at slot
-    t_next_day_at = datetime.datetime(2026, 10, 2, 8, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_next_day_at = datetime.datetime(2026, 10, 2, 8, 0, 0, tzinfo=datetime.UTC).timestamp()
     assert is_schedule_due(schedule, tz, t_at, t_next_day_at, created_at=t_before)
 
 
@@ -294,31 +294,31 @@ def test_is_schedule_due_weekly():
     tz = "UTC"
 
     # 2026-10-05 (Monday) 10:00:00 UTC
-    t_mon = datetime.datetime(2026, 10, 5, 10, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_mon = datetime.datetime(2026, 10, 5, 10, 0, 0, tzinfo=datetime.UTC).timestamp()
     assert not is_schedule_due(schedule, tz, None, t_mon, created_at=t_mon)
 
     # 2026-10-06 (Tuesday) 10:00:00 UTC
-    t_tue = datetime.datetime(2026, 10, 6, 10, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_tue = datetime.datetime(2026, 10, 6, 10, 0, 0, tzinfo=datetime.UTC).timestamp()
     assert not is_schedule_due(schedule, tz, None, t_tue, created_at=t_mon)
 
     # 2026-10-07 (Wednesday) 09:59:00 UTC
-    t_wed_before = datetime.datetime(2026, 10, 7, 9, 59, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_wed_before = datetime.datetime(2026, 10, 7, 9, 59, 0, tzinfo=datetime.UTC).timestamp()
     assert not is_schedule_due(schedule, tz, None, t_wed_before, created_at=t_mon)
 
     # 2026-10-07 (Wednesday) 10:00:00 UTC - fires!
-    t_wed_at = datetime.datetime(2026, 10, 7, 10, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_wed_at = datetime.datetime(2026, 10, 7, 10, 0, 0, tzinfo=datetime.UTC).timestamp()
     assert is_schedule_due(schedule, tz, None, t_wed_at, created_at=t_mon)
 
     # 2026-10-07 (Wednesday) 10:05:00 UTC - already ran
-    t_wed_after = datetime.datetime(2026, 10, 7, 10, 5, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_wed_after = datetime.datetime(2026, 10, 7, 10, 5, 0, tzinfo=datetime.UTC).timestamp()
     assert not is_schedule_due(schedule, tz, t_wed_at, t_wed_after, created_at=t_mon)
 
     # 2026-10-08 (Thursday) 10:00:00 UTC - next day
-    t_thu = datetime.datetime(2026, 10, 8, 10, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_thu = datetime.datetime(2026, 10, 8, 10, 0, 0, tzinfo=datetime.UTC).timestamp()
     assert not is_schedule_due(schedule, tz, t_wed_at, t_thu, created_at=t_mon)
 
     # 2026-10-14 (Next Wednesday) 10:00:00 UTC - fires!
-    t_next_wed = datetime.datetime(2026, 10, 14, 10, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_next_wed = datetime.datetime(2026, 10, 14, 10, 0, 0, tzinfo=datetime.UTC).timestamp()
     assert is_schedule_due(schedule, tz, t_wed_at, t_next_wed, created_at=t_mon)
 
 
@@ -328,11 +328,11 @@ def test_is_schedule_due_with_timezone():
     tz = "America/New_York"
 
     # 08:00 UTC is 04:00 AM in NY -> not due
-    t_utc_8 = datetime.datetime(2026, 10, 1, 8, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_utc_8 = datetime.datetime(2026, 10, 1, 8, 0, 0, tzinfo=datetime.UTC).timestamp()
     assert not is_schedule_due(schedule, tz, None, t_utc_8, created_at=t_utc_8)
 
     # 12:00 UTC is 08:00 AM in NY -> due!
-    t_utc_12 = datetime.datetime(2026, 10, 1, 12, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_utc_12 = datetime.datetime(2026, 10, 1, 12, 0, 0, tzinfo=datetime.UTC).timestamp()
     assert is_schedule_due(schedule, tz, None, t_utc_12, created_at=t_utc_8)
 
 
@@ -352,17 +352,15 @@ async def test_daily_fires_once_per_day(test_db, monkeypatch):
     listeners_dict: dict = {}
     test_store = JobStore()
 
-    # Created at 07:00 UTC
-    t_0700 = datetime.datetime(2026, 10, 1, 7, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
     wl = create_watchlist("https://example.com/feed-daily.xml", schedule="daily@08:00", schedule_tz="UTC")
 
     # Poll at 07:30 UTC: before schedule -> returns []
-    t_0730 = datetime.datetime(2026, 10, 1, 7, 30, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_0730 = datetime.datetime(2026, 10, 1, 7, 30, 0, tzinfo=datetime.UTC).timestamp()
     created = await poll_single(wl, test_store, tasks_dict, listeners_dict, now=t_0730)
     assert created == []
 
     # Poll at 08:00 UTC: schedule arrived -> exactly ONE digest render
-    t_0800 = datetime.datetime(2026, 10, 1, 8, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_0800 = datetime.datetime(2026, 10, 1, 8, 0, 0, tzinfo=datetime.UTC).timestamp()
     created = await poll_single(wl, test_store, tasks_dict, listeners_dict, now=t_0800)
     assert len(created) == 1
     job_id = created[0]
@@ -378,12 +376,12 @@ async def test_daily_fires_once_per_day(test_db, monkeypatch):
     assert updated_wl["last_scheduled_run"] == t_0800
 
     # Poll at 12:00 UTC: same day later -> does not fire again
-    t_1200 = datetime.datetime(2026, 10, 1, 12, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_1200 = datetime.datetime(2026, 10, 1, 12, 0, 0, tzinfo=datetime.UTC).timestamp()
     created_later = await poll_single(updated_wl, test_store, tasks_dict, listeners_dict, now=t_1200)
     assert created_later == []
 
     # Next day before slot (07:59 UTC) -> does not fire
-    t_day2_before = datetime.datetime(2026, 10, 2, 7, 59, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_day2_before = datetime.datetime(2026, 10, 2, 7, 59, 0, tzinfo=datetime.UTC).timestamp()
     created_day2_before = await poll_single(get_watchlist(wl["id"]), test_store, tasks_dict, listeners_dict, now=t_day2_before)
     assert created_day2_before == []
 
@@ -398,7 +396,7 @@ async def test_daily_fires_once_per_day(test_db, monkeypatch):
     </rss>
     """
     monkeypatch.setattr("vozonda_api.watchlist_poller.fetch_feed_text", lambda u: asyncio.sleep(0, result=rss_day2))
-    t_day2_at = datetime.datetime(2026, 10, 2, 8, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_day2_at = datetime.datetime(2026, 10, 2, 8, 0, 0, tzinfo=datetime.UTC).timestamp()
     created_day2_at = await poll_single(get_watchlist(wl["id"]), test_store, tasks_dict, listeners_dict, now=t_day2_at)
     assert len(created_day2_at) == 1
     assert created_day2_at[0] != job_id
@@ -416,10 +414,10 @@ async def test_repeated_polls_inside_slot_do_not_fire_twice(test_db, monkeypatch
 
     wl = create_watchlist("https://example.com/feed-rep.xml", schedule="daily@08:00", schedule_tz="UTC")
 
-    t_slot_00 = datetime.datetime(2026, 10, 1, 8, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
-    t_slot_15 = datetime.datetime(2026, 10, 1, 8, 0, 15, tzinfo=datetime.timezone.utc).timestamp()
-    t_slot_30 = datetime.datetime(2026, 10, 1, 8, 0, 30, tzinfo=datetime.timezone.utc).timestamp()
-    t_slot_59 = datetime.datetime(2026, 10, 1, 8, 0, 59, tzinfo=datetime.timezone.utc).timestamp()
+    t_slot_00 = datetime.datetime(2026, 10, 1, 8, 0, 0, tzinfo=datetime.UTC).timestamp()
+    t_slot_15 = datetime.datetime(2026, 10, 1, 8, 0, 15, tzinfo=datetime.UTC).timestamp()
+    t_slot_30 = datetime.datetime(2026, 10, 1, 8, 0, 30, tzinfo=datetime.UTC).timestamp()
+    t_slot_59 = datetime.datetime(2026, 10, 1, 8, 0, 59, tzinfo=datetime.UTC).timestamp()
 
     # First tick inside slot: fires
     created = await poll_single(wl, test_store, tasks_dict, listeners_dict, now=t_slot_00)
@@ -445,7 +443,7 @@ async def test_weekly_only_on_its_weekday(test_db, monkeypatch):
     wl = create_watchlist("https://example.com/feed-weekly.xml", schedule="weekly@fri@18:00", schedule_tz="UTC")
 
     # 2026-10-05 (Monday) 18:00
-    t_mon = datetime.datetime(2026, 10, 5, 18, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_mon = datetime.datetime(2026, 10, 5, 18, 0, 0, tzinfo=datetime.UTC).timestamp()
     # Set created_at to simulated time so the watchlist is "new" in the simulated timeline
     update_watchlist(wl["id"])
     with jobs_mod._conn() as c:
@@ -455,28 +453,28 @@ async def test_weekly_only_on_its_weekday(test_db, monkeypatch):
     assert res == []
 
     # 2026-10-08 (Thursday) 18:00
-    t_thu = datetime.datetime(2026, 10, 8, 18, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_thu = datetime.datetime(2026, 10, 8, 18, 0, 0, tzinfo=datetime.UTC).timestamp()
     res = await poll_single(get_watchlist(wl["id"]), test_store, tasks_dict, listeners_dict, now=t_thu)
     assert res == []
 
     # 2026-10-09 (Friday) 17:59
-    t_fri_before = datetime.datetime(2026, 10, 9, 17, 59, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_fri_before = datetime.datetime(2026, 10, 9, 17, 59, 0, tzinfo=datetime.UTC).timestamp()
     res = await poll_single(get_watchlist(wl["id"]), test_store, tasks_dict, listeners_dict, now=t_fri_before)
     assert res == []
 
     # 2026-10-09 (Friday) 18:00: FIRES!
-    t_fri_at = datetime.datetime(2026, 10, 9, 18, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_fri_at = datetime.datetime(2026, 10, 9, 18, 0, 0, tzinfo=datetime.UTC).timestamp()
     res = await poll_single(get_watchlist(wl["id"]), test_store, tasks_dict, listeners_dict, now=t_fri_at)
     assert len(res) == 1
     assert res[0].startswith("digest-")
 
     # 2026-10-09 (Friday) 18:10: does not fire again
-    t_fri_after = datetime.datetime(2026, 10, 9, 18, 10, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_fri_after = datetime.datetime(2026, 10, 9, 18, 10, 0, tzinfo=datetime.UTC).timestamp()
     res = await poll_single(get_watchlist(wl["id"]), test_store, tasks_dict, listeners_dict, now=t_fri_after)
     assert res == []
 
     # 2026-10-10 (Saturday) 18:00: does not fire
-    t_sat = datetime.datetime(2026, 10, 10, 18, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_sat = datetime.datetime(2026, 10, 10, 18, 0, 0, tzinfo=datetime.UTC).timestamp()
     res = await poll_single(get_watchlist(wl["id"]), test_store, tasks_dict, listeners_dict, now=t_sat)
     assert res == []
 
@@ -491,7 +489,7 @@ async def test_missed_run_catch_up_fires_once(test_db, monkeypatch):
     test_store = JobStore()
 
     # Watchlist created yesterday, scheduled for daily@08:00
-    t_yesterday = datetime.datetime(2026, 9, 30, 12, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_yesterday = datetime.datetime(2026, 9, 30, 12, 0, 0, tzinfo=datetime.UTC).timestamp()
     wl = create_watchlist("https://example.com/feed-missed.xml", schedule="daily@08:00", schedule_tz="UTC")
     # Manually simulate created_at in the past
     update_watchlist(wl["id"])
@@ -500,7 +498,7 @@ async def test_missed_run_catch_up_fires_once(test_db, monkeypatch):
 
     # Service was down during 08:00 on Oct 1.
     # Service restarts at 11:30 UTC: first poll catches up!
-    t_1130 = datetime.datetime(2026, 10, 1, 11, 30, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_1130 = datetime.datetime(2026, 10, 1, 11, 30, 0, tzinfo=datetime.UTC).timestamp()
     curr_wl = get_watchlist(wl["id"])
     created = await poll_single(curr_wl, test_store, tasks_dict, listeners_dict, now=t_1130)
     assert len(created) == 1
@@ -511,12 +509,12 @@ async def test_missed_run_catch_up_fires_once(test_db, monkeypatch):
     assert updated_wl["last_scheduled_run"] == t_1130
 
     # Next poll at 11:40 UTC: does NOT fire again
-    t_1140 = datetime.datetime(2026, 10, 1, 11, 40, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_1140 = datetime.datetime(2026, 10, 1, 11, 40, 0, tzinfo=datetime.UTC).timestamp()
     created_next = await poll_single(updated_wl, test_store, tasks_dict, listeners_dict, now=t_1140)
     assert created_next == []
 
     # Poll at 12:00 UTC: does NOT fire again
-    t_1200 = datetime.datetime(2026, 10, 1, 12, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_1200 = datetime.datetime(2026, 10, 1, 12, 0, 0, tzinfo=datetime.UTC).timestamp()
     created_noon = await poll_single(get_watchlist(wl["id"]), test_store, tasks_dict, listeners_dict, now=t_1200)
     assert created_noon == []
 
@@ -531,7 +529,7 @@ async def test_no_new_entries_no_episode_one_log_line(test_db, monkeypatch, caps
     test_store = JobStore()
 
     wl = create_watchlist("https://example.com/feed-empty.xml", schedule="daily@08:00", schedule_tz="UTC")
-    t_at = datetime.datetime(2026, 10, 1, 8, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_at = datetime.datetime(2026, 10, 1, 8, 0, 0, tzinfo=datetime.UTC).timestamp()
 
     created = await poll_single(wl, test_store, tasks_dict, listeners_dict, now=t_at)
     assert created == []
@@ -546,7 +544,7 @@ async def test_no_new_entries_no_episode_one_log_line(test_db, monkeypatch, caps
     assert updated_wl["last_scheduled_run"] == t_at
 
     # Repeated poll inside slot does not fire
-    t_after = datetime.datetime(2026, 10, 1, 8, 5, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_after = datetime.datetime(2026, 10, 1, 8, 5, 0, tzinfo=datetime.UTC).timestamp()
     res = await poll_single(updated_wl, test_store, tasks_dict, listeners_dict, now=t_after)
     assert res == []
 
@@ -611,7 +609,7 @@ async def test_digest_count_respected(test_db, monkeypatch):
     update_watchlist(wl["id"], digest_count=2)
     wl = get_watchlist(wl["id"])
 
-    t_at = datetime.datetime(2026, 10, 1, 8, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+    t_at = datetime.datetime(2026, 10, 1, 8, 0, 0, tzinfo=datetime.UTC).timestamp()
     created = await poll_single(wl, test_store, tasks_dict, listeners_dict, now=t_at)
     assert len(created) == 1
     job = test_store.get(created[0])
@@ -624,7 +622,7 @@ async def test_digest_count_respected(test_db, monkeypatch):
 
 
 def _utc(day: int, hour: int, minute: int = 0) -> float:
-    return datetime.datetime(2026, 10, day, hour, minute, 0, tzinfo=datetime.timezone.utc).timestamp()
+    return datetime.datetime(2026, 10, day, hour, minute, 0, tzinfo=datetime.UTC).timestamp()
 
 
 @pytest.mark.asyncio

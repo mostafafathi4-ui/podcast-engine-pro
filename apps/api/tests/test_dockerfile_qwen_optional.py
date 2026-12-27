@@ -1,16 +1,12 @@
 """Tests for the WITH_QWEN_TTS Docker build argument feature."""
 
-import os
-import re
 from pathlib import Path
-
-import pytest
 
 ROOT = Path(__file__).resolve().parent.parent.parent.parent
 
 
 def read_file(name: str) -> str:
-    return (ROOT / name).read_text()
+    return (ROOT / name).read_text(encoding="utf-8")
 
 
 class TestDockerfileQwenOptional:
@@ -21,7 +17,7 @@ class TestDockerfileQwenOptional:
         assert "ARG WITH_QWEN_TTS=0" in dockerfile
 
     def test_conditional_install(self):
-        dockerfile = readfile = read_file("Dockerfile")
+        dockerfile = read_file("Dockerfile")
         # torch, torchaudio, qwen-tts should only appear inside the conditional block
         # We check that the unconditional pip install does NOT contain them
         unconditional_section = dockerfile.split("RUN if [ \"$WITH_QWEN_TTS\" = \"1\" ]")[0]

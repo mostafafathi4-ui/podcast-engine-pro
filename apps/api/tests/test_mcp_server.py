@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-import vozonda_api.mcp_server as mcp_server
+from vozonda_api import mcp_server
 
 
 def _make_factory(handler, base="http://127.0.0.1:8787"):

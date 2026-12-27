@@ -1,16 +1,15 @@
 """Tests for safe music asset storage and URL-only ingestion (DUE-093)."""
 
 import io
-from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
-import pytest
-from fastapi.testclient import TestClient
 import numpy as np
+import pytest
 import soundfile as sf
+from fastapi.testclient import TestClient
 
 from vozonda_api.main import app
-from vozonda_api.music_store import get_music_dir, reset_music
+from vozonda_api.music_store import reset_music
 
 
 @pytest.fixture
@@ -93,34 +92,38 @@ def test_import_music_successful_transcode(client, tmp_path):
         def stream(self, method, url, **kwargs):
             return MockStreamResponse()
 
-    with patch("vozonda_api.music_store.guard_url", return_value=None):
-        with patch("vozonda_api.music_store.httpx.AsyncClient", return_value=MockAsyncClient()):
-            resp = client.post("/music/import-url", json={"url": "https://example.com/signature_intro.wav", "kind": "intro"})
-            assert resp.status_code == 200
-            data = resp.json()
-            assert data["ok"] is True
-            assert data["kind"] == "intro"
-            assert data["filename"] == "intro.mp3"
-            assert data["duration"] > 1.5
+    with (
+        patch("vozonda_api.music_store.guard_url", return_value=None),
+        patch("vozonda_api.music_store.httpx.AsyncClient", return_value=MockAsyncClient()),
+    ):
+        resp = client.post(
+            "/music/import-url", json={"url": "https://example.com/signature_intro.wav", "kind": "intro"}
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["ok"] is True
+        assert data["kind"] == "intro"
+        assert data["filename"] == "intro.mp3"
+        assert data["duration"] > 1.5
 
-            # Verify status now reflects custom
-            status_resp = client.get("/music/status")
-            assert status_resp.status_code == 200
-            st = status_resp.json()
-            assert st["intro"]["active"] is True
-            assert st["intro"]["mode"] == "custom"
-            assert st["intro"]["url"] == "/music/intro.mp3"
+        # Verify status now reflects custom
+        status_resp = client.get("/music/status")
+        assert status_resp.status_code == 200
+        st = status_resp.json()
+        assert st["intro"]["active"] is True
+        assert st["intro"]["mode"] == "custom"
+        assert st["intro"]["url"] == "/music/intro.mp3"
 
-            # Verify preview endpoint serves the custom file
-            prev = client.get("/music/intro.mp3")
-            assert prev.status_code == 200
-            assert prev.headers["content-type"] == "audio/mpeg"
+        # Verify preview endpoint serves the custom file
+        prev = client.get("/music/intro.mp3")
+        assert prev.status_code == 200
+        assert prev.headers["content-type"] == "audio/mpeg"
 
-            # Reset back to built-in
-            reset_resp = client.post("/music/reset", json={"kind": "intro"})
-            assert reset_resp.status_code == 200
-            assert "intro.mp3" in reset_resp.json()["removed"]
+        # Reset back to built-in
+        reset_resp = client.post("/music/reset", json={"kind": "intro"})
+        assert reset_resp.status_code == 200
+        assert "intro.mp3" in reset_resp.json()["removed"]
 
-            # Status should be procedural again
-            status_resp2 = client.get("/music/status")
-            assert status_resp2.json()["intro"]["mode"] == "procedural"
+        # Status should be procedural again
+        status_resp2 = client.get("/music/status")
+        assert status_resp2.json()["intro"]["mode"] == "procedural"

@@ -5,10 +5,8 @@ No network calls, no Whisper — transcribe_audio is mocked.
 
 from __future__ import annotations
 
-import pytest
-
 from vozonda_api.audio_source import detect_audio
-from vozonda_api.sources import AUDIO_MAX_BYTES, UPLOAD_MAX_BYTES, add_upload, upload_limit
+from vozonda_api.sources import AUDIO_MAX_BYTES, UPLOAD_MAX_BYTES, upload_limit
 
 
 class TestDetectAudio:
@@ -131,6 +129,7 @@ class TestAddUpload:
 
 def test_audio_cap_default_is_100_mb():
     import os
+
     from vozonda_api import fetcher
     if "VOZONDA_AUDIO_MAX_BYTES" not in os.environ:
         assert fetcher.AUDIO_MAX_BYTES == 100_000_000
@@ -151,6 +150,7 @@ def test_whisper_runs_with_vad():
 def test_punctuation_runs_in_parallel_and_keeps_order(monkeypatch):
     import asyncio
     import time
+
     from vozonda_api import audio_source as a
 
     async def fake(chunk):
@@ -170,6 +170,7 @@ def test_punctuation_runs_in_parallel_and_keeps_order(monkeypatch):
 
 def test_punctuation_keeps_raw_chunk_when_a_word_changes(monkeypatch):
     import asyncio
+
     from vozonda_api import audio_source as a
 
     async def fake(chunk):

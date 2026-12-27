@@ -2,8 +2,7 @@
 punctuation restoration with word-for-word validation, and tray integration."""
 
 import asyncio
-import os
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,8 +14,6 @@ from vozonda_api.audio_source import (
     extract_existing_transcript,
     restore_punctuation,
     transcribe_audio,
-    WHISPER_MODEL,
-    PUNCTUATION_CHUNK_WORDS,
 )
 from vozonda_api.fetcher import FetchError
 
@@ -393,7 +390,6 @@ class TestChunkedPunctuation:
         text = " ".join(words)
 
         call_count = 0
-        captured_payloads = []
 
         async def mock_punctuate_async(text_chunk):
             nonlocal call_count
@@ -560,6 +556,7 @@ class TestWhisperModelEnv:
         monkeypatch.setenv("VOZONDA_WHISPER_MODEL", "medium")
 
         import importlib
+
         from vozonda_api import audio_source as a
         importlib.reload(a)
 
@@ -571,6 +568,7 @@ class TestWhisperModelEnv:
         monkeypatch.setenv("VOZONDA_WHISPER_MODEL", "large")
 
         import importlib
+
         from vozonda_api import audio_source as a
         importlib.reload(a)
 

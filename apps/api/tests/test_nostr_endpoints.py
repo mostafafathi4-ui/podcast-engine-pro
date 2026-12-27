@@ -26,6 +26,7 @@ from vozonda_api.main import app
 # Fixtures
 # ---------------------------------------------------------------------------
 
+
 @pytest.fixture
 def test_db(tmp_path, monkeypatch):
     """Isolated SQLite database for jobs and nostr_publish."""
@@ -47,10 +48,9 @@ def test_db(tmp_path, monkeypatch):
         "id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL, "
         "kind INTEGER NOT NULL, event_id TEXT, blob_url TEXT, "
         "relay_url TEXT, server_url TEXT, relay_ok INTEGER, "
-        "server_ok INTEGER, error TEXT, published_at REAL NOT NULL)")
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS settings "
-        "(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        "server_ok INTEGER, error TEXT, published_at REAL NOT NULL)"
+    )
+    conn.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
     conn.commit()
     conn.close()
 
@@ -72,8 +72,8 @@ def client(test_db):
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _add_show_settings(num: str = "1", name: str = "My Show",
-                       author: str = "Alice", nostr: str = "0") -> None:
+
+def _add_show_settings(num: str = "1", name: str = "My Show", author: str = "Alice", nostr: str = "0") -> None:
     """Insert show settings into the test DB."""
     conn = sqlite3.connect(str(jobs_mod.DB_PATH))
     for key, value in [
@@ -92,23 +92,21 @@ def _add_show_settings(num: str = "1", name: str = "My Show",
     conn.close()
 
 
-def _create_job_in_db(job_id: str, state: str = "done",
-                      show_slug: str = "1") -> None:
+def _create_job_in_db(job_id: str, state: str = "done", show_slug: str = "1") -> None:
     """Insert a job record into the test DB."""
     conn = sqlite3.connect(str(jobs_mod.DB_PATH))
     conn.execute(
         "INSERT OR REPLACE INTO jobs "
         "(id, url, state, title, created_at, show_slug, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (job_id, "https://example.com/1", state, "Test Episode",
-         1700000000, show_slug, 1700000000),
+        (job_id, "https://example.com/1", state, "Test Episode", 1700000000, show_slug, 1700000000),
     )
     conn.commit()
     conn.close()
 
 
-def _add_nostr_publish_row(job_id: str, kind: int, event_id: str,
-                           blob_url: str = "", server_url: str = "",
-                           relay_ok: int = 1) -> None:
+def _add_nostr_publish_row(
+    job_id: str, kind: int, event_id: str, blob_url: str = "", server_url: str = "", relay_ok: int = 1
+) -> None:
     """Insert a row into nostr_publish table."""
     conn = sqlite3.connect(str(jobs_mod.DB_PATH))
     conn.execute(
@@ -124,6 +122,7 @@ def _add_nostr_publish_row(job_id: str, kind: int, event_id: str,
 # ---------------------------------------------------------------------------
 # GET /shows/{slug}/nostr
 # ---------------------------------------------------------------------------
+
 
 class TestGetShowNostr:
     def test_returns_enabled_status(self, client, test_db):
@@ -150,15 +149,18 @@ class TestGetShowNostr:
 
     def test_returns_npub_when_keypair_exists(self, client, tmp_path: Path, test_db):
         _add_show_settings(num="1", nostr="1")
-        with patch("vozonda_api.config.VOZONDA_SECRETS_DIR", tmp_path):
-            with patch("vozonda_api.podcast_key.VOZONDA_SECRETS_DIR", tmp_path):
-                from vozonda_api.podcast_key import generate_keypair
-                generate_keypair("1")
-                resp = client.get("/shows/1/nostr")
-                assert resp.status_code == 200
-                data = resp.json()
-                assert data["npub"] is not None
-                assert data["npub"].startswith("npub")
+        with (
+            patch("vozonda_api.config.VOZONDA_SECRETS_DIR", tmp_path),
+            patch("vozonda_api.podcast_key.VOZONDA_SECRETS_DIR", tmp_path),
+        ):
+            from vozonda_api.podcast_key import generate_keypair
+
+            generate_keypair("1")
+            resp = client.get("/shows/1/nostr")
+            assert resp.status_code == 200
+            data = resp.json()
+            assert data["npub"] is not None
+            assert data["npub"].startswith("npub")
 
     def test_returns_last_event_id_from_show_meta(self, client, test_db):
         _add_show_settings(num="1", nostr="1")
@@ -176,6 +178,7 @@ class TestGetShowNostr:
 # ---------------------------------------------------------------------------
 # PUT /shows/{slug}/nostr
 # ---------------------------------------------------------------------------
+
 
 class TestPutShowNostr:
     def test_enable_without_confirm_returns_422(self, client, test_db):
@@ -220,25 +223,31 @@ class TestPutShowNostr:
 # POST /shows/{slug}/nostr/export-nsec
 # ---------------------------------------------------------------------------
 
+
 class TestExportNsec:
     def test_export_returns_nsec(self, client, tmp_path: Path, test_db):
         _add_show_settings(num="1", nostr="0")
-        with patch("vozonda_api.config.VOZONDA_SECRETS_DIR", tmp_path):
-            with patch("vozonda_api.podcast_key.VOZONDA_SECRETS_DIR", tmp_path):
-                from vozonda_api.podcast_key import generate_keypair
-                generate_keypair("1")
-                resp = client.post("/shows/1/nostr/export-nsec")
-                assert resp.status_code == 200
-                data = resp.json()
-                assert data["slug"] == "1"
-                assert data["nsec"].startswith("nsec")
+        with (
+            patch("vozonda_api.config.VOZONDA_SECRETS_DIR", tmp_path),
+            patch("vozonda_api.podcast_key.VOZONDA_SECRETS_DIR", tmp_path),
+        ):
+            from vozonda_api.podcast_key import generate_keypair
+
+            generate_keypair("1")
+            resp = client.post("/shows/1/nostr/export-nsec")
+            assert resp.status_code == 200
+            data = resp.json()
+            assert data["slug"] == "1"
+            assert data["nsec"].startswith("nsec")
 
     def test_404_when_no_keypair(self, client, test_db):
         _add_show_settings(num="1", nostr="0")
-        with patch("vozonda_api.config.VOZONDA_SECRETS_DIR", Path("/tmp")):
-            with patch("vozonda_api.podcast_key.VOZONDA_SECRETS_DIR", Path("/tmp")):
-                resp = client.post("/shows/1/nostr/export-nsec")
-                assert resp.status_code == 404
+        with (
+            patch("vozonda_api.config.VOZONDA_SECRETS_DIR", Path("/tmp")),
+            patch("vozonda_api.podcast_key.VOZONDA_SECRETS_DIR", Path("/tmp")),
+        ):
+            resp = client.post("/shows/1/nostr/export-nsec")
+            assert resp.status_code == 404
 
     def test_404_for_unknown_show(self, client, test_db):
         resp = client.post("/shows/999/nostr/export-nsec")
@@ -248,6 +257,7 @@ class TestExportNsec:
 # ---------------------------------------------------------------------------
 # GET /jobs/{id}/nostr
 # ---------------------------------------------------------------------------
+
 
 class TestGetJobNostr:
     def test_returns_empty_events_for_new_job(self, client, test_db):
@@ -262,8 +272,7 @@ class TestGetJobNostr:
     def test_returns_published_event_ids(self, client, test_db):
         _add_show_settings(num="1", nostr="1")
         _create_job_in_db("job-1", state="done", show_slug="1")
-        _add_nostr_publish_row("job-1", kind=54, event_id="abc123def456",
-                               relay_ok=1)
+        _add_nostr_publish_row("job-1", kind=54, event_id="abc123def456", relay_ok=1)
         resp = client.get("/jobs/job-1/nostr")
         assert resp.status_code == 200
         data = resp.json()
@@ -280,6 +289,7 @@ class TestGetJobNostr:
 # POST /jobs/{id}/nostr/publish
 # ---------------------------------------------------------------------------
 
+
 class TestRetryPublish:
     @pytest.mark.asyncio
     async def test_retry_calls_publish_job(self, client, test_db):
@@ -288,8 +298,11 @@ class TestRetryPublish:
         with patch("vozonda_api.jobs.JobStore") as MockStore:
             instance = MagicMock()
             instance.get.return_value = {
-                "id": "job-1", "state": "done", "show_slug": "1",
-                "title": "Test", "url": "https://example.com/1",
+                "id": "job-1",
+                "state": "done",
+                "show_slug": "1",
+                "title": "Test",
+                "url": "https://example.com/1",
                 "created_at": 1700000000,
             }
             MockStore.return_value = instance
@@ -315,57 +328,60 @@ class TestRetryPublish:
 # DELETE /jobs/{id}/nostr
 # ---------------------------------------------------------------------------
 
+
 class TestDeleteJobNostr:
     @pytest.mark.asyncio
     async def test_delete_sends_kind5_and_blob_deletes(self, client, test_db):
         _add_show_settings(num="1", nostr="1")
         _create_job_in_db("job-1", state="done", show_slug="1")
-        _add_nostr_publish_row("job-1", kind=54, event_id="evt123",
-                               blob_url="https://blossom.example.com/aaaabbbbccccddddeeee"
-                                        "ffff0000111122223333444455556666",
-                               server_url="https://blossom.example.com", relay_ok=1)
+        _add_nostr_publish_row(
+            "job-1",
+            kind=54,
+            event_id="evt123",
+            blob_url="https://blossom.example.com/aaaabbbbccccddddeeeeffff0000111122223333444455556666",
+            server_url="https://blossom.example.com",
+            relay_ok=1,
+        )
 
         with patch("vozonda_api.jobs.JobStore") as MockStore:
             instance = MagicMock()
             instance.get.return_value = {
-                "id": "job-1", "state": "done", "show_slug": "1",
-                "title": "Test", "url": "https://example.com/1",
+                "id": "job-1",
+                "state": "done",
+                "show_slug": "1",
+                "title": "Test",
+                "url": "https://example.com/1",
                 "created_at": 1700000000,
             }
             MockStore.return_value = instance
-            with patch("vozonda_api.nostr_orchestrator._event_ids_for_job", return_value=[
-                {"kind": 54, "event_id": "evt123"},
-            ]), patch("vozonda_api.nostr_orchestrator._load_blossom_servers", return_value=[]):
+            with (
+                patch(
+                    "vozonda_api.nostr_orchestrator._event_ids_for_job",
+                    return_value=[
+                        {"kind": 54, "event_id": "evt123"},
+                    ],
+                ),
+                patch("vozonda_api.nostr_orchestrator._load_blossom_servers", return_value=[]),
+            ):
+
                 def _fake_blob_descriptors(jid):
                     return [
                         {
                             "blob_url": (
-                                "https://blossom.example.com/"
-                                "aaaabbbbccccddddeeeeffff"
-                                "0000111122223333444455556666"
+                                "https://blossom.example.com/aaaabbbbccccddddeeeeffff0000111122223333444455556666"
                             ),
-                            "server_url": (
-                                "https://blossom.example.com"
-                            ),
-                            "sha256": (
-                                "aaaabbbbccccddddeeeeffff"
-                                "0000111122223333444455556666"
-                            ),
+                            "server_url": ("https://blossom.example.com"),
+                            "sha256": ("aaaabbbbccccddddeeeeffff0000111122223333444455556666"),
                         },
                     ]
 
-                with patch(
-                        "vozonda_api.nostr_orchestrator."
-                        "_load_blob_descriptors_for_job",
-                        _fake_blob_descriptors), patch(
-                        "vozonda_api.nostr_orchestrator."
-                        "_publish_delete_event", new_callable=AsyncMock
-                ) as mock_del:
+                with (
+                    patch("vozonda_api.nostr_orchestrator._load_blob_descriptors_for_job", _fake_blob_descriptors),
+                    patch("vozonda_api.nostr_orchestrator._publish_delete_event", new_callable=AsyncMock) as mock_del,
+                ):
                     mock_del.return_value = "del_evt_abc"
                     with patch(
-                            "vozonda_api.nostr_orchestrator."
-                            "_delete_blob_on_server",
-                            new_callable=AsyncMock
+                        "vozonda_api.nostr_orchestrator._delete_blob_on_server", new_callable=AsyncMock
                     ) as mock_blob_del:
                         mock_blob_del.return_value = True
                         resp = client.delete("/jobs/job-1/nostr")
@@ -384,30 +400,36 @@ class TestDeleteJobNostr:
     async def test_delete_records_kind5_under_job_id(self, client, test_db):
         _add_show_settings(num="1", nostr="1")
         _create_job_in_db("job-1", state="done", show_slug="1")
-        _add_nostr_publish_row("job-1", kind=54, event_id="evt123",
-                               relay_ok=1)
+        _add_nostr_publish_row("job-1", kind=54, event_id="evt123", relay_ok=1)
 
         with patch("vozonda_api.jobs.JobStore") as MockStore:
             instance = MagicMock()
             instance.get.return_value = {
-                "id": "job-1", "state": "done", "show_slug": "1",
-                "title": "Test", "url": "https://example.com/1",
+                "id": "job-1",
+                "state": "done",
+                "show_slug": "1",
+                "title": "Test",
+                "url": "https://example.com/1",
                 "created_at": 1700000000,
             }
             MockStore.return_value = instance
-            with patch("vozonda_api.nostr_orchestrator._event_ids_for_job", return_value=[
-                {"kind": 54, "event_id": "evt123"},
-            ]), patch("vozonda_api.nostr_orchestrator._load_blossom_servers", return_value=[]):
+            with (
+                patch(
+                    "vozonda_api.nostr_orchestrator._event_ids_for_job",
+                    return_value=[
+                        {"kind": 54, "event_id": "evt123"},
+                    ],
+                ),
+                patch("vozonda_api.nostr_orchestrator._load_blossom_servers", return_value=[]),
+            ):
+
                 def _fake_blob_descriptors(jid):
                     return []
 
-                with patch(
-                        "vozonda_api.nostr_orchestrator."
-                        "_load_blob_descriptors_for_job",
-                        _fake_blob_descriptors), patch(
-                        "vozonda_api.nostr_orchestrator."
-                        "_publish_delete_event", new_callable=AsyncMock
-                ) as mock_del:
+                with (
+                    patch("vozonda_api.nostr_orchestrator._load_blob_descriptors_for_job", _fake_blob_descriptors),
+                    patch("vozonda_api.nostr_orchestrator._publish_delete_event", new_callable=AsyncMock) as mock_del,
+                ):
                     mock_del.return_value = "del_evt_abc"
                     resp = client.delete("/jobs/job-1/nostr")
                     assert resp.status_code == 200
@@ -431,6 +453,7 @@ class TestDeleteJobNostr:
 # Auth gate: mutating endpoints require write auth
 # ---------------------------------------------------------------------------
 
+
 class TestAuthGate:
     def test_put_requires_auth(self, client, test_db):
         _add_show_settings(num="1")
@@ -443,13 +466,16 @@ class TestAuthGate:
 
     def test_post_export_requires_auth(self, client, tmp_path: Path, test_db):
         _add_show_settings(num="1")
-        with patch.dict("os.environ", {"VOZONDA_TOKEN": "test-token"}):
-            with patch("vozonda_api.config.VOZONDA_SECRETS_DIR", tmp_path):
-                with patch("vozonda_api.podcast_key.VOZONDA_SECRETS_DIR", tmp_path):
-                    from vozonda_api.podcast_key import generate_keypair
-                    generate_keypair("1")
-                    resp = client.post("/shows/1/nostr/export-nsec")
-                    assert resp.status_code == 401
+        with (
+            patch.dict("os.environ", {"VOZONDA_TOKEN": "test-token"}),
+            patch("vozonda_api.config.VOZONDA_SECRETS_DIR", tmp_path),
+            patch("vozonda_api.podcast_key.VOZONDA_SECRETS_DIR", tmp_path),
+        ):
+            from vozonda_api.podcast_key import generate_keypair
+
+            generate_keypair("1")
+            resp = client.post("/shows/1/nostr/export-nsec")
+            assert resp.status_code == 401
 
     def test_publish_retry_requires_auth(self, client, test_db):
         with patch.dict("os.environ", {"VOZONDA_TOKEN": "test-token"}):

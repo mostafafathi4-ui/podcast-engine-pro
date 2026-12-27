@@ -22,7 +22,6 @@ from vozonda_api.watchlist import (
     init_watchlist_db,
 )
 
-
 SAMPLE_RSS = """<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0">
   <channel>
@@ -70,7 +69,13 @@ def test_db(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def client(test_db):
+def client(test_db, monkeypatch):
+    # Creating an unscheduled watchlist starts a pull before the response returns.
+    # Poller tests replace this empty feed with their own entries.
+    async def empty_feed(feed_url):
+        return '<rss version="2.0"><channel><title>Empty</title></channel></rss>'
+
+    monkeypatch.setattr("vozonda_api.watchlist_poller.fetch_feed_text", empty_feed)
     return TestClient(app)
 
 

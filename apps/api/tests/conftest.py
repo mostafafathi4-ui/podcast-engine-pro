@@ -94,6 +94,25 @@ socket.socket.connect_ex = _no_connect_ex
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _offline_dns(monkeypatch):
+    """Resolve fixture hosts locally and forbid DNS lookups for everything else."""
+    numeric_lookup = socket.getaddrinfo
+    hosts = {
+        "localhost": "127.0.0.1",
+        "example.com": "93.184.216.34",
+        "example.org": "93.184.216.34",
+        "de.wikipedia.org": "93.184.216.34",
+    }
+
+    def resolve(host, port, family=0, type=0, proto=0, flags=0):
+        if isinstance(host, bytes):
+            host = host.decode("ascii")
+        return numeric_lookup(hosts.get(host, host), port, family, type, proto, flags | socket.AI_NUMERICHOST)
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+
+
 @pytest.fixture
 def jobs_db(tmp_path, monkeypatch):
     """Isolated SQLite for jobs/watchlists (F-1/F-5).

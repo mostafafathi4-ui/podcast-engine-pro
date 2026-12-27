@@ -126,7 +126,7 @@ def test_renderer_runs_without_vozonda_api_on_the_path(tmp_path):
         "import runpy, sys; sys.modules['httpx'] = None; sys.modules['vozonda_api.providers'] = None; "
         f"m = runpy.run_path({str(script)!r}); print(m['sample_for']('cb_host_f'))"
     )
-    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=tmp_path)
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=tmp_path, check=False)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == "host_f.wav"
 

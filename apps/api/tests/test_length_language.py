@@ -4,7 +4,6 @@ Tests the fallback order, per-language budgets, and the post-render
 _record_wpm helper that writes tts.wpm.<engine>.<lang> keys.
 """
 
-import pytest
 
 from vozonda_api.length import DEFAULT_WPM, measured_wpm, word_budget
 from vozonda_api.pipeline import _record_wpm

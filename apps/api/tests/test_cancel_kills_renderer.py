@@ -51,9 +51,7 @@ def stub_engine(monkeypatch, tmp_path):
         '    Path(cfg["out"]).with_suffix(".child.pid").write_text(str(kid.pid))\n'
         "time.sleep(60)\n"
     )
-    import vozonda_api.pipeline as pipeline
-    import vozonda_api.providers as providers
-    import vozonda_api.settings_store as settings_store
+    from vozonda_api import pipeline, providers, settings_store
 
     monkeypatch.setattr(pipeline, "TTS_PY", sys.executable)
     monkeypatch.setattr(
@@ -77,6 +75,23 @@ def _make_voice_job(store: JobStore, job_id: str) -> None:
 
 def _proc_dead(pid: int) -> bool:
     """True when a PID is gone. A zombie still answers kill(pid, 0)."""
+    if sys.platform == "win32":
+        # os.kill(pid, 0) terminates the process on Windows instead of probing
+        # it, so ask the kernel for its exit code.
+        import _winapi
+
+        process_query_limited_information = 0x1000
+        still_active = 259
+        try:
+            handle = _winapi.OpenProcess(process_query_limited_information, False, pid)
+        except OSError as exc:
+            if exc.winerror == 87:  # ERROR_INVALID_PARAMETER: PID no longer exists
+                return True
+            raise
+        try:
+            return _winapi.GetExitCodeProcess(handle) != still_active
+        finally:
+            _winapi.CloseHandle(handle)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

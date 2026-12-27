@@ -23,12 +23,12 @@ def store() -> JobStore:
 
 def test_queue_snapshot_ahead_title_for_one_running_job(store: JobStore) -> None:
     # Create a running job
-    running = store.create("t-qs-run-1", "http://example.com/running")
+    store.create("t-qs-run-1", "http://example.com/running")
     store.set_stage_running("t-qs-run-1", "fetch")
     store.update("t-qs-run-1", title="Running Episode Title")
 
     # Create a queued job behind it
-    queued = store.create("t-qs-queued-1", "http://example.com/queued")
+    store.create("t-qs-queued-1", "http://example.com/queued")
     qs = store.queue_info("t-qs-queued-1")
 
     assert qs["queue_position"] == 1
@@ -39,14 +39,14 @@ def test_queue_snapshot_ahead_title_for_one_running_job(store: JobStore) -> None
 
 def test_queue_snapshot_ahead_count_with_two_ahead(store: JobStore) -> None:
     # Create a running job
-    running = store.create("t-qs-run-2", "http://example.com/running")
+    store.create("t-qs-run-2", "http://example.com/running")
     store.set_stage_running("t-qs-run-2", "fetch")
     store.update("t-qs-run-2", title="Running Episode")
 
     # Create first queued job
-    queued1 = store.create("t-qs-queued-2a", "http://example.com/queued1")
+    store.create("t-qs-queued-2a", "http://example.com/queued1")
     # Create second queued job (our test job)
-    queued2 = store.create("t-qs-queued-2b", "http://example.com/queued2")
+    store.create("t-qs-queued-2b", "http://example.com/queued2")
 
     qs = store.queue_info("t-qs-queued-2b")
 
@@ -61,12 +61,12 @@ def test_queue_snapshot_billing_mode_hides_title(store: JobStore, monkeypatch) -
     monkeypatch.setenv("VOZONDA_ENABLE_BILLING", "true")
 
     # Create a running job with a different user
-    running = store.create("t-qs-run-3", "http://example.com/running", user_id="user-1")
+    store.create("t-qs-run-3", "http://example.com/running", user_id="user-1")
     store.set_stage_running("t-qs-run-3", "fetch")
     store.update("t-qs-run-3", title="Private Episode Title")
 
     # Create a queued job for a different user
-    queued = store.create("t-qs-queued-3", "http://example.com/queued", user_id="user-2")
+    store.create("t-qs-queued-3", "http://example.com/queued", user_id="user-2")
     qs = store.queue_info("t-qs-queued-3")
 
     assert qs["queue_position"] == 1
@@ -76,8 +76,8 @@ def test_queue_snapshot_billing_mode_hides_title(store: JobStore, monkeypatch) -
 
 def test_queue_snapshot_no_running_job_returns_none_ahead(store: JobStore) -> None:
     # Only queued jobs, nothing running
-    queued1 = store.create("t-qs-queued-4a", "http://example.com/queued1")
-    queued2 = store.create("t-qs-queued-4b", "http://example.com/queued2")
+    store.create("t-qs-queued-4a", "http://example.com/queued1")
+    store.create("t-qs-queued-4b", "http://example.com/queued2")
 
     qs = store.queue_info("t-qs-queued-4b")
 
@@ -87,7 +87,7 @@ def test_queue_snapshot_no_running_job_returns_none_ahead(store: JobStore) -> No
 
 
 def test_queue_snapshot_running_job_returns_zero_position(store: JobStore) -> None:
-    running = store.create("t-qs-run-5", "http://example.com/running")
+    store.create("t-qs-run-5", "http://example.com/running")
     store.set_stage_running("t-qs-run-5", "fetch")
     qs = store.queue_info("t-qs-run-5")
 
@@ -97,7 +97,7 @@ def test_queue_snapshot_running_job_returns_zero_position(store: JobStore) -> No
 
 
 def test_queue_snapshot_done_job_returns_none_position(store: JobStore) -> None:
-    done = store.create("t-qs-done-6", "http://example.com/done")
+    store.create("t-qs-done-6", "http://example.com/done")
     store.finish("t-qs-done-6")
     qs = store.queue_info("t-qs-done-6")
 
@@ -111,12 +111,12 @@ def test_queue_snapshot_billing_mode_shows_title_for_same_user(store: JobStore, 
     monkeypatch.setenv("VOZONDA_ENABLE_BILLING", "true")
 
     # Create a running job with same user
-    running = store.create("t-qs-run-7", "http://example.com/running", user_id="user-1")
+    store.create("t-qs-run-7", "http://example.com/running", user_id="user-1")
     store.set_stage_running("t-qs-run-7", "fetch")
     store.update("t-qs-run-7", title="My Episode Title")
 
     # Create a queued job for the SAME user
-    queued = store.create("t-qs-queued-7", "http://example.com/queued", user_id="user-1")
+    store.create("t-qs-queued-7", "http://example.com/queued", user_id="user-1")
     qs = store.queue_info("t-qs-queued-7")
 
     assert qs["queue_position"] == 1

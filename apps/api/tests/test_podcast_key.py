@@ -3,6 +3,7 @@
 import csv
 import logging
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -47,8 +48,10 @@ def test_generate_keypair_creates_file_with_mode_0600(tmp_path):
     key_file = tmp_path / "secrets" / "nostr" / "show1.key"
     assert key_file.exists()
 
-    mode = key_file.stat().st_mode
-    assert stat.S_IMODE(mode) == 0o600, f"expected 0600, got {oct(stat.S_IMODE(mode))}"
+    # NTFS has no POSIX mode bits, so the mode check is POSIX-only
+    if sys.platform != "win32":
+        mode = key_file.stat().st_mode
+        assert stat.S_IMODE(mode) == 0o600, f"expected 0600, got {oct(stat.S_IMODE(mode))}"
 
 
 def test_secret_directory_created_with_mode_0700(tmp_path):
@@ -58,8 +61,9 @@ def test_secret_directory_created_with_mode_0700(tmp_path):
     nostr_dir = tmp_path / "secrets" / "nostr"
     assert nostr_dir.exists()
 
-    mode = nostr_dir.stat().st_mode
-    assert stat.S_IMODE(mode) == 0o700, f"expected 0700, got {oct(stat.S_IMODE(mode))}"
+    if sys.platform != "win32":
+        mode = nostr_dir.stat().st_mode
+        assert stat.S_IMODE(mode) == 0o700, f"expected 0700, got {oct(stat.S_IMODE(mode))}"
 
 
 def test_secret_not_in_logs(caplog):
@@ -353,7 +357,8 @@ def test_key_file_is_never_world_readable_while_written(monkeypatch):
     finally:
         os.umask(old)
     assert seen_modes == []
-    assert (podcast_key._key_path("show-mode").stat().st_mode & 0o777) == 0o600
+    if sys.platform != "win32":
+        assert (podcast_key._key_path("show-mode").stat().st_mode & 0o777) == 0o600
 
 
 def test_generate_refuses_to_overwrite_an_existing_key():

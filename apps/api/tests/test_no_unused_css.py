@@ -8,11 +8,15 @@ The fresh-worktree approach (git archive + npm ci) is used so the
 test is independent of the workspace's read-only node_modules.
 """
 
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
+
+from _web_gate import web_gate_lock
 
 
 def _get_repo_root() -> Path:
@@ -24,6 +28,12 @@ def _get_repo_root() -> Path:
         check=False,
     )
     return Path(result.stdout.strip())
+
+
+def _node_env() -> dict[str, str]:
+    """Give Node enough heap for svelte-check on a small machine."""
+    options = os.environ.get("NODE_OPTIONS", "")
+    return {**os.environ, "NODE_OPTIONS": f"{options} --max-old-space-size=1536".strip()}
 
 
 def test_no_unused_css_selectors() -> None:
@@ -45,10 +55,13 @@ def test_no_unused_css_selectors() -> None:
                 f"git archive failed: {archive_proc.stderr.decode()}"
             )
 
-        # Extract the archive
+        # Extract the archive. Windows tar cannot read an archive from a pipe
+        # (it tries to open a tape device), so hand it a real file. The archive
+        # holds the repo root, so it unpacks into tmpdir itself.
+        archive_path = Path(tmpdir) / "repo.tar"
+        archive_path.write_bytes(archive_proc.stdout)
         tar_proc = subprocess.run(
-            ["tar", "-x", "-C", str(clone_dir.parent)],
-            input=archive_proc.stdout,
+            ["tar", "-xf", str(archive_path), "-C", str(tmpdir)],
             capture_output=True,
             check=False,
         )
@@ -57,24 +70,47 @@ def test_no_unused_css_selectors() -> None:
                 f"tar extraction failed: {tar_proc.stderr.decode()}"
             )
 
-        # Install deps (fresh install in the temp directory)
-        subprocess.run(
-            ["npm", "ci", "--silent"],
-            cwd=str(clone_dir),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        # npm and npx are .cmd shims on Windows, which CreateProcess does not
+        # run without a shell; resolve them to their full path first.
+        npm = shutil.which("npm")
+        npx = shutil.which("npx")
+        if not npm or not npx:
+            raise RuntimeError("npm and npx must be on PATH to run svelte-check")
 
-        # Run svelte-check in machine-output mode
-        result = subprocess.run(
-            ["npx", "svelte-check", "--output", "machine", "--threshold", "warning"],
-            capture_output=True,
-            text=True,
-            cwd=str(clone_dir),
-            check=False,
-        )
+        # One web gate at a time: three concurrent Node builds exhaust the RAM.
+        with web_gate_lock():
+            # Install deps (fresh install in the temp directory). Parallel
+            # workers share one npm cache, so a lock clash is retried once.
+            for attempt in range(2):
+                install = subprocess.run(
+                    [npm, "ci", "--no-audit", "--no-fund"],
+                    cwd=str(clone_dir),
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if install.returncode == 0:
+                    break
+                if attempt == 0:
+                    time.sleep(3)
+            else:
+                raise RuntimeError(
+                    f"npm ci failed: {install.stdout[-1000:]} {install.stderr[-1000:]}"
+                )
+
+            # Run svelte-check in machine-output mode
+            result = subprocess.run(
+                [npx, "svelte-check", "--output", "machine", "--threshold", "warning"],
+                capture_output=True,
+                text=True,
+                cwd=str(clone_dir),
+                check=False,
+                env=_node_env(),
+            )
         output = result.stdout + result.stderr
+        # a crashed run prints no diagnostics, so check the run itself
+        if result.returncode != 0 and "css_unused_selector" not in output:
+            raise RuntimeError(f"svelte-check failed: {output[-2000:]}")
 
         # Clean up the clone directory
         shutil.rmtree(str(clone_dir))
@@ -103,7 +139,7 @@ def test_launch_status_css_present() -> None:
     <style> block.
     """
     app_path = _get_repo_root() / "apps" / "web" / "src" / "App.svelte"
-    content = app_path.read_text()
+    content = app_path.read_text(encoding="utf-8")
 
     # The markup at line 1530 uses class="launch-status" — the CSS rule must exist.
     assert ".launch-status" in content, (

@@ -10,7 +10,9 @@ free tier only runs from within OpenCode, so vozonda calls the local CLI.
 """
 
 import asyncio
+import os
 import stat
+import sys
 
 import pytest
 from fastapi.testclient import TestClient
@@ -20,15 +22,25 @@ from vozonda_api import providers as providers_mod
 from vozonda_api import settings_store as ss
 from vozonda_api.providers import script as script_mod
 
-FAKE = """#!/bin/sh
+FAKE = '''import sys
 # fake opencode: "models" or: run -m MODEL --agent plan MESSAGE -f FILE
-if [ "$1" = models ]; then printf 'opencode/alpha-free\\nopencode/beta\\nother/gamma\\n'; exit 0; fi
-model="$3"
-case "$model" in *broken*) echo "boom" >&2; exit 3;; esac
-printf '\\033[0m\\n> plan \\302\\267 %s\\n\\033[0m\\n' "$model"
-echo '[{"speaker":"A","text":"Hi from '"$model"'"},{"speaker":"B","text":"Yes."}]'
-echo 'DESCRIPTION: a test'
-"""
+sys.stdout.reconfigure(encoding="utf-8")
+if len(sys.argv) > 1 and sys.argv[1] == "models":
+    print("opencode/alpha-free")
+    print("opencode/beta")
+    print("other/gamma")
+    raise SystemExit(0)
+model = sys.argv[3] if len(sys.argv) > 3 else ""
+if "broken" in model:
+    sys.stderr.write("boom" + chr(10))
+    raise SystemExit(3)
+esc = chr(27)
+print(esc + "[0m")
+print("> plan " + chr(183) + " " + model)
+print(esc + "[0m")
+print('[{"speaker":"A","text":"Hi from ' + model + '"},{"speaker":"B","text":"Yes."}]')
+print("DESCRIPTION: a test")
+'''
 
 LLM_KEYS = ("llm.engine", "llm.backup_engine", "llm.opencode_models", "llm.nim_model", "llm.nim_api_key")
 
@@ -42,9 +54,17 @@ def _restore_llm_settings():
 
 
 def _fake_bin(tmp_path, monkeypatch):
-    b = tmp_path / "opencode"
-    b.write_text(FAKE)
-    b.chmod(b.stat().st_mode | stat.S_IEXEC)
+    if os.name == "nt":
+        # Windows cannot execute a Python shebang file directly: wrap it in a
+        # .cmd that invokes this interpreter, keeping all paths quoted.
+        script = tmp_path / "opencode.py"
+        script.write_text(FAKE, encoding="utf-8")
+        b = tmp_path / "opencode.cmd"
+        b.write_text(f'@echo off\n"{sys.executable}" "{script}" %*\n', encoding="utf-8")
+    else:
+        b = tmp_path / "opencode"
+        b.write_text("#!/usr/bin/env python3\n" + FAKE, encoding="utf-8", newline="\n")
+        b.chmod(b.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("VOZONDA_OPENCODE_BIN", str(b))
     return b
 

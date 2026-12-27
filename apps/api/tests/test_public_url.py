@@ -53,5 +53,9 @@ def test_no_hardcoded_app_domain_left_in_api_source():
     import vozonda_api
 
     src = Path(vozonda_api.__file__).parent
-    hits = [str(p) for p in src.rglob("*.py") if "vozonda.sovgrid.org" in p.read_text()]
+    hits = [
+        str(p)
+        for p in src.rglob("*.py")
+        if "vozonda.sovgrid.org" in p.read_text(encoding="utf-8")
+    ]
     assert hits == []

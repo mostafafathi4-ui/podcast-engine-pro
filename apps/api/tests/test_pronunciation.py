@@ -223,14 +223,13 @@ class TestEntriesFromGlobalAndShow:
 
 # ── review fixes (2026-10-27) ─────────────────────────────────────────────────
 
-import sqlite3  # noqa: E402
+import sqlite3
 
-import pytest  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
+import pytest
+from fastapi.testclient import TestClient
 
-import vozonda_api.jobs as jobs_mod  # noqa: E402
-from vozonda_api import settings_store as ss  # noqa: E402
-from vozonda_api.pronunciation import apply_pronunciations  # noqa: E402
+import vozonda_api.jobs as jobs_mod
+from vozonda_api import settings_store as ss
 
 
 def test_terms_with_punctuation_match_like_words():
