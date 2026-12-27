@@ -1,5 +1,6 @@
 import asyncio
 import datetime
+import hashlib
 import hmac
 import html as htmllib
 import json
@@ -8,6 +9,7 @@ import uuid
 from collections.abc import AsyncIterator
 from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 import httpx
@@ -26,6 +28,7 @@ from fastapi.responses import (
     StreamingResponse,
 )
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from starlette.datastructures import UploadFile
 
 from . import access
 from . import budget as _budget
@@ -184,6 +187,11 @@ async def remote_access(request: Request, call_next):
     authed = access.is_authed(request)
     access.request_remote.set(remote)
     access.request_authed.set(authed)
+    # Reject URL credentials before even the remote billing lookup updates last_used.
+    if (request.method == "POST" and request.url.path.rstrip("/") == "/jobs"
+            and ("token" in request.query_params or "access_token" in request.query_params)
+            and env("ENABLE_BILLING", "false").strip().lower() == "true"):
+        return JSONResponse({"detail": "send billing access token in the JSON body only"}, status_code=401)
     if not remote or authed or request.method == "OPTIONS":
         return await call_next(request)
     path = request.url.path
@@ -490,7 +498,7 @@ def _validate_access_token(access_token: str | None = None, request: Request | N
     Accepts token from:
     - access_token parameter (body or query)
     - ?token=... query parameter (simple bookmark fallback)
-    - Authorization: Bearer header (checked by require_write_auth)
+    The operator bearer is independent of this customer token.
     """
     # Check query parameter fallback (?token=...) for simple bookmarks
     token = access_token
@@ -500,7 +508,7 @@ def _validate_access_token(access_token: str | None = None, request: Request | N
     if not token:
         return None
 
-    if env("ENABLE_BILLING", "false").lower() != "true":
+    if env("ENABLE_BILLING", "false").strip().lower() != "true":
         return None
 
     try:
@@ -514,7 +522,7 @@ def _validate_access_token(access_token: str | None = None, request: Request | N
         raise HTTPException(401, "invalid or inactive access token")
 
 
-def _check_watchlist_access(token_info: dict | None) -> str:
+def _check_watchlist_access(token_info: dict | None) -> str | None:
     """Check if user has watchlist access (hosted tier).
     
     Returns user_id if access granted.
@@ -766,8 +774,20 @@ async def list_llm_models(engine: str) -> dict:
                 models = sorted(m["id"] for m in r.json().get("data", []) if m.get("id"))
             except Exception:
                 models = []
+    elif engine in ("local", "custom"):
+        from .providers import _engine_chain
+
+        writer = _engine_chain(engine)[0]
+        headers = {"Authorization": f"Bearer {writer['key']}"} if writer.get("key") else {}
+        try:
+            async with httpx.AsyncClient(timeout=15) as c:
+                r = await c.get(f"{writer['base'].rstrip('/')}/models", headers=headers)
+            r.raise_for_status()
+            models = sorted(m["id"] for m in r.json().get("data", []) if m.get("id"))
+        except Exception:
+            models = []
     else:
-        raise HTTPException(422, "engine must be opencode or kimi_nim")
+        raise HTTPException(422, "engine must be local, custom, opencode or kimi_nim")
     return {"engine": engine, "models": models}
 
 
@@ -835,7 +855,7 @@ async def _probe_llm(
         }
 
     if target_engine in ("local", "custom"):
-        from .providers import LLM_BASE, LLM_MODEL
+        from .providers import LLM_BASE, LLM_MODEL, custom_api_key, is_local_provider
 
         if target_engine == "local":
             base = LLM_BASE
@@ -843,13 +863,19 @@ async def _probe_llm(
         else:
             base = custom_base or get_setting("llm.custom_base") or LLM_BASE
             expected_model = custom_model or get_setting("llm.custom_model") or LLM_MODEL
+            configured_base = get_setting("llm.custom_base") or LLM_BASE
+            if not api_key and base.rstrip("/") == configured_base.rstrip("/"):
+                api_key = custom_api_key()
+        local = is_local_provider({"base": base})
+        location = "local" if local else "cloud"
+        endpoint_label = "Local model (your endpoint)" if local else "Cloud model (your endpoint)"
         best_for = ("Your own endpoint for private script writing "
                     "(Ollama, vLLM, LM Studio, llama.cpp).")
         # Probe OpenAI-compatible endpoint from the backend. The response
         # reports what the endpoint lists at /v1/models and makes no
         # hardware, quantization or speed claims: this is the user's setup,
         # not the operator's machine.
-        models_url = f"{base}/models" if not base.endswith("/models") else base
+        models_url = f"{base.rstrip('/')}/models" if not base.endswith("/models") else base
         try:
             headers = {}
             if api_key:
@@ -865,13 +891,24 @@ async def _probe_llm(
                             active_model = m
                     model_id = active_model.get("id") if active_model else expected_model
                     model_ids = [m.get("id") for m in models_list if m.get("id")]
+                    found = expected_model in model_ids
+                    if target_engine == "custom" and not found:
+                        return {
+                            "status": "model_missing", "engine": target_engine,
+                            "installed": False, "location": location, "model_id": expected_model,
+                            "models": model_ids, "base": base, "label": endpoint_label,
+                            "badge": "Configured model not listed", "generation_verified": False,
+                            "summary": "The endpoint responded but did not list the configured writer model.",
+                        }
                     return {
                         "status": "ok",
                         "engine": target_engine,
                         "installed": True,
-                        "location": "local",
-                        "badge": f"Local model · {model_id}",
-                        "label": "Local model (your endpoint)",
+                        "location": location,
+                        "badge": f"{location.title()} model · {model_id}",
+                        "label": endpoint_label,
+                        "generation_verified": False,
+                        "verification": "model_catalog_only",
                         "model_id": model_id,
                         "models": model_ids,
                         "base": base,
@@ -884,9 +921,9 @@ async def _probe_llm(
                     "status": "offline",
                     "engine": target_engine,
                     "installed": False,
-                    "location": "local",
-                    "badge": "Local model · Offline",
-                    "label": "Local model (your endpoint)",
+                    "location": location,
+                    "badge": f"{location.title()} model · Offline",
+                    "label": endpoint_label,
                     "error": f"HTTP {r.status_code}",
                     "base": base,
                     "summary": (f"Your endpoint at {base} is not responding "
@@ -898,9 +935,9 @@ async def _probe_llm(
                 "status": "offline",
                 "engine": target_engine,
                 "installed": False,
-                "location": "local",
-                "badge": "Local model · Offline",
-                "label": "Local model (your endpoint)",
+                "location": location,
+                "badge": f"{location.title()} model · Offline",
+                "label": endpoint_label,
                 "error": str(exc),
                 "base": base,
                 "summary": f"Your endpoint at {base} is unreachable. Is it running?",
@@ -1012,6 +1049,12 @@ async def create_job(
     and returns the existing job. If the key is older than 24 hours or not provided,
     a new job is created.
     """
+    # A replay is still a read of customer data, so authenticate before lookup.
+    token_info = _validate_access_token(body.access_token)
+    if env("ENABLE_BILLING", "false").strip().lower() == "true" and not token_info:
+        raise HTTPException(401, "billing access token required")
+    user_id = token_info["user_id"] if token_info else None
+
     # Check Idempotency-Key header (VOZONDA-AGENT-2)
     clean_key: str | None = None
     raw_key = idempotency_key if idempotency_key is not None else request.headers.get("idempotency-key")
@@ -1020,8 +1063,13 @@ async def create_job(
         if len(clean_key) > 200:
             raise HTTPException(422, "Idempotency-Key header must not exceed 200 characters")
         if clean_key:
+            if token_info:
+                scoped = json.dumps([user_id, clean_key]).encode()
+                clean_key = "billing:" + hashlib.sha256(scoped).hexdigest()
             existing = store.get_idempotent_job(clean_key)
             if existing is not None:
+                if existing.get("user_id") != user_id:
+                    raise HTTPException(409, "idempotency key conflict")
                 return existing
 
     # Validate callback_url if provided
@@ -1096,10 +1144,6 @@ async def create_job(
     # DUE-066: accept {text} when url is absent; plain pasted article
     # digest (#122): digest_sources replaces url/text when digest=True
     
-    # Validate access token if provided (DUE-067: billing support)
-    token_info = _validate_access_token(body.access_token, request)
-    user_id = token_info["user_id"] if token_info else None
-
     # VOZONDA-LEN-1: resolve precise length (explicit minutes or preset)
     target_minutes: float | None = None
     if body.target_minutes is not None or body.length is not None:
@@ -1115,6 +1159,55 @@ async def create_job(
                 raise HTTPException(422, f"length must be one of {sorted(LENGTH_PRESETS)}")
             target_minutes = LENGTH_PRESETS[preset]
     
+    def enqueue(job_id: str, source: str, digest_sources: list[str] | None = None) -> dict:
+        from .billing import InvalidPriceError, JobPaymentRequired, TokenValidationError
+
+        provider = "qwen"
+        if token_info:
+            from .settings_store import get_setting
+
+            engine = get_setting("tts.engine")
+            if engine and engine != "qwen_tts":
+                provider = str(engine)
+        try:
+            job = store.create(
+                job_id, source, body.style, body.format, body.tone, body.language,
+                hosts=int(body.hosts), explicit=bool(body.explicit), voice=_clean_voice(body.voice) or None,
+                digest=digest_sources is not None, digest_sources=digest_sources,
+                combine=bool(digest_sources and body.combine), research_mode=bool(body.research_mode),
+                user_id=user_id, access_token_id=token_info["token_id"] if token_info else None,
+                provider=provider, idempotency_key=clean_key or None,
+                show_name=(body.show_name or "").strip()[:80] or None,
+                show_author=(body.show_author or "").strip()[:80] or None,
+                show_category=(body.show_category or "").strip()[:60] or None,
+                show_slug=_show_index_for(body.show_name), target_minutes=target_minutes,
+                focus=body.focus, review_script=bool(body.review_script), callback_url=body.callback_url,
+                public_base=str(request.base_url).rstrip("/"), local_only=local_only,
+            )
+        except JobPaymentRequired as exc:
+            raise HTTPException(402, {"error": "insufficient balance", "amount_sats": exc.amount_sats},
+                                headers={"Cache-Control": "no-store"}) from None
+        except TokenValidationError:
+            raise HTTPException(401, "invalid or inactive access token") from None
+        except InvalidPriceError:
+            raise HTTPException(503, "job price unavailable") from None
+        if job["id"] != job_id:
+            if job.get("user_id") != user_id:
+                raise HTTPException(409, "idempotency key conflict")
+            return job
+        try:
+            if tray:
+                from .sources import save_job_sources
+
+                save_job_sources(job_id, tray)
+            listeners[job_id] = []
+            tasks[job_id] = asyncio.create_task(_run(job_id))
+        except Exception:
+            listeners.pop(job_id, None)
+            store.fail(job_id, "fetch", "could not enqueue job")
+            raise
+        return job
+
     if body.digest:
         sources = body.digest_sources or []
         from .budget import max_sources as _tray_max_sources
@@ -1157,42 +1250,7 @@ async def create_job(
         job_id = f"digest-{uuid.uuid4().hex[:12]}"
         # url field holds a stable identifier for this digest; not fetched directly
         digest_url = f"digest:{job_id}"
-        job = store.create(
-            job_id,
-            digest_url,
-            body.style,
-            body.format,
-            body.tone,
-            body.language,
-            hosts=int(body.hosts),
-            explicit=bool(body.explicit),
-            voice=_clean_voice(body.voice) or None,
-            digest=True,
-            digest_sources=clean_sources,
-            research_mode=bool(body.research_mode),
-            user_id=user_id,
-            access_token_id=token_info.get("token_id") if token_info else None,
-            show_name=(body.show_name or "").strip()[:80] or None,
-            show_author=(body.show_author or "").strip()[:80] or None,
-            show_category=(body.show_category or "").strip()[:60] or None,
-            show_slug=_show_index_for(body.show_name),
-            target_minutes=target_minutes,
-            focus=body.focus,
-            review_script=bool(body.review_script),
-            combine=bool(body.combine),
-            callback_url=body.callback_url,
-            public_base=str(request.base_url).rstrip("/"),
-            local_only=local_only,
-        )
-        if tray:
-            from .sources import save_job_sources
-
-            save_job_sources(job_id, tray)
-        if clean_key:
-            store.set_idempotent_key(clean_key, job_id)
-        listeners[job_id] = []
-        tasks[job_id] = asyncio.create_task(_run(job_id))
-        return job
+        return enqueue(job_id, digest_url, clean_sources)
 
     # Single-source path (url only or text only)
     source: str | None = None
@@ -1218,39 +1276,7 @@ async def create_job(
         job_id = f"pasted-{uuid.uuid4().hex[:12]}"
     else:
         job_id = _readable_id(source)
-    job = store.create(
-        job_id,
-        source,
-        body.style,
-        body.format,
-        body.tone,
-        body.language,
-        hosts=int(body.hosts),
-        explicit=bool(body.explicit),
-        voice=_clean_voice(body.voice) or None,
-        research_mode=bool(body.research_mode),
-        user_id=user_id,
-        access_token_id=token_info.get("token_id") if token_info else None,
-        target_minutes=target_minutes,
-        focus=body.focus,
-        review_script=bool(body.review_script),
-        show_name=(body.show_name or "").strip()[:80] or None,
-        show_author=(body.show_author or "").strip()[:80] or None,
-        show_category=(body.show_category or "").strip()[:60] or None,
-        show_slug=_show_index_for(body.show_name),
-        callback_url=body.callback_url,
-        public_base=str(request.base_url).rstrip("/"),
-        local_only=local_only,
-    )
-    if tray:
-        from .sources import save_job_sources
-
-        save_job_sources(job_id, tray)
-    if clean_key:
-        store.set_idempotent_key(clean_key, job_id)
-    listeners[job_id] = []
-    tasks[job_id] = asyncio.create_task(_run(job_id))
-    return job
+    return enqueue(job_id, source)
 
 
 async def _run(job_id: str, runner=run_job) -> None:
@@ -1317,7 +1343,7 @@ async def approve_script(job_id: str, body: ScriptReviewIn) -> dict:
             text = " ".join(str(ln.get("text", "")).split())[:4000]
             if not text:
                 continue
-            line = {"speaker": speaker, "text": text}
+            line: dict[str, Any] = {"speaker": speaker, "text": text}
             if names.get(speaker):
                 line["name"] = names[speaker]
             src = _clean_src(ln.get("src"), n_src)
@@ -1650,12 +1676,26 @@ async def job_source(job_id: str) -> Response:
     return PlainTextResponse(src)
 
 
+@app.post("/jobs/{job_id}/cancel", dependencies=[Depends(require_write_auth)])
+async def stop_job(job_id: str) -> dict:
+    """Stop active work only. Late or duplicate requests never remove a job."""
+    await _stop_or_delete(job_id, allow_delete=False)
+    return await get_job(job_id)
+
+
 @app.delete("/jobs/{job_id}", dependencies=[Depends(require_write_auth)])
 async def cancel_job(job_id: str) -> dict:
+    return await _stop_or_delete(job_id, allow_delete=True)
+
+
+async def _stop_or_delete(job_id: str, *, allow_delete: bool) -> dict:
     try:
         current = store.get(job_id)
     except KeyError:
         raise HTTPException(404, "no such job") from None
+
+    if not allow_delete and current["state"] not in ("queued", "running"):
+        return current
 
     task = tasks.pop(job_id, None)
     if task is not None and not task.done():
@@ -2328,6 +2368,7 @@ async def get_watchlist_endpoint(wid: str, request: Request, access_token: str |
 @app.post("/watchlist", dependencies=[Depends(require_write_auth)])
 async def create_watchlist(request: Request, body: WatchlistIn, access_token: str | None = None) -> dict:
     from .fetcher import FetchError, guard_url
+    from .nostr_bookmarks import PREFIX, bookmark_author
     from .watchlist import create_watchlist as wl_create
     from .watchlist import validate_schedule, validate_timezone
     
@@ -2337,7 +2378,11 @@ async def create_watchlist(request: Request, body: WatchlistIn, access_token: st
 
     # validate feed_url via same SSRF guard as article fetch
     try:
-        guard_url(body.feed_url)
+        author = bookmark_author(body.feed_url.strip())
+        if author is None:
+            guard_url(body.feed_url)
+        else:
+            body.feed_url = PREFIX + author
     except FetchError as exc:
         raise HTTPException(422, str(exc)) from exc
     if not is_known_style(body.style):
@@ -2617,7 +2662,7 @@ async def render_watchlist_digest(wid: str) -> dict:
 
 
 SHARE_TMPL = """<!doctype html>
-<html lang="en">
+<html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -2714,13 +2759,13 @@ SHARE_TMPL = """<!doctype html>
   <p class="kick">// vozonda</p>
   <h1>{title}</h1>
   <p class="meta">{meta_line}</p>
-  <audio controls preload="metadata" src="{audio}"></audio>
-  <p class="meta"><a href="{audio}">⬇ download mp3</a></p>
+  <audio dir="ltr" controls preload="metadata" src="{audio}"></audio>
+  <p class="meta"><a href="{audio}">دریافت فایل MP3</a></p>
   {source_links}
   {zap_row}
   {teaser}
   <footer>
-    Expressive audio overview, generated with sovereign AI. Open source, privacy-first.<br>
+    پادکست تولیدشده با هوش مصنوعی وزوندا.<br>
     {zap_footer}
   </footer>
 </main>
@@ -2939,15 +2984,15 @@ async def share_page(job_id: str, request: Request):
         lightning_address = ""
     esc_addr = htmllib.escape(lightning_address) if lightning_address else ""
     zap_row = """  <div class="zap-row" id="zap-row">
-    <button type="button" class="zap-btn" id="zap-open">&#9889; zap the maker</button>
+    <button type="button" class="zap-btn" id="zap-open">&#9889; حمایت از سازنده</button>
     <span class="meta">NIP-57 zap via LNURL, signed with NIP-07 or Amber, paid via WebLN</span>
   </div>""" if lightning_address else ""
-    zap_footer = f'<a href="{_attr(base)}"><strong>Make your own</strong></a> &middot; zap &#9889; {esc_addr}' if lightning_address else ""
+    zap_footer = f'<a href="{_attr(base)}"><strong>پادکست خود را بسازید</strong></a> &middot; zap &#9889; {esc_addr}' if lightning_address else ""
     zap_modal = f"""<div class="zap-modal" id="zap-modal" role="dialog" aria-modal="true" aria-labelledby="zap-title">
   <div class="zap-card">
     <div class="zap-head">
-      <h2 id="zap-title">zap this episode</h2>
-      <button type="button" class="zap-close" id="zap-close">close</button>
+      <h2 id="zap-title">حمایت از این قسمت</h2>
+      <button type="button" class="zap-close" id="zap-close">بستن</button>
     </div>
     <p class="meta">Send sats directly to the maker via NIP-57. LNURL fetch, kind 9734 signed, BOLT11 via WebLN or copy.</p>
     <div class="zap-chips" id="zap-chips" role="group" aria-label="Amount presets">
@@ -2958,18 +3003,18 @@ async def share_page(job_id: str, request: Request):
       <button type="button" class="zap-chip" data-sats="21000">21k sats</button>
     </div>
     <div>
-      <label class="meta" for="zap-comment">comment (optional)</label>
-      <input id="zap-comment" class="zap-text" placeholder="love this episode" maxlength="300" />
+      <label class="meta" for="zap-comment">دیدگاه (اختیاری)</label>
+      <input id="zap-comment" class="zap-text" placeholder="این قسمت را دوست داشتم" maxlength="300" />
       <span class="meta" id="zap-count">0/300</span>
     </div>
     <div class="meta">to <span id="zap-addr">{esc_addr}</span></div>
     <div id="zap-invoice-wrap" style="display:none">
-      <p class="meta">invoice</p>
+      <p class="meta">صورت‌حساب</p>
       <code class="zap-invoice" id="zap-invoice"></code>
       <div class="zap-actions">
-        <button type="button" class="zap-primary" id="zap-copy">copy invoice</button>
-        <button type="button" class="zap-primary" id="zap-webln">pay with WebLN</button>
-        <button type="button" class="zap-primary" id="zap-open-wallet">open wallet</button>
+        <button type="button" class="zap-primary" id="zap-copy">کپی صورت‌حساب</button>
+        <button type="button" class="zap-primary" id="zap-webln">پرداخت با WebLN</button>
+        <button type="button" class="zap-primary" id="zap-open-wallet">باز کردن کیف پول</button>
       </div>
       <p class="zap-wait" id="zap-wait" style="display:none">listening for kind 9735 receipt on relays...</p>
     </div>
@@ -2977,13 +3022,13 @@ async def share_page(job_id: str, request: Request):
     <p class="zap-err" id="zap-err" style="display:none"></p>
     <div class="zap-actions">
       <button type="button" class="zap-primary" id="zap-send">zap 500 sats</button>
-      <button type="button" class="zap-close" id="zap-reset">reset</button>
+      <button type="button" class="zap-close" id="zap-reset">بازنشانی</button>
     </div>
   </div>
 </div>""" if lightning_address else ""
     og_alt = f"Cover image for {htmllib.escape(title)} episode by {htmllib.escape(show_author)} on vozonda"
     source_links = "".join(
-        f'<p class="meta">Source: <a href="{htmllib.escape(u, quote=True)}">{htmllib.escape(u)}</a></p>'
+        f'<p class="meta">منبع: <a href="{htmllib.escape(u, quote=True)}">{htmllib.escape(u)}</a></p>'
         for u in _job_source_urls(job)
     )
     # AI disclosure line for episode page
@@ -3004,13 +3049,13 @@ async def share_page(job_id: str, request: Request):
 
     return SHARE_TMPL.format(
         title=htmllib.escape(title),
-        desc=htmllib.escape(f"{turns}-turn dialogue · two voices · self-hosted with vozonda"),
+        desc=htmllib.escape(f"{turns} نوبت گفتار · وزوندا"),
         url=_attr(f"{base}/e/{job_id}"),
         img=_attr(img_url),
         # opened with the feed key (a private episode's link in the feed): the player needs it too
         audio=_attr(f"{base}/audio/{job_id}.mp3" + (f"?key={quote(request.query_params['key'])}"
                                                     if request.query_params.get("key") else "")),
-        meta_line=htmllib.escape(f"{turns} turns · 2 voices"),
+        meta_line=htmllib.escape(f"{turns} نوبت گفتار"),
         teaser=teaser + disclosure_html,
         source_links=source_links,
         app_url=_attr(base),
@@ -3028,7 +3073,7 @@ async def share_page(job_id: str, request: Request):
 
 # Clip share page template (SEO: quote-driven title, semantic description)
 CLIP_SHARE_TMPL = """<!doctype html>
-<html lang="en">
+<html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -3097,14 +3142,14 @@ CLIP_SHARE_TMPL = """<!doctype html>
 <body>
 <main>
   <p class="kick">// vozonda</p>
-  <h1>{title} <span class="clip-badge">clip {turn_start}–{turn_end}</span></h1>
+  <h1>{title} <span class="clip-badge">برش {turn_start}–{turn_end}</span></h1>
   <p class="meta">{meta_line}</p>
-  <audio controls preload="metadata" src="{audio}"></audio>
-  <p class="meta"><a href="{audio}">⬇ download clip mp3</a></p>
+  <audio dir="ltr" controls preload="metadata" src="{audio}"></audio>
+  <p class="meta"><a href="{audio}">دریافت برش MP3</a></p>
   <blockquote>{transcript}</blockquote>
   <footer>
-    Clip from an episode generated with sovereign AI. Open source, privacy-first.<br>
-    <a href="{app_url}"><strong>Make your own</strong></a> · <a href="{episode_url}">full episode</a>
+    برشی از پادکست تولیدشده با هوش مصنوعی وزوندا.<br>
+    <a href="{app_url}"><strong>پادکست خود را بسازید</strong></a> · <a href="{episode_url}">قسمت کامل</a>
   </footer>
 </main>
 </body>
@@ -3201,7 +3246,7 @@ async def clip_share_page(job_id: str, clip_spec: str, request: Request):
         img=_attr(img_url),
         og_alt=og_alt,
         audio=_attr(f"{base}/audio/{clip_file}"),
-        meta_line=htmllib.escape(f"{label} · {turn_end - turn_start + 1} turns · from episode {turns} turns"),
+        meta_line=htmllib.escape(f"{label} · {turn_end - turn_start + 1} نوبت از {turns} نوبت قسمت"),
         transcript=transcript,
         turn_start=turn_start,
         turn_end=turn_end,
@@ -3272,7 +3317,7 @@ async def audio(filename: str, request: Request) -> FileResponse:
 
 @app.get("/audio/{job_id}.peaks.json")
 @app.head("/audio/{job_id}.peaks.json", include_in_schema=False)
-async def audio_peaks(job_id: str, request: Request) -> FileResponse:
+async def audio_peaks(job_id: str, request: Request, optional: bool = False) -> Response:
     # job_id is the id without extension; file is {id}.peaks.json next to mp3
     path = MEDIA_DIR / f"{job_id}.peaks.json"
     # Security: prevent path traversal (F-6)
@@ -3281,6 +3326,8 @@ async def audio_peaks(job_id: str, request: Request) -> FileResponse:
     except ValueError:
         raise HTTPException(403, "forbidden") from None
     if not path.exists():
+        if optional:
+            return Response(status_code=204, headers={"Cache-Control": "no-store"})
         raise HTTPException(404, "no peaks yet")
     return FileResponse(path, media_type="application/json")
 
@@ -3602,7 +3649,7 @@ async def share_clip(clip_id: str) -> HTMLResponse:
     title = "Vozonda Clip"
     audio_url = _attr(f"/audio/{quote(clip_id)}.mp3")
     html = f"""<!DOCTYPE html>
-<html lang="en">
+<html lang="fa" dir="rtl">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -3624,8 +3671,8 @@ async def share_clip(clip_id: str) -> HTMLResponse:
 </head>
 <body>
   <div class="card">
-    <h1>// vozonda audio clip</h1>
-    <audio controls autoplay src="{audio_url}"></audio>
+    <h1>برش صوتی وزوندا</h1>
+    <audio dir="ltr" controls autoplay src="{audio_url}"></audio>
     <div><a href="/">open in vozonda &rarr;</a></div>
   </div>
 </body>
@@ -3645,7 +3692,7 @@ async def upload_cover(wid: str, request: Request):
 
     form = await request.form()
     file = form.get("file")
-    if not file or not hasattr(file, "file"):
+    if not isinstance(file, UploadFile):
         raise HTTPException(422, "missing file")
 
     data = await file.read()
@@ -4132,6 +4179,10 @@ app.include_router(billing_router)
 
 # Content engine routes (Markdown -> script -> audio, see routers/content.py)
 app.include_router(content_router)
+
+from .routers.speech import router as speech_router
+
+app.include_router(speech_router)
 
 
 def serve(argv: list[str] | None = None) -> None:

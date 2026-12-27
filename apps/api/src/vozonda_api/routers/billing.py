@@ -91,7 +91,7 @@ async def create_token(body: CreateTokenIn) -> dict:
 @router.get("/billing/tokens/{user_id}")
 async def list_tokens(
     user_id: str,
-    request: Request = None,
+    request: Request,
     authorization: str | None = Header(None),
 ) -> dict:
     """List active access tokens for a user."""
@@ -130,7 +130,7 @@ async def revoke_token(token_id: str) -> dict:
 @router.get("/billing/balance/{user_id}")
 async def get_balance(
     user_id: str,
-    request: Request = None,
+    request: Request,
     authorization: str | None = Header(None),
 ) -> dict:
     """Get user's current balance in satoshis."""
@@ -180,7 +180,7 @@ async def add_balance(user_id: str, body: AddBalanceIn) -> dict:
 @router.get("/billing/charges/{user_id}")
 async def list_charges(
     user_id: str,
-    request: Request = None,
+    request: Request,
     authorization: str | None = Header(None),
     limit: int = Query(default=50),
 ) -> dict:

@@ -45,6 +45,7 @@ SETTING_KEYS = {
     "tts.engine",
     "llm.engine",
     "llm.api_key",
+    "llm.api_key_env",
     "llm.nim_api_key",
     "llm.nim_model",
     "llm.opencode_models",
@@ -381,6 +382,11 @@ def _is_plain_email(v: str) -> bool:
 
 
 def _validate(key: str, value: str) -> str:
+    if key == "llm.api_key_env":
+        v = value.strip()
+        if v and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", v):
+            raise ValueError("llm.api_key_env must name a server environment variable")
+        return v
     if key.startswith("tts.wpm."):
         # calibrated words-per-minute per engine (VOZONDA-LEN-1); dynamic keys
         try:

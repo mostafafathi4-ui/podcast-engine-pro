@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 import numpy as np
-import soundfile as sf
+import soundfile as sf  # type: ignore[import-not-found, import-untyped]  # Optional audio dependency has no stubs.
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from vozonda_api.providers.magpie import FUNCTION_ID, SERVER, SPEAKERS
@@ -129,7 +129,7 @@ def render(cfg: dict, synth) -> None:
 
 def make_synth():
     """A synth(text, voice, lang) -> 16-bit PCM bytes over the hosted NIM gRPC API."""
-    import riva.client
+    import riva.client  # type: ignore[import-not-found, import-untyped]  # Optional Magpie renderer dependency.
 
     from vozonda_api.providers import nim_api_key
 

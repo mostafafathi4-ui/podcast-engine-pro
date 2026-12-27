@@ -244,7 +244,7 @@ def get_or_create_preview_audio(kind: str = "intro") -> Path:
     if preview_file.exists() and preview_file.stat().st_size > 100:
         return preview_file
 
-    import soundfile as sf
+    import soundfile as sf  # type: ignore[import-not-found, import-untyped]  # Optional audio dependency has no stubs.
 
     from .music import generate_jingle
 

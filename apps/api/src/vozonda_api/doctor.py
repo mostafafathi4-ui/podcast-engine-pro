@@ -244,14 +244,14 @@ def blocking_problem() -> str | None:
     ]
 
     if any(c["id"] == "script_llm" and not c["ok"] for c in broken):
-        names = [f.get("name") for f in llm_fallbacks()]
+        names = [str(f["name"]) for f in llm_fallbacks() if f.get("name")]
         if names:
             broken = [c for c in broken if c["id"] != "script_llm"]
             checks_note = f"script_llm: local down, will try fallbacks ({', '.join(names)})"
-            checks_note and broken.append({"id": "script_llm-degraded", "ok": True, "hint": checks_note})
+            broken.append({"id": "script_llm-degraded", "ok": True, "hint": checks_note})
 
     if any(c["id"] == "voice_engine" and not c["ok"] for c in broken):
-        names = [f.get("name") for f in tts_fallbacks()]
+        names = [str(f["name"]) for f in tts_fallbacks() if f.get("name")]
         if names:
             broken = [c for c in broken if c["id"] != "voice_engine"]
             note = f"voice_engine: local unavailable, will try cloud fallbacks ({', '.join(names)})"

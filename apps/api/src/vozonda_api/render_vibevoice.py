@@ -15,8 +15,17 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import overload
 
 import numpy as np
+
+
+@overload
+def _env(name: str, default: str) -> str: ...
+
+
+@overload
+def _env(name: str, default: None = None) -> str | None: ...
 
 
 def _env(name: str, default: str | None = None) -> str | None:
@@ -51,7 +60,7 @@ def resolve_sample(voices_dir: Path, timbre: str) -> Path | None:
 
 def build_conversation(
     segments: list[dict], voices: dict, voices_dir: Path
-) -> list[dict]:
+) -> list[list[dict]]:
     """Build a single multi-speaker conversation for VibeVoice.
 
     Each segment maps to a turn.  A speaker's *first* turn also carries
@@ -153,8 +162,9 @@ def main() -> None:
     )
 
     # Import heavy deps only inside main()
-    import torch
-    from transformers import AutoModelForTextToWaveform, AutoProcessor
+    # Optional engine packages live in the renderer's own venv, not the API venv.
+    import torch  # type: ignore[import-not-found, import-untyped]
+    from transformers import AutoModelForTextToWaveform, AutoProcessor  # type: ignore[import-not-found, import-untyped]
 
     # Build conversation
     try:
@@ -214,7 +224,7 @@ def main() -> None:
         sys.exit(1)
 
     full = np.concatenate(pieces)
-    import soundfile as sf  # type: ignore[import-not-found]
+    import soundfile as sf  # type: ignore[import-not-found, import-untyped]  # Optional audio dependency has no stubs.
 
     sf.write(str(out), full, sr_ref)
 

@@ -205,11 +205,12 @@ def main() -> None:
         print("no audio produced", file=sys.stderr)
         sys.exit(1)
 
+    # Optional engine/audio packages are supplied by the Dia2 renderer venv.
     import numpy as np
-    import soundfile as sf
-    import torch
-    from dia2 import Dia2, GenerationConfig, SamplingConfig
-    from dia2.runtime import voice_clone
+    import soundfile as sf  # type: ignore[import-not-found, import-untyped]
+    import torch  # type: ignore[import-not-found, import-untyped]
+    from dia2 import Dia2, GenerationConfig, SamplingConfig  # type: ignore[import-not-found, import-untyped]
+    from dia2.runtime import voice_clone  # type: ignore[import-not-found, import-untyped]
 
     torch.manual_seed(int(cfg.get("seed", 1234)))
     dia = Dia2.from_repo(MODEL, device="cuda", dtype="bfloat16")
@@ -239,7 +240,10 @@ def main() -> None:
     curated = {tag: curated_reference(vdir, timbre_for(cfg.get("voices", {}), spk))
                or curated_reference(vdir, DEFAULT_VOICES[tag]) for spk, tag in tags.items()}
     if all(curated.values()):
-        for tag, (path, words) in curated.items():
+        for tag, reference in curated.items():
+            if reference is None:
+                continue  # Narrow the optional reference after the all-speakers gate.
+            path, words = reference
             refs[tag] = path
             known_words[path] = words
     pieces: list = []

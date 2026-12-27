@@ -98,24 +98,22 @@ async def transcribe_audio(
 
     Args:
         file_path: Path to the audio file.
-        file_bytes: Raw audio bytes (file_path takes precedence).
+        file_bytes: Raw audio bytes (takes precedence over file_path).
 
     Returns:
         (title, text, duration_seconds, language) or raises SourceError.
     """
     from .sources import SourceError
 
-    tmp: tempfile.NamedTemporaryFile | None = None
+    temp_path: str | None = None
     actual_path: str = ""
 
     try:
         if file_bytes is not None:
-            tmp = tempfile.NamedTemporaryFile(  # noqa: SIM115
-                suffix=".audio", delete=False
-            )
-            tmp.write(file_bytes)
-            tmp.close()
-            actual_path = tmp.name
+            with tempfile.NamedTemporaryFile(suffix=".audio", delete=False) as tmp:
+                temp_path = tmp.name
+                tmp.write(file_bytes)
+            actual_path = temp_path
         elif file_path:
             actual_path = file_path
         else:
@@ -143,9 +141,9 @@ async def transcribe_audio(
     except Exception as exc:
         raise SourceError("unreadable", f"transcription failed: {exc}") from exc
     finally:
-        if tmp:
+        if temp_path is not None:
             with contextlib.suppress(OSError):
-                os.unlink(actual_path)
+                os.unlink(temp_path)
 
 
 def _get_audio_duration(file_path: str) -> float:

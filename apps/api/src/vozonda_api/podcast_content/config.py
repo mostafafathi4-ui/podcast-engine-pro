@@ -157,8 +157,18 @@ class ContentSettings:
     localtext2voice_voice_config: dict = field(default_factory=dict)
     localtext2voice_speaker_configs: dict[str, dict] = field(default_factory=dict)
     disabled_tts_providers: tuple[str, ...] = ()
+    llm_source: str = "content"
+    llm_reasoning_effort: str = ""
 
     def __post_init__(self) -> None:
+        if self.llm_source not in ("content", "project"):
+            raise ValidationError("content LLM source must be content or project")
+        if self.llm_reasoning_effort not in (
+            "", "none", "minimal", "low", "medium", "high", "xhigh", "max",
+        ):
+            raise ValidationError(
+                "content LLM reasoning effort must be empty, none, minimal, low, medium, high, xhigh or max"
+            )
         if not isinstance(self.disabled_tts_providers, tuple) or any(
             not isinstance(provider, str) or not provider or provider != provider.strip().lower()
             for provider in self.disabled_tts_providers
@@ -192,6 +202,19 @@ def _provider_state(name: str, default: str) -> str:
 def load_settings() -> ContentSettings:
     load_env_file()
     db_raw = env("DB")
+    source = (env("CONTENT_LLM_SOURCE") or "content").strip().lower()
+    shared: dict = {}
+    if source == "project":
+        from ..providers import is_local_provider, project_writer
+
+        try:
+            writer = project_writer()
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        shared = {
+            "state": "local" if is_local_provider(writer) else "external",
+            "base": writer["base"], "model": writer["model"],
+        }
     return ContentSettings(
         input_dir=_path("CONTENT_INPUT", _REPO_ROOT / "input"),
         output_dir=_path("CONTENT_OUTPUT", _REPO_ROOT / "output"),
@@ -206,14 +229,16 @@ def load_settings() -> ContentSettings:
         max_revision_rounds=_int("CONTENT_MAX_REVISIONS", 2),
         script_words_per_minute=_int("CONTENT_WPM", 145),
         default_target_minutes=_float("CONTENT_TARGET_MINUTES", 0.0),
-        llm_state=_provider_state("CONTENT_LLM_STATE", "simulated"),
+        llm_source=source,
+        llm_state=shared["state"] if source == "project" else _provider_state("CONTENT_LLM_STATE", "simulated"),
         llm_timeout_s=_float("CONTENT_LLM_TIMEOUT", 120.0),
         llm_retries=_int("CONTENT_LLM_RETRIES", 2),
         llm_max_tokens=_int("CONTENT_LLM_MAX_TOKENS", 4096),
-        llm_base=(env("CONTENT_LLM_BASE") or "").strip(),
-        llm_model=(env("CONTENT_LLM_MODEL") or "").strip(),
-        llm_key_env=(env("CONTENT_LLM_KEY_ENV") or "").strip(),
-        llm_headers=_json_dict("CONTENT_LLM_HEADERS"),
+        llm_reasoning_effort=(env("CONTENT_LLM_REASONING_EFFORT") or "").strip().lower(),
+        llm_base=shared.get("base", (env("CONTENT_LLM_BASE") or "").strip()),
+        llm_model=shared.get("model", (env("CONTENT_LLM_MODEL") or "").strip()),
+        llm_key_env="" if source == "project" else (env("CONTENT_LLM_KEY_ENV") or "").strip(),
+        llm_headers={} if source == "project" else _json_dict("CONTENT_LLM_HEADERS"),
         language=(env("CONTENT_LANGUAGE") or "fa").strip().lower(),
         speaker_mode=(env("CONTENT_SPEAKER_MODE") or "single").strip().lower(),
         audio_target_lufs=_float("CONTENT_AUDIO_LUFS", -16.0),
@@ -271,9 +296,11 @@ def as_public_dict(s: ContentSettings) -> dict:
         "language": s.language,
         "speaker_mode": s.speaker_mode,
         "llm_state": s.llm_state,
+        "llm_source": s.llm_source,
         "llm_base": s.llm_base,
         "llm_model": s.llm_model,
         "llm_key_env": s.llm_key_env,
+        "llm_reasoning_effort": s.llm_reasoning_effort,
         "tts_engine": s.tts_engine,
         "disabled_tts_providers": list(s.disabled_tts_providers),
         "tts_state": s.tts_state,

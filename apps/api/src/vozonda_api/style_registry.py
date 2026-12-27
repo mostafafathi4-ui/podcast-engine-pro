@@ -644,8 +644,8 @@ def _build_registry() -> tuple[Style, ...]:
         hosts = "".join(profile.speakers.keys())
         # Script params: use style-specific override if present, else global defaults
         sp = SCRIPT_PARAMS.get(sid)
-        if not isinstance(sp, dict):
-            sp = {k: v for k, v in SCRIPT_PARAMS.items() if isinstance(v, int)}
+        if sp is None:
+            sp = dict(_GLOBAL_SCRIPT_PARAMS)
         style = Style(
             id=sid,
             doc=STYLE_DOCS.get(sid, ""),

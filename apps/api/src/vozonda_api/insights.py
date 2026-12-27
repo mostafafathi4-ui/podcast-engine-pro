@@ -12,8 +12,10 @@ from __future__ import annotations
 import json
 import re
 from typing import Any
+from urllib.parse import urlsplit
 
 from .providers import llm_chain
+from .script_lint import verify_quote_exists
 
 
 def _repair_json(s: str) -> str | None:
@@ -81,9 +83,11 @@ def _repair_json(s: str) -> str | None:
 
 def _heuristic_takeaways(source_text: str, max_items: int = 4) -> tuple[str, str, list[dict[str, Any]]]:
     """Fallback when LLM is unavailable: extract sentences as takeaways."""
-    # split into sentences; naive but deterministic
-    sents = re.split(r"(?<=[.!?])\s+", source_text.strip())
-    sents = [s.strip() for s in sents if len(s.strip().split()) >= 8]
+    if not source_text.strip():
+        return "", "", []
+    sentences = re.split(r"(?<=[.!?؟。！？])\s+|\n+", source_text.strip())
+    unique = list(dict.fromkeys(s.strip() for s in sentences if s.strip()))
+    sents = [s for s in unique if len(s.split()) >= 8] or unique
     # score by length + keyword density (longer = more content)
     scored = sorted(sents, key=lambda s: len(s.split()), reverse=True)
     chosen = scored[:max_items] if scored else [source_text[:200]]
@@ -91,7 +95,7 @@ def _heuristic_takeaways(source_text: str, max_items: int = 4) -> tuple[str, str
     exec_text = (sents[0] if sents else source_text[:180]).strip()
     if len(exec_text.split()) > 40:
         exec_text = " ".join(exec_text.split()[:30])
-    exec_quote = chosen[0][:220] if chosen else exec_text[:220]
+    exec_quote = sents[0][:400]
     takeaways: list[dict[str, Any]] = []
     for i, sent in enumerate(chosen[:max_items]):
         title = " ".join(sent.split()[:5]).rstrip(".,;:")[:40]
@@ -113,6 +117,23 @@ def _heuristic_takeaways(source_text: str, max_items: int = 4) -> tuple[str, str
     return exec_text, exec_quote, takeaways
 
 
+def digest_insights(bodies: list[str]) -> tuple[str, str, list[dict[str, Any]]]:
+    """Give each digest story a turn before taking a second point from any story."""
+    stories = [_heuristic_takeaways(body) for body in bodies]
+    first = next((story for story in stories if story[0]), ("", "", []))
+    points: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for rank in range(max((len(s[2]) for s in stories), default=0)):
+        for index, (_, _, items) in enumerate(stories):
+            if rank >= len(items) or items[rank]["text"] in seen:
+                continue
+            seen.add(items[rank]["text"])
+            points.append({**items[rank], "id": f"t{len(points) + 1}", "section_idx": index})
+            if len(points) == 5:
+                return first[0], first[1], points
+    return first[0], first[1], points
+
+
 def _parse_insights_json(raw: str) -> tuple[str, str, list[dict[str, Any]]]:
     """Parse LLM JSON for insights. Supports object or array wrapper.
 
@@ -120,13 +141,9 @@ def _parse_insights_json(raw: str) -> tuple[str, str, list[dict[str, Any]]]:
     """
     # strip thinking tags
     raw = re.sub(r"<think>[\s\S]*?</think>", "", raw).strip()
-    # find first JSON object
-    start = raw.find("{")
+    start = next((i for i, char in enumerate(raw) if char in "[{"), -1)
     if start == -1:
-        # Try JSON array wrapper as fallback (some models return [ {...}, ... ])
-        start = raw.find("[")
-        if start == -1:
-            raise ValueError("no JSON object in output")
+        raise ValueError("no JSON object in output")
     try:
         obj, _end = json.JSONDecoder().raw_decode(raw[start:])
     except json.JSONDecodeError:
@@ -139,7 +156,7 @@ def _parse_insights_json(raw: str) -> tuple[str, str, list[dict[str, Any]]]:
             raise ValueError("invalid JSON") from None
     if isinstance(obj, list):
         # array of takeaways: pick the first one as the "summary" item
-        if not obj:
+        if not obj or not isinstance(obj[0], dict):
             raise ValueError("empty insights array")
         item = obj[0]
         if isinstance(item, dict) and "executive_summary" in item:
@@ -215,20 +232,15 @@ Now output the JSON object.
 
 
 async def _call_llm(prompt: str) -> str:
-    """Try each provider in llm_chain until one returns content."""
-    errors: list[str] = []
-    for prov in llm_chain():
-        try:
-            # reuse providers.script.script_call_nonstreaming-style via _chat_completion
-            from .pipeline import _chat_completion  # local import to avoid cycle
+    """Optional loopback writer only. Never add a cloud call to a script run."""
+    from .pipeline import _chat_completion_once
 
-            content = await _chat_completion(prov, prompt, max_tokens=4096)
-            content = re.sub(r"<think>[\s\S]*?</think>", "", content).strip()
-            if content:
-                return content
-        except Exception as exc:
-            errors.append(f"{prov.get('name','?')}: {exc}")
-    raise RuntimeError("all insight extractors failed | " + " ; ".join(errors))
+    chain = llm_chain()
+    if not chain or chain[0].get("name") != "local" or urlsplit(
+        chain[0].get("base", "")
+    ).hostname not in {"localhost", "127.0.0.1", "::1"}:
+        raise RuntimeError("use extractive insights")
+    return await _chat_completion_once(chain[0], prompt, max_tokens=4096)
 
 
 async def extract_insights(
@@ -241,6 +253,8 @@ async def extract_insights(
     Returns (executive_summary, executive_quote, takeaways).
     Falls back to heuristic extraction if LLM fails.
     """
+    if not body.strip():
+        return "", "", []
     # truncate body for prompt fit
     truncated = body[:6000] if len(body) > 6000 else body
     prompt = INSIGHTS_PROMPT_TEMPLATE.replace("{body}", truncated)
@@ -249,22 +263,21 @@ async def extract_insights(
         lang_map = {
             "en": "English", "de": "German", "es": "Spanish", "fr": "French",
             "it": "Italian", "pt": "Portuguese", "ru": "Russian",
-            "zh": "Chinese", "ja": "Japanese", "ko": "Korean",
+            "zh": "Chinese", "ja": "Japanese", "ko": "Korean", "fa": "Persian",
         }
         lang_name = lang_map.get(language, language)
-        prompt = f"Write the entire output in {lang_name}.\n" + prompt
+        prompt = f"Write summaries, titles and text in {lang_name}. Keep quotes verbatim.\n" + prompt
     try:
         raw = await _call_llm(prompt)
         exec_text, exec_quote, tks = _parse_insights_json(raw)
-        # ensure quotes are not empty - if empty, try to fill from source
-        for tk in tks:
-            if not tk.get("source_quote"):
-                # fill with first matching sentence heuristic
-                _h_exec, h_quote, _ = _heuristic_takeaways(truncated, max_items=1)
-                tk["source_quote"] = h_quote
-        if not exec_quote:
-            _, h_q, _ = _heuristic_takeaways(truncated, max_items=1)
-            exec_quote = h_q
+        # Never assign an unrelated source sentence to an unsupported claim.
+        if not verify_quote_exists(exec_quote, truncated) or not tks or any(
+            not verify_quote_exists(tk["source_quote"], truncated) for tk in tks
+        ):
+            return _heuristic_takeaways(body)
+        if len({tk["id"] for tk in tks}) != len(tks):
+            for idx, tk in enumerate(tks, 1):
+                tk["id"] = f"t{idx}"
         return exec_text, exec_quote, tks
     except Exception:
         # deterministic fallback: heuristic extraction is always grounded

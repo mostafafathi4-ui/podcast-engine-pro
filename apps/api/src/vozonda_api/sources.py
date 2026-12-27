@@ -17,7 +17,6 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
-import os
 import re
 import sqlite3
 import time
@@ -503,40 +502,29 @@ async def detect_lightning_address(url: str, content: str) -> tuple[str | None, 
 
 async def read_url(url: str) -> tuple[str, str, str, str | None, str | None]:
     """(kind, title, text, ln_addr, ln_origin) for a link. The kind is what the server actually sent."""
-    from urllib.parse import urlparse
-
     from .audio_source import extract_existing_transcript, transcribe_audio
     from .pipeline import _extract
 
-    path = urlparse(url).path.lower()
-    ext = os.path.splitext(path)[1] if "." in path else ""
-
-    # If the URL looks like an audio file by extension, fetch and transcribe.
-    if ext in AUDIO_EXTS:
-        kind, content = await fetch_document(url)
-        title, text, _, _ = await transcribe_audio(file_bytes=content)
-        existing = extract_existing_transcript(text)
-        if existing:
-            text = existing
-        text = _check_text(text)
-        return "audio", title, text, None, None
-
     kind, content = await fetch_document(url)
 
-    # fetch_document returns "audio" when the content-type is audio/.
+    # The fetched type wins over the extension (an .mp3 URL may serve an HTML page).
     if kind == "audio":
+        if not isinstance(content, bytes):
+            raise SourceError("unsupported_type", "audio source did not contain audio bytes")
         title, text, _, _ = await transcribe_audio(file_bytes=content)
         existing = extract_existing_transcript(text)
         if existing:
             text = existing
         text = _check_text(text)
         return "audio", title, text, None, None
+
+    if not isinstance(content, str):
+        raise SourceError("unsupported_type", "text source did not contain extracted text")
 
     # Detect lightning address from raw fetched content
     ln_addr, ln_origin = None, None
     try:
-        raw_text = content if isinstance(content, str) else content.decode("utf-8", errors="ignore")
-        ln_addr, ln_origin = await detect_lightning_address(url, raw_text)
+        ln_addr, ln_origin = await detect_lightning_address(url, content)
     except Exception:
         logger.debug("lightning address detection failed for %s", url, exc_info=True)
 
@@ -576,9 +564,8 @@ def _normalize_image(data: bytes) -> tuple[bytes, str]:
         im.load()
         im.thumbnail((IMAGE_MAX_SIDE, IMAGE_MAX_SIDE))
         out = io.BytesIO()
-        if im.mode not in ("RGB", "L"):
-            im = im.convert("RGB")
-        im.save(out, format="JPEG", quality=90)
+        normalized = im if im.mode in ("RGB", "L") else im.convert("RGB")
+        normalized.save(out, format="JPEG", quality=90)
     return out.getvalue(), "image/jpeg"
 
 

@@ -128,6 +128,16 @@ class LLMClient:
                 "VOZONDA_CONTENT_LLM_MODEL is empty"
             )
         key = os.environ.get(key_env, "") if key_env else ""
+        if self.settings.llm_source == "project":
+            from ..providers import project_writer
+
+            try:
+                writer = project_writer()
+            except ValueError as exc:
+                raise ProviderError(str(exc)) from exc
+            if (writer["base"].rstrip("/"), writer["model"]) != (base.rstrip("/"), model):
+                raise ProviderError("project writer changed after this run's snapshot; start a new run")
+            key = writer.get("key", "")
         request_id = stable_id("REQ", task, base, model, prompt, system, width=16)
         if self._store is not None and self._run_id:
             cached = self._store.response_for_request(request_id)
@@ -159,6 +169,8 @@ class LLMClient:
             "max_tokens": self.settings.llm_max_tokens,
             "response_format": {"type": "json_object"},
         }
+        if self.settings.llm_reasoning_effort:
+            body["reasoning"] = {"effort": self.settings.llm_reasoning_effort}
         attempts = 1 if retry_invalid else max(1, self.settings.llm_retries + 1)
         url = f"{base.rstrip('/')}/chat/completions"
 

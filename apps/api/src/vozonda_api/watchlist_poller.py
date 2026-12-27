@@ -156,8 +156,9 @@ def parse_feed(xml_text: str) -> list[dict]:
                     break
             if not link and link_els:
                 for le in link_els:
-                    if le.get("href"):
-                        link = le.get("href").strip()
+                    href = le.get("href")
+                    if href:
+                        link = href.strip()
                         break
                     elif le.text and le.text.strip().startswith("http"):
                         link = le.text.strip()
@@ -189,6 +190,15 @@ def parse_feed(xml_text: str) -> list[dict]:
                 entries.append({"guid": stable, "link": link, "title": title})
 
     return entries
+
+
+async def _entries(feed_url: str) -> list[dict]:
+    from .nostr_bookmarks import bookmark_author, read_bookmarks
+
+    author = bookmark_author(feed_url)
+    if author is not None:
+        return await read_bookmarks(author)
+    return parse_feed(await fetch_feed_text(feed_url))
 
 
 async def fetch_feed_text(feed_url: str) -> str:
@@ -333,8 +343,7 @@ async def trigger_watchlist_digest(
 
     digest_count = count if count is not None else max(2, min(10, int(wl.get("digest_count") or 3)))
     try:
-        xml_text = await fetch_feed_text(wl["feed_url"])
-        entries = parse_feed(xml_text)
+        entries = await _entries(wl["feed_url"])
     except FetchError as exc:
         record_poll_failure(wid, f"feed fetch failed: {exc}")
         if not is_scheduled:
@@ -467,8 +476,7 @@ async def poll_single(
     max_limit = MAX_NEW_PER_POLL if (is_manual or render_mode == "catchup") else 1
 
     try:
-        xml_text = await fetch_feed_text(feed_url)
-        entries = parse_feed(xml_text)
+        entries = await _entries(feed_url)
         # limit to newest N entries per feed (feed already newest first)
         entries = entries[:20]
         if not entries:

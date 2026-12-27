@@ -18,11 +18,15 @@ def load_env_file(path: str | Path | None = None) -> list[str]:
             or (Path.cwd() / ".env" if (Path.cwd() / ".env").exists() else Path(__file__).resolve().parents[4] / ".env")
         )
     )
+    # An explicit ENV_FILE is authoritative (including hermetic test files).
+    # Otherwise local-only credentials override .env, never the real environment.
+    loaded: list[str] = []
+    if path is None and not env("ENV_FILE"):
+        loaded.extend(load_env_file(env_path.with_name(".env.local")))
     try:
         lines = env_path.read_text(encoding="utf-8").splitlines()
     except OSError:
-        return []
-    loaded: list[str] = []
+        return loaded
     for raw in lines:
         line = raw.strip()
         if not line or line.startswith("#"):

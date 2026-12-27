@@ -9,7 +9,7 @@ from pathlib import Path
 
 import httpx
 import numpy as np
-import soundfile as sf
+import soundfile as sf  # type: ignore[import-not-found, import-untyped]  # Optional audio dependency has no stubs.
 
 VOXTRAL_ENDPOINT = "https://api.mistral.ai/v1/audio/speech"
 DEFAULT_VOICE = "gb_oliver_neutral"

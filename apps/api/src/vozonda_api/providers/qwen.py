@@ -72,8 +72,9 @@ async def render_audio(
 
     # Import and call the actual qwen renderer
     try:
-        import torch
-        from qwen_tts import Qwen3TTSModel
+        # Optional engine dependencies are not required by registry discovery.
+        import torch  # type: ignore[import-not-found, import-untyped]
+        from qwen_tts import Qwen3TTSModel  # type: ignore[import-not-found, import-untyped]
     except ImportError:
         raise RuntimeError("qwen_tts not installed. Run: uv sync --extra tts-qwen")
 

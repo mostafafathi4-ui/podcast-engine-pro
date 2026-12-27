@@ -198,7 +198,8 @@ def main() -> None:
 
     # Re-exec under dia venv if engine package not importable
     try:
-        import transformers  # noqa: F401
+        # Optional engine packages are supplied by the Dia renderer venv.
+        import transformers  # type: ignore[import-not-found, import-untyped]  # noqa: F401
     except ImportError:
         re_py = _env("DIA_PY", "")
         if re_py and Path(re_py).exists():
@@ -223,8 +224,8 @@ def main() -> None:
         sys.exit(1)
 
     # Import heavy deps only inside main()
-    import torch
-    from transformers import AutoProcessor, DiaForConditionalGeneration
+    import torch  # type: ignore[import-not-found, import-untyped]
+    from transformers import AutoProcessor, DiaForConditionalGeneration  # type: ignore[import-not-found, import-untyped]
 
     # Chunk the dialogue
     try:
@@ -298,7 +299,7 @@ def main() -> None:
             all_pieces.append(p)
         full = np.concatenate(all_pieces)
 
-    import soundfile as sf  # type: ignore[import-not-found]
+    import soundfile as sf  # type: ignore[import-not-found, import-untyped]  # Optional audio dependency has no stubs.
     sf.write(str(out), full, sr_ref)
 
     meta_path = out.with_suffix(".json")

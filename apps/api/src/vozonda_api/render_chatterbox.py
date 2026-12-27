@@ -151,8 +151,9 @@ def main() -> None:
         print("chatterbox package not importable and no VOZONDA_CHATTERBOX_PY venv found", file=sys.stderr)
         sys.exit(1)
 
+    # Optional engine/audio packages are supplied by the Chatterbox renderer venv.
     import numpy as np
-    import soundfile as sf
+    import soundfile as sf  # type: ignore[import-not-found, import-untyped]
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", required=True)
@@ -170,7 +171,7 @@ def main() -> None:
     lang_id = language_id_for(language)
 
     if lang_id == "en":
-        from chatterbox.tts import ChatterboxTTS
+        from chatterbox.tts import ChatterboxTTS  # type: ignore[import-not-found, import-untyped]
 
         model = ChatterboxTTS.from_pretrained(device="cuda")
 
@@ -182,7 +183,7 @@ def main() -> None:
                 cfg_weight=cfg_w,
             )
     else:
-        from chatterbox.mtl_tts import ChatterboxMultilingualTTS
+        from chatterbox.mtl_tts import ChatterboxMultilingualTTS  # type: ignore[import-not-found, import-untyped]
 
         model = ChatterboxMultilingualTTS.from_pretrained(device="cuda")
 

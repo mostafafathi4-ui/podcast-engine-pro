@@ -105,6 +105,7 @@ def generate_template_cover(
     img = Image.new("RGB", (size, size), bg_color)
     draw = ImageDraw.Draw(img)
 
+    title_font: ImageFont.FreeTypeFont | ImageFont.ImageFont
     try:
         title_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 72)
     except OSError:

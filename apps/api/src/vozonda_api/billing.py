@@ -121,6 +121,17 @@ class InsufficientBalanceError(Exception):
     """Raised when user balance is insufficient."""
 
 
+class JobPaymentRequired(InsufficientBalanceError):
+    """A priced reservation failed before the job was queued."""
+
+    def __init__(self, amount_sats: int):
+        self.amount_sats = amount_sats
+        super().__init__(f"insufficient balance: {amount_sats} sats required")
+
+
+class InvalidPriceError(ValueError):
+    """An operator-supplied price is invalid."""
+
 
 def create_user(user_id: str, initial_balance_sats: int = 0, tier: str = "free") -> dict[str, Any]:
     """Create a new user account with initial balance and tier."""
@@ -251,8 +262,15 @@ def validate_token(token: str) -> dict[str, Any]:
 
 def get_cost(provider: str, job_type: str) -> int:
     """Get cost for a job in satoshis."""
-    costs = json.loads(env("COSTS", json.dumps(DEFAULT_COSTS)))
-    return costs.get(provider, {}).get(job_type, DEFAULT_COSTS.get(provider, {}).get(job_type, 1000))
+    try:
+        costs = json.loads(env("COSTS", "{}"))
+        default = DEFAULT_COSTS.get(provider, {}).get(job_type, 1000)
+        price = costs.get(provider, {}).get(job_type, default)
+    except (ValueError, AttributeError) as exc:
+        raise InvalidPriceError("invalid job price configuration") from exc
+    if type(price) is not int or not 0 <= price <= 2**63 - 1:
+        raise InvalidPriceError("invalid job price")
+    return price
 
 
 def charge_job(job_id: str, user_id: str, provider: str, job_type: str) -> dict[str, Any]:
@@ -262,87 +280,86 @@ def charge_job(job_id: str, user_id: str, provider: str, job_type: str) -> dict[
     Raises ValueError if user does not exist.
     Returns charge record.
     """
-    amount = get_cost(provider, job_type)
-
     with _conn() as c:
-        # Verify user exists and has sufficient balance
-        balance_row = c.execute("SELECT balance_sats FROM user_accounts WHERE user_id = ?", (user_id,)).fetchone()
-        if not balance_row:
+        return reserve_charge(c, job_id, user_id, provider, job_type)
+
+
+def reserve_charge(
+    c: sqlite3.Connection, job_id: str, user_id: str, provider: str, job_type: str,
+    *, token_id: str | None = None,
+) -> dict[str, Any]:
+    """Debit and record a reservation in the caller's job transaction."""
+    amount = get_cost(provider, job_type)
+    now = time.time()
+    debit = c.execute(
+        "UPDATE user_accounts SET balance_sats = balance_sats - ?, updated_at = ? "
+        "WHERE user_id = ? AND balance_sats >= ?",
+        (amount, now, user_id, amount),
+    )
+    # Check revocation while holding the write lock. Any error rolls back the debit.
+    if token_id is not None and not c.execute(
+        "SELECT 1 FROM access_tokens WHERE id = ? AND user_id = ? AND active = 1",
+        (token_id, user_id),
+    ).fetchone():
+        raise TokenValidationError("invalid or inactive access token")
+    if not debit.rowcount:
+        if not c.execute("SELECT 1 FROM user_accounts WHERE user_id = ?", (user_id,)).fetchone():
+            if token_id is not None:
+                raise TokenValidationError("missing billing account")
             raise ValueError(f"User {user_id} not found")
-
-        balance = int(balance_row[0])
-        if balance < amount:
-            raise InsufficientBalanceError(
-                f"insufficient balance: {balance} sats < {amount} sats required"
-            )
-
-        # Create charge record
-        now = time.time()
-        charge_id = secrets.token_hex(8)
-        try:
-            c.execute(
-                """INSERT INTO job_charges
-                   (id, job_id, user_id, provider, job_type, amount_sats, charged_at, status)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')""",
-                (charge_id, job_id, user_id, provider, job_type, amount, now),
-            )
-
-            # Deduct from balance
-            c.execute(
-                "UPDATE user_accounts SET balance_sats = balance_sats - ?, updated_at = ? WHERE user_id = ?",
-                (amount, now, user_id),
-            )
-        except sqlite3.IntegrityError as e:
-            # Handle potential race conditions or duplicate job_ids
-            raise ValueError(f"Failed to charge job {job_id}: {e}")
-
-        return {
-            "charge_id": charge_id,
-            "job_id": job_id,
-            "user_id": user_id,
-            "provider": provider,
-            "job_type": job_type,
-            "amount_sats": amount,
-            "charged_at": now,
-            "status": "pending",
-        }
+        raise JobPaymentRequired(amount)
+    charge_id = secrets.token_hex(8)
+    try:
+        c.execute(
+            """INSERT INTO job_charges
+               (id, job_id, user_id, provider, job_type, amount_sats, charged_at, status)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')""",
+            (charge_id, job_id, user_id, provider, job_type, amount, now),
+        )
+    except sqlite3.IntegrityError as exc:
+        raise ValueError(f"Failed to charge job {job_id}") from exc
+    return {
+        "charge_id": charge_id, "job_id": job_id, "user_id": user_id,
+        "provider": provider, "job_type": job_type, "amount_sats": amount,
+        "charged_at": now, "status": "pending",
+    }
 
 
 def confirm_charge(job_id: str) -> None:
     """Mark charge as confirmed (job completed successfully)."""
-    now = time.time()
     with _conn() as c:
+        settle_charge(c, job_id, success=True)
+
+
+def refund_charge(job_id: str) -> int | None:
+    """Refund a pending charge once. Return None if no refund was due."""
+    with _conn() as c:
+        return settle_charge(c, job_id, success=False)
+
+
+def settle_charge(c: sqlite3.Connection, job_id: str, *, success: bool) -> int | None:
+    """The first terminal transition owns settlement, including concurrent failures."""
+    now = time.time()
+    if success:
         c.execute(
             "UPDATE job_charges SET status = 'confirmed', charged_at = ? WHERE job_id = ? AND status = 'pending'",
             (now, job_id),
         )
-
-
-def refund_charge(job_id: str) -> int | None:
-    """Refund a charge (job failed). Returns refunded amount or None if not found."""
-    with _conn() as c:
-        row = c.execute("SELECT user_id, amount_sats FROM job_charges WHERE job_id = ?", (job_id,)).fetchone()
-
-        if not row:
-            return None
-
-        user_id = row["user_id"]
-        amount = int(row["amount_sats"])
-
-        # Mark charge as refunded
-        c.execute(
-            "UPDATE job_charges SET status = 'refunded' WHERE job_id = ?",
-            (job_id,),
-        )
-
-        # Restore balance
-        now = time.time()
-        c.execute(
-            "UPDATE user_accounts SET balance_sats = balance_sats + ?, updated_at = ? WHERE user_id = ?",
-            (amount, now, user_id),
-        )
-
-        return amount
+        return None
+    changed = c.execute(
+        "UPDATE job_charges SET status = 'refunded' WHERE job_id = ? AND status = 'pending'", (job_id,)
+    )
+    if not changed.rowcount:
+        return None
+    row = c.execute("SELECT user_id, amount_sats FROM job_charges WHERE job_id = ?", (job_id,)).fetchone()
+    amount = int(row["amount_sats"])
+    restored = c.execute(
+        "UPDATE user_accounts SET balance_sats = balance_sats + ?, updated_at = ? WHERE user_id = ?",
+        (amount, now, row["user_id"]),
+    )
+    if not restored.rowcount:
+        raise ValueError("missing refund account")
+    return amount
 
 
 def list_user_charges(user_id: str, limit: int = 50) -> list[dict[str, Any]]:

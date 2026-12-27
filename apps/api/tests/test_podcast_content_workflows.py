@@ -29,6 +29,7 @@ from vozonda_api.podcast_content import (
 )
 from vozonda_api.podcast_content.llm import LLMClient
 from vozonda_api.podcast_content.models import ScriptSegment
+from vozonda_api.podcast_content.scriptwriter import _split_writer_lines
 
 
 def _settings(tmp_path: Path, **overrides):
@@ -315,6 +316,19 @@ async def test_gateway_headers_and_error_body_are_configurable(tmp_path, monkeyp
     assert seen["app"] == "cli"
     assert seen["authorization"] == "Bearer secret-value"
     assert "boom" in str(excinfo.value)
+
+
+def test_writer_wrap_word_boundaries_and_invalid_turns():
+    word = "ب" * 900
+    lines = [{"speaker": "solo", "text": word + " \n  " + "پاسخ‌گویی"}]
+    wrapped = validate_script(_split_writer_lines(lines), ["solo"])
+    assert [segment.text for segment in wrapped] == [word, "پاسخ‌گویی"]
+    with pytest.raises(ValidationError, match="longer than 900"):
+        validate_script(_split_writer_lines([{"speaker": "solo", "text": word + "ب"}]), ["solo"])
+    with pytest.raises(ValidationError, match="unknown speaker"):
+        validate_script(_split_writer_lines(lines), ["a", "b"])
+    with pytest.raises(ValidationError, match="not an object"):
+        validate_script(_split_writer_lines([None]), ["solo"])
 
 
 def test_speaker_ids_are_matched_case_insensitively():

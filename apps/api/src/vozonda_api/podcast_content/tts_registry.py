@@ -25,9 +25,13 @@ from importlib.metadata import PackageNotFoundError, metadata
 from pathlib import Path
 
 from .config import ContentSettings
+from .elevenlabs import configured_renderer as elevenlabs_renderer
 from .errors import AudioError, ProviderError, ProviderUnknown
+from .fish import configured_renderer as fish_renderer
 from .ids import sha256_text
 from .localtext2voice import LocalText2VoiceRenderer
+from .new_cloud_speech import configured_renderer as new_cloud_renderer
+from .speechify import configured_renderer as speechify_renderer
 
 KOKORO_LANGUAGES = frozenset({"en", "es", "fr", "it", "pt", "hi", "ja", "zh"})
 EDGE_LANGUAGES = frozenset(
@@ -141,6 +145,28 @@ def _installed_localtext2voice(provider: TTSProvider, settings: ContentSettings)
     ).available()
 
 
+def _installed_elevenlabs(provider: TTSProvider, settings: ContentSettings) -> bool:
+    return elevenlabs_renderer(settings).available()
+
+
+def _installed_speechify(provider: TTSProvider, settings: ContentSettings) -> bool:
+    return speechify_renderer(settings).available()
+
+
+def _installed_fish(provider: TTSProvider, settings: ContentSettings) -> bool:
+    from ..providers.fish import is_installed
+    return is_installed() and fish_renderer(settings).available()
+
+
+def _installed_new_cloud(provider: TTSProvider, settings: ContentSettings) -> bool:
+    from ..providers import engine_blocked_reason
+
+    try:
+        return not engine_blocked_reason(provider.provider_id) and new_cloud_renderer(provider.provider_id, settings).available()
+    except (AudioError, ValueError, TypeError):
+        return False
+
+
 PROVIDERS: dict[str, TTSProvider] = {
     "piper": TTSProvider(
         provider_id="piper",
@@ -205,6 +231,41 @@ PROVIDERS: dict[str, TTSProvider] = {
         license="MIT host (engine and model licenses vary)",
         permissions=frozenset({"local_network", "http", "disk_read", "disk_write"}),
     ),
+    "elevenlabs": TTSProvider(
+        provider_id="elevenlabs", label="elevenlabs (cloud, Persian voices)",
+        location="cloud", languages=frozenset({"fa", "en"}), multi_speaker=True,
+        requires_key=True, supports_instructions=False, state="external",
+        license="ElevenLabs service terms; commercial rights depend on plan and voice",
+        permissions=frozenset({"network", "api_key"}),
+    ),
+    "speechify": TTSProvider(
+        provider_id="speechify", label="speechify (cloud, native Persian voices)",
+        location="cloud", languages=frozenset({"fa", "en"}), multi_speaker=True,
+        requires_key=True, supports_instructions=False, state="external",
+        license="Speechify service terms (plan and voice dependent)",
+        permissions=frozenset({"network", "api_key"}),
+    ),
+    "fish": TTSProvider(
+        provider_id="fish", label="fish audio (cloud, multilingual)",
+        location="cloud", languages=frozenset({"fa", "en"}), multi_speaker=True,
+        requires_key=True, supports_instructions=False, state="external",
+        license="Fish Audio service and voice-specific terms",
+        permissions=frozenset({"network", "api_key"}),
+    ),
+    "tts_ai": TTSProvider(
+        provider_id="tts_ai", label="tts.ai (cloud, experimental Persian preset)",
+        location="cloud", languages=frozenset({"fa"}), multi_speaker=False,
+        requires_key=True, supports_instructions=False, state="external",
+        license="TTS.ai terms; current Persian Amir preset is non-commercial",
+        permissions=frozenset({"network", "api_key"}), commercial_use=False,
+    ),
+    "camb": TTSProvider(
+        provider_id="camb", label="camb ai (cloud, experimental model-dependent Persian)",
+        location="cloud", languages=frozenset({"fa", "en"}), multi_speaker=True,
+        requires_key=True, supports_instructions=False, state="external",
+        license="CAMB service and voice-specific terms; commercial rights not verified",
+        permissions=frozenset({"network", "api_key"}), commercial_use=False,
+    ),
     "speaches": TTSProvider(
         provider_id="speaches",
         label="speaches (optional OpenAI-compatible server)",
@@ -227,6 +288,11 @@ _INSTALLED: dict[str, Callable[[TTSProvider, ContentSettings], bool]] = {
     "cloud": _installed_http,
     "speaches": _installed_http,
     "localtext2voice": _installed_localtext2voice,
+    "elevenlabs": _installed_elevenlabs,
+    "speechify": _installed_speechify,
+    "fish": _installed_fish,
+    "tts_ai": _installed_new_cloud,
+    "camb": _installed_new_cloud,
 }
 
 
@@ -463,6 +529,14 @@ def create_renderer(provider: TTSProvider, settings: ContentSettings):
         raise ProviderError(f"provider {provider.provider_id} is disabled by CONTENT_DISABLED_TTS_PROVIDERS")
     if registered.unavailable_reason or provider.unavailable_reason:
         raise ProviderError(registered.unavailable_reason or provider.unavailable_reason)
+    if provider.provider_id == "elevenlabs":
+        return elevenlabs_renderer(settings)
+    if provider.provider_id == "speechify":
+        return speechify_renderer(settings)
+    if provider.provider_id == "fish":
+        return fish_renderer(settings)
+    if provider.provider_id in ("tts_ai", "camb"):
+        return new_cloud_renderer(provider.provider_id, settings)
     if provider.provider_id == "piper":
         from .audio import PiperRenderer
 
@@ -530,6 +604,10 @@ def renderer_identity(renderer, speaker: str | None = None) -> str:
         "voice": getattr(renderer, "voice", ""),
         "model": getattr(renderer, "model", ""),
     }
+    # New strict renderers pass language separately from provider controls.
+    # Keep established providers' cache identities unchanged.
+    if getattr(renderer, "name", "") in ("camb", "tts_ai"):
+        identity["language"] = getattr(renderer, "language", "")
     voices = getattr(renderer, "speaker_voices", {})
     configs = getattr(renderer, "speaker_configs", {})
     config = dict(getattr(renderer, "voice_config", {}))

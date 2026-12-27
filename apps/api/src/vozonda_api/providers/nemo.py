@@ -68,8 +68,9 @@ async def render_audio(
 
     # Import Nemo
     try:
-        import torch
-        from nemo.collections.tts.models import FastPitch, HiFiGAN
+        # Optional engine dependencies are not required by registry discovery.
+        import torch  # type: ignore[import-not-found, import-untyped]
+        from nemo.collections.tts.models import FastPitch, HiFiGAN  # type: ignore[import-not-found, import-untyped]
     except ImportError:
         raise RuntimeError("nemo_toolkit not installed. Run: pip install nemo_toolkit")
 
@@ -99,7 +100,7 @@ async def render_audio(
             audio = vocoder.forward(spec)
 
         # Save audio
-        from scipy.io import wavfile
+        from scipy.io import wavfile  # type: ignore[import-not-found, import-untyped]  # Optional audio I/O, no stubs.
 
         audio_np = audio.squeeze().cpu().numpy()
         sample_rate = 22050

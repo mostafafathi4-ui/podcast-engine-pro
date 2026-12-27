@@ -71,11 +71,31 @@ KOKORO_SPEAKERS = [
     {"id": "bm_lewis", "label": "Lewis (m)", "native": "English (GB)"},
 ]
 
-SPEAKER_TABLES = {
+ELEVENLABS_SPEAKERS: list[dict] = [
+    {"id": "Xb7hH8MSUJpSbSDYk0k2", "label": "Alice - Clear Educator (f, free plan)", "native": "English"},
+    {"id": "pqHfZKP75CvOlQylNhV4", "label": "Bill - Balanced Narrator (m, free plan)", "native": "English"},
+    {"id": "JBFqnCBsd6RMkjVDRZzb", "label": "George - Storyteller (m, free plan)", "native": "English", "default": False},
+    {"id": "EXAVITQu4vr4xnSDxMaL", "label": "Sarah - Reassuring (f, free plan)", "native": "English", "default": False},
+    {"id": "PEdcOLzbXYhL8IKOswXB", "label": "Aran - Parsi (m, paid plan)", "native": "Persian", "default": False},
+    {"id": "4D8rX5FMrycxXbF6iW0I", "label": "Connery (m, paid plan)", "native": "Persian", "default": False},
+]
+
+SPEECHIFY_SPEAKERS: list[dict] = [
+    {"id": "taraneh", "label": "Taraneh (f, Persian staff pick 1)", "native": "Persian"},
+    {"id": "sohrab", "label": "Sohrab (m, Persian staff pick 3)", "native": "Persian"},
+    {"id": "rudabeh", "label": "Rudabeh (f, Persian staff pick 2)", "native": "Persian"},
+    {"id": "rob", "label": "Rob (m, English, deep narrator)", "native": "English"},
+    {"id": "john-rhys-davies", "label": "John Rhys-Davies (m, English)", "native": "English"},
+    {"id": "geffen_32", "label": "Geffen (f, English)", "native": "English"},
+]
+
+SPEAKER_TABLES: dict[str, list[dict]] = {
     "qwen_tts": QWEN_SPEAKERS,
     "voxtral": VOXTRAL_SPEAKERS,
     "piper": PIPER_SPEAKERS,
     "kokoro": KOKORO_SPEAKERS,
+    "elevenlabs": ELEVENLABS_SPEAKERS,
+    "speechify": SPEECHIFY_SPEAKERS,
 }
 
 
@@ -256,7 +276,11 @@ def default_cast_for(engine: str) -> dict[str, dict[str, str]]:
         return KOKORO_DEFAULTS
     if engine in ("qwen_tts", ""):
         return DEFAULT_TIMBRE_FOR
-    speakers = speakers_for(engine)
+    catalog = speakers_for(engine)
+    speakers = [s for s in catalog if s.get("default", True)]
+    if catalog and not speakers:
+        # Audition-only catalogs must never inherit another engine's voice IDs.
+        return {}
     if not speakers:
         return DEFAULT_TIMBRE_FOR
 
@@ -281,7 +305,7 @@ def default_cast_for(engine: str) -> dict[str, dict[str, str]]:
     # piper episodes got the German thorsten + kerstin.
     fallback = cast_from(speakers)
     out = {}
-    for lang in DEFAULT_TIMBRE_FOR:
+    for lang in dict.fromkeys((*DEFAULT_TIMBRE_FOR, *_LANG_NAMES)):
         name = _LANG_NAMES.get(lang, "")
         native = [s for s in speakers if name and str(s.get("native") or "").startswith(name)]
         out[lang] = cast_from(native) if native else dict(fallback)
@@ -289,6 +313,6 @@ def default_cast_for(engine: str) -> dict[str, dict[str, str]]:
 
 
 _LANG_NAMES = {
-    "en": "English", "de": "German", "es": "Spanish", "fr": "French", "it": "Italian",
+    "en": "English", "fa": "Persian", "de": "German", "es": "Spanish", "fr": "French", "it": "Italian",
     "pt": "Portuguese", "ru": "Russian", "zh": "Chinese", "ja": "Japanese", "ko": "Korean",
 }

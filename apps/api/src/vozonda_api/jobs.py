@@ -151,8 +151,8 @@ def init_db() -> None:
             pass
 
 
-def _row_to_job(row: sqlite3.Row) -> dict[str, Any]:
-    row = {k: v for k, v in zip(row.keys(), tuple(row))}
+def _row_to_job(db_row: sqlite3.Row) -> dict[str, Any]:
+    row = dict(db_row)
     # executive_summary / key_takeaways are nullable text/json columns
     try:
         kt_raw = row.get("key_takeaways") if "key_takeaways" in row.keys() else None  # noqa: SIM118
@@ -349,13 +349,32 @@ class JobStore:
         callback_url: str | None = None,
         public_base: str | None = None,
         local_only: bool = False,
+        idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         now = time.time()
         with _conn() as c:
+            if idempotency_key:
+                # Recheck under the writer lock in case two API workers raced.
+                c.execute("BEGIN IMMEDIATE")
+                existing = self.get_idempotent_job(idempotency_key)
+                if existing is not None:
+                    return existing
+                c.execute(
+                    "INSERT OR REPLACE INTO idempotency_keys (key, job_id, created_at) VALUES (?, ?, ?)",
+                    (idempotency_key, job_id, now),
+                )
             c.execute(
                 "INSERT INTO jobs (id, url, style, format, tone, language, watchlist_id, hosts, explicit, voice_profile, digest, digest_sources, research_mode, research_sources, state, stages, created_at, updated_at, user_id, access_token_id, provider, show_name, show_author, show_category, show_slug, target_minutes, focus, review_script, combine, callback_url, public_base, local_only) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (job_id, url, style, fmt, tone, language, watchlist_id, int(hosts), int(bool(explicit)), json.dumps(voice) if voice else None, int(bool(digest)), json.dumps(digest_sources) if digest_sources else None, int(bool(research_mode)), json.dumps(research_sources) if research_sources else None, json.dumps(fresh_stages()), now, now, user_id, access_token_id, provider, (show_name or "")[:80], (show_author or "")[:80], (show_category or "")[:60], (show_slug or "")[:80], target_minutes, (focus or "").strip()[:FOCUS_MAX], int(bool(review_script)), int(bool(combine)), callback_url.strip() if callback_url else None, (public_base or "").rstrip("/") if public_base else None, int(bool(local_only))),
             )
+            if access_token_id is not None:
+                from .billing import TokenValidationError, reserve_charge
+
+                if not user_id:
+                    raise TokenValidationError("missing billing account")
+                job_type = "research" if research_mode else "digest" if digest else "standard"
+                charge = reserve_charge(c, job_id, user_id, provider, job_type, token_id=access_token_id)
+                c.execute("UPDATE jobs SET charge_id = ? WHERE id = ?", (charge["charge_id"], job_id))
         return self.get(job_id)
 
     def get(self, job_id: str) -> dict[str, Any]:
@@ -401,6 +420,7 @@ class JobStore:
         callback_url: str | None = None,
         og_image: str | None = None,
         audio_seconds: float | None = None,
+        charge_id: str | None = None,
     ) -> dict[str, Any]:
         job = self.get(job_id)
         if stage and status:
@@ -440,6 +460,9 @@ class JobStore:
         if audio_seconds is not None:
             sets.append("audio_seconds = ?")
             args.append(audio_seconds)
+        if charge_id is not None:
+            sets.append("charge_id = ?")
+            args.append(charge_id)
         if og_image is not None:
             # since 2026-08-25 five callers passed og_image and every call raised a TypeError
             # (logged only): no episode ever stored its cover (coordinator, 2026-10-02)
@@ -483,6 +506,10 @@ class JobStore:
         args.append(job_id)
         with _conn() as c:
             c.execute(f"UPDATE jobs SET {', '.join(sets)} WHERE id = ?", args)
+            if job.get("charge_id") and state in ("done", "failed", "cancelled"):
+                from .billing import settle_charge
+
+                settle_charge(c, job_id, success=state == "done")
         updated = self.get(job_id)
         if state in ("done", "failed"):
             self._schedule_webhook_delivery(updated)
@@ -509,16 +536,7 @@ class JobStore:
             finished["finished_at"] = now
             if job.get("started_at") is not None:
                 finished["duration_ms"] = int((now - job["started_at"]) * 1000)
-        
-        # Refund if billing was charged (DUE-067)
-        if job.get("charge_id") and env("ENABLE_BILLING", "false").lower() == "true":
-            try:
-                from .billing import refund_charge
-                refund_charge(job_id)
-                print(f"Billing: refunded job {job_id} after failure in stage {stage}")
-            except Exception as e:
-                print(f"Billing: refund failed for job {job_id}: {e}")
-        
+
         return self.update(
             job_id,
             state="failed",
@@ -549,6 +567,12 @@ class JobStore:
     def delete(self, job_id: str) -> None:
         """Remove a job row entirely (cancel first if still pending)."""
         with _conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            row = c.execute("SELECT charge_id FROM jobs WHERE id = ?", (job_id,)).fetchone()
+            if row and row["charge_id"]:
+                from .billing import settle_charge
+
+                settle_charge(c, job_id, success=False)
             cur = c.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
             if cur.rowcount == 0:
                 raise KeyError(job_id)
@@ -557,16 +581,7 @@ class JobStore:
         job = self.get(job_id)
         now = time.time()
         started = job.get("started_at")
-        
-        # Confirm charge on successful completion (DUE-067)
-        if job.get("charge_id") and env("ENABLE_BILLING", "false").lower() == "true":
-            try:
-                from .billing import confirm_charge
-                confirm_charge(job_id)
-                print(f"Billing: confirmed charge for completed job {job_id}")
-            except Exception as e:
-                print(f"Billing: charge confirmation failed for job {job_id}: {e}")
-        
+
         return self.update(
             job_id,
             state="done",

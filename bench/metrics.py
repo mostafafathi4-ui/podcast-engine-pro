@@ -19,7 +19,7 @@ def load_yaml(path: Path) -> Any:
     """Load a YAML file."""
     if not path.exists():
         return None
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f)
 
 
@@ -27,7 +27,7 @@ def load_phrases_from_md(path: Path) -> list[str]:
     """Load phrases from a markdown table (backtick- or double-quote-wrapped)."""
     if not path.exists():
         return []
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         content = f.read()
     phrases: list[str] = []
     for line in content.splitlines():
@@ -360,7 +360,7 @@ def compute_whisper_metrics(filepath: str, whisper_py: str | None = None) -> dic
             print(f"whisper failed for {filepath}: {res.stderr.strip()[-400:]}", file=sys.stderr)
             return {}
     try:
-        with open(transcript_path) as f:
+        with open(transcript_path, encoding="utf-8") as f:
             return json.load(f)
     except (OSError, json.JSONDecodeError):
         return {}
@@ -457,7 +457,7 @@ def main() -> None:
             job_path = input_path / "job.json"
             if job_path.exists():
                 try:
-                    with open(job_path) as f:
+                    with open(job_path, encoding="utf-8") as f:
                         job = json.load(f)
                     if job.get("language"):
                         language = job["language"]
@@ -465,7 +465,7 @@ def main() -> None:
                     pass
 
         if script_path.exists():
-            with open(script_path) as f:
+            with open(script_path, encoding="utf-8") as f:
                 turns = json.load(f)
             metrics["script"] = compute_script_metrics(turns, kb_dir, overuse_file, language)
 
@@ -483,8 +483,8 @@ def main() -> None:
                 metrics["wer"] = compute_wer(script_text, transcript_text)
 
         output_path = input_path / "metrics.json"
-        with open(output_path, "w") as f:
-            json.dump(metrics, f, indent=2)
+        with open(output_path, "w", encoding="utf-8") as f:
+            json.dump(metrics, f, indent=2, ensure_ascii=False)
 
     elif input_path.is_file():
         audio_path = input_path
@@ -499,8 +499,8 @@ def main() -> None:
         # to it as <name>.metrics.json. The first version wrote the JSON over
         # the audio file itself and destroyed a NotebookLM reference.
         output_path = input_path.with_name(input_path.name + ".metrics.json")
-        with open(output_path, "w") as f:
-            json.dump(metrics, f, indent=2)
+        with open(output_path, "w", encoding="utf-8") as f:
+            json.dump(metrics, f, indent=2, ensure_ascii=False)
 
     print(json.dumps(metrics, indent=2))
 

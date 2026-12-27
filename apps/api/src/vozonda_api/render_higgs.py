@@ -16,6 +16,15 @@ import os
 import re
 import sys
 from pathlib import Path
+from typing import overload
+
+
+@overload
+def _env(name: str, default: str) -> str: ...
+
+
+@overload
+def _env(name: str, default: None = None) -> str | None: ...
 
 
 def _env(name: str, default: str | None = None) -> str | None:
@@ -124,7 +133,8 @@ def resolve_sample(sample: str, voices_dir: Path | None = None) -> Path:
 
 def _engine_importable() -> bool:
     try:
-        import boson_multimodal  # noqa: F401
+        # Optional engine package is supplied by the Higgs renderer venv.
+        import boson_multimodal  # type: ignore[import-not-found, import-untyped]  # noqa: F401
 
         return True
     except ImportError:
@@ -139,11 +149,12 @@ def main() -> None:
         print("boson_multimodal not importable and VOZONDA_HIGGS_PY missing", file=sys.stderr)
         sys.exit(1)
 
+    # Optional engine/audio packages are supplied by the Higgs renderer venv.
     import numpy as np
-    import soundfile as sf
-    import torch
-    from boson_multimodal.data_types import ChatMLSample, Message
-    from boson_multimodal.serve.serve_engine import HiggsAudioServeEngine
+    import soundfile as sf  # type: ignore[import-not-found, import-untyped]
+    import torch  # type: ignore[import-not-found, import-untyped]
+    from boson_multimodal.data_types import ChatMLSample, Message  # type: ignore[import-not-found, import-untyped]
+    from boson_multimodal.serve.serve_engine import HiggsAudioServeEngine  # type: ignore[import-not-found, import-untyped]
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", required=True)

@@ -1,14 +1,28 @@
+import ipaddress
+import socket
+
 import pytest
 
 
 @pytest.fixture(autouse=True)
 def offline_watchlist_network(monkeypatch):
-    """CRUD must not launch a real immediate feed pull."""
-    from vozonda_api import watchlist_poller
+    """CRUD must not depend on live DNS or launch a real immediate feed pull."""
+    from vozonda_api import fetcher, watchlist_poller
+
+    def resolve(host, port, *args, **kwargs):
+        if host == "example.com":
+            address = "93.184.216.34"
+        else:
+            try:
+                address = str(ipaddress.ip_address(host))
+            except ValueError:
+                raise socket.gaierror("offline test host") from None
+        return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (address, port or 0))]
 
     async def empty_feed(url):
         return ""
 
+    monkeypatch.setattr(fetcher.socket, "getaddrinfo", resolve)
     monkeypatch.setattr(watchlist_poller, "fetch_feed_text", empty_feed)
 
 

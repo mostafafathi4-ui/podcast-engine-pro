@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import numpy as np
-import soundfile as sf
+import soundfile as sf  # type: ignore[import-not-found, import-untyped]  # Optional audio dependency has no stubs.
 
 DEFAULT_DUCK_DB = -12.0
 DEFAULT_INTRO_DUCK_S = 4.0

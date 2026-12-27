@@ -132,7 +132,12 @@ def _public_address(host: str) -> str:
         infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except socket.gaierror:
         raise FetchError(f"cannot resolve host '{host}' (dns)") from None
-    addrs = [info[4][0] for info in infos]
+    addrs: list[str] = []
+    for info in infos:
+        address = info[4][0]
+        if not isinstance(address, str):
+            raise FetchError(f"cannot resolve host '{host}' (unsupported address)")
+        addrs.append(address)
     if not addrs or any(not ipaddress.ip_address(a).is_global for a in addrs):
         raise FetchError(f"refusing to fetch local address '{host}'")
     return addrs[0]
@@ -279,10 +284,9 @@ def _shrink_image(image_bytes: bytes) -> tuple[bytes, str]:
     with Image.open(io.BytesIO(image_bytes)) as im:
         im.load()
         im.thumbnail((IMAGE_MAX_SIDE, IMAGE_MAX_SIDE))
-        if im.mode not in ("RGB", "L"):
-            im = im.convert("RGB")
+        normalized = im if im.mode in ("RGB", "L") else im.convert("RGB")
         out = io.BytesIO()
-        im.save(out, format="JPEG", quality=90)
+        normalized.save(out, format="JPEG", quality=90)
     return out.getvalue(), "image/jpeg"
 
 
@@ -425,23 +429,24 @@ def _parse_vtt(vtt_text: str) -> str:
         elif line == "":
             in_cue = False
     # Deduplicate consecutive identical lines (common in VTT)
-    deduped = []
+    deduped: list[str] = []
     for ln in out:
         if not deduped or deduped[-1] != ln:
             deduped.append(ln)
     return "\n".join(deduped)
 
 
-async def fetch_article(url: str) -> str:
-    """Fetch an article body, Nostr note, or YouTube transcript with retries, type checks and a size cap."""
+async def fetch_article(url: str) -> str | bytes:
+    """Fetch extracted text or raw audio bytes with retries, type checks and a size cap."""
     return (await fetch_document(url))[1]
 
 
-async def fetch_document(url: str) -> tuple[str, str]:
+async def fetch_document(url: str) -> tuple[str, str | bytes]:
     """Like fetch_article, but also say what was found: (kind, content).
 
-    kind is article (HTML), pdf, image or youtube, decided by what the server sent,
+    kind is article (HTML), pdf, image, youtube or audio, decided by what the server sent,
     not by the URL; a source card shows it (VOZONDA-MULTI-SOURCE-TRAY).
+    Content is text except for audio, whose original bytes need transcription.
     """
     url = resolve_nostr_url(url)
     guard_url(url)

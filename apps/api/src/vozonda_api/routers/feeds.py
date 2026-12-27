@@ -297,7 +297,7 @@ def _filter_rows_by_rss(rows: list) -> list:
 def _master_meta(row: dict) -> dict:
     try:
         stages = json.loads(row.get("stages") or "[]")
-        master = next((s for s in stages if s.get("name") == "master"), {})
+        master: dict = next((s for s in stages if s.get("name") == "master"), {})
         return master.get("meta") or {}
     except Exception:
         return {}
@@ -589,7 +589,7 @@ def _render_feed(request: Request, rows: list, *, self_path: str, key: str | Non
     # episode's links stay without it). Deciding by the feed's own show lost the key on private episodes
     # in a master feed whose default show is public.
     valid_key = bool(key) and hmac.compare_digest(str(key).encode(), get_private_feed_key().encode())
-    key_q = f"?key={quote(key)}" if valid_key else ""
+    key_q = f"?key={quote(key)}" if valid_key and key is not None else ""
     is_public = _public_checker()
     items = "".join(_feed_item(dict(r), base, now_rfc, recipients, key_q, is_public) for r in rows)
 

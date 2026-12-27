@@ -70,8 +70,9 @@ def _validate_voice(voice_id: str) -> None:
 def _try_onnx(text: str, voice_id: str, out_path: Path) -> bool:
     """Attempt local ONNX synthesis. Returns True if audio written."""
     try:
-        import kokoro_onnx  # type: ignore[import-not-found]
-        import soundfile as sf  # type: ignore[import-not-found]
+        # Optional engine/audio packages are not required by registry discovery.
+        import kokoro_onnx  # type: ignore[import-not-found, import-untyped]
+        import soundfile as sf  # type: ignore[import-not-found, import-untyped]
     except ImportError:
         return False
     try:

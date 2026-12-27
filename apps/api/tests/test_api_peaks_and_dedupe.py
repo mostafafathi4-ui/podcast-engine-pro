@@ -67,12 +67,16 @@ def test_peaks_put_and_get(tmp_path, monkeypatch):
     peaks = [0.1 * i for i in range(160)]
     # missing before put -> 404
     assert client.get("/audio/test123.peaks.json").status_code == 404
+    miss = client.get("/audio/test123.peaks.json?optional=1")
+    assert miss.status_code == 204 and not miss.content
+    assert miss.headers["cache-control"] == "no-store"
     # put
     res = client.put("/audio/test123.peaks.json", json={"peaks": peaks, "duration": 42.5, "bars": 160})
     assert res.status_code == 200
     assert res.json()["peaks"] == 160
     # get
     res2 = client.get("/audio/test123.peaks.json")
+    assert client.get("/audio/test123.peaks.json?optional=1").json() == res2.json()
     assert res2.status_code == 200
     data = res2.json()
     assert data["peaks"] == peaks

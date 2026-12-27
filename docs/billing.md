@@ -1,12 +1,12 @@
 # Billing & Access Token Gate (DUE-067)
 
-Pay-per-Job model with Access Token gating for Vozonda providers.
+Pay per job using prepaid account balances. This gate covers `POST /jobs`. It does not issue Lightning invoices, redeem L402 proofs or collect external payments.
 
 ## Quick Start
 
 ### Enable Billing
 
-Set environment variable to enable billing system:
+Configure `VOZONDA_TOKEN` privately for operator writes before enabling billing. The operator bearer or authenticated operator session is still required. Never give customers the operator token. A trusted caller must also supply a customer access token for each `POST /jobs`. Clients that do not supply one receive 401 in billing mode. Local single-user operation with billing off does not require a customer token.
 
 ```bash
 export VOZONDA_ENABLE_BILLING=true
@@ -37,15 +37,11 @@ Three new tables in the jobs database:
 
 ### Flow
 
-1. Client creates job with `access_token` in request body
-2. API validates token and extracts user_id
-3. Job pipeline charges user before processing:
-   - Token validated again
-   - Cost calculated (provider + job_type)
-   - Balance checked
-   - Charge record created, balance deducted
-4. On job completion: charge marked "confirmed"
-5. On job failure: charge marked "refunded", balance restored
+1. Send `access_token` in the JSON body. In billing mode `POST /jobs` rejects `token` and `access_token` query parameters with 401, even alongside a valid body. The server checks write authorization and validates the customer token before looking up a previous job.
+2. Scope `Idempotency-Key` to the account. Within 24 hours the same key returns the existing job without a second reservation or render.
+3. Use the configured speech engine at submission time for the rate card (`qwen_tts` uses `qwen`). Research takes precedence over digest, then standard. Prices are nonnegative integer sats. A missing rate uses the built-in rate or 1000 sats for unlisted combinations.
+4. Insert the job, recheck token ownership and activity, debit the balance conditionally, and store the pending reservation and idempotency key in one SQLite transaction. Dispatch only after it commits.
+5. Confirm on completion. Failure, cancellation, interrupted queues and deletion during review release a pending reservation once. Subsequent failures or deletion of completed output do not refund confirmed charges.
 
 ## API Endpoints
 
@@ -119,6 +115,9 @@ Include `access_token` when creating a job:
 
 ```bash
 POST /jobs
+Authorization: Bearer <operator-token>
+Idempotency-Key: example-job-1
+
 {
   "url": "https://example.com/article",
   "style": "balanced",
@@ -148,14 +147,17 @@ Only the token owner or the operator (with `VOZONDA_TOKEN` bearer) can read bill
 ### Invalid Token
 ```json
 {
-  "detail": "invalid or inactive access token: invalid token"
+  "detail": "invalid or inactive access token"
 }
 ```
 **Status:** 401
 
 ### Insufficient Balance
-Job creation fails with error indicating insufficient balance. Charge is NOT created.
-**Status:** During job processing, if balance is insufficient, the job fails and charge is refunded.
+**Status:** 402, `Cache-Control: no-store`. No job, reservation or idempotency key is committed. The amount is the total job price, not the shortfall. A malformed price configuration returns 503.
+
+```json
+{"detail":{"error":"insufficient balance","amount_sats":1000}}
+```
 
 ### Billing Disabled
 All billing endpoints return 503 if `VOZONDA_ENABLE_BILLING` is false.
@@ -165,7 +167,7 @@ All billing endpoints return 503 if `VOZONDA_ENABLE_BILLING` is false.
 ### Qwen Provider
 File: `apps/api/src/vozonda_api/providers/qwen.py`
 
-Validates access token and charges before rendering:
+For standalone calls only, the provider accepts a token and job ID. Do not pass another payment token to a renderer for a job already reserved by `POST /jobs`.
 ```python
 await render_audio(
     script=lines,
@@ -203,6 +205,8 @@ VOZONDA_DB=/path/to/jobs.db
 
 ## Testing
 
+Run `uv run --offline --no-sync --extra tts pytest -q tests/test_billing_gate.py` from `apps/api` for isolated SQLite and API tests. The examples below require a separate test database and operator credentials.
+
 ### Create Test User with Balance
 
 ```python
@@ -213,7 +217,6 @@ user = create_user("test-user", initial_balance_sats=10000)
 
 # Create access token
 token, info = create_access_token("test-user", name="test-token")
-print(f"Token: {token}")
 
 # Check balance
 from vozonda_api.billing import get_user_balance
@@ -225,6 +228,7 @@ print(f"Balance: {balance} sats")
 
 ```bash
 curl -X POST http://127.0.0.1:8787/jobs \
+  -H "Authorization: Bearer <operator-token>" \
   -H "Content-Type: application/json" \
   -d '{
     "url": "https://example.com/article",
@@ -237,7 +241,7 @@ curl -X POST http://127.0.0.1:8787/jobs \
 1. **Tokens stored as hashes**: plaintext tokens never stored in database
 2. **Tokens are single-use on creation**: client must store immediately
 3. **Token validation on every job**: prevents stale tokens
-4. **No plaintext tokens in logs**: authorization header masked
+4. **Log hygiene**: redact authorization headers, query strings and request bodies in upstream logs
 5. **HTTPS recommended**: for production deployment
 
 ## Future Enhancements

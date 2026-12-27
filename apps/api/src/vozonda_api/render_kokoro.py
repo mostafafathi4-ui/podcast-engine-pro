@@ -159,11 +159,12 @@ def main():
     ap.add_argument("--config", required=True)
     args = ap.parse_args()
 
+    # Optional engine/audio packages are supplied by the Kokoro renderer venv.
     import numpy as np
-    import soundfile as sf
+    import soundfile as sf  # type: ignore[import-not-found, import-untyped]
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from kokoro_onnx import Kokoro
+    from kokoro_onnx import Kokoro  # type: ignore[import-not-found, import-untyped]
 
     cfg = json.loads(Path(args.config).read_text())
     segments = cfg["segments"]

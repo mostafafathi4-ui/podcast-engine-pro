@@ -226,6 +226,8 @@ async def _attach_insights(
     body: str,
     style: str = "balanced",
     language: str = "auto",
+    *,
+    digest_bodies: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Extract Blinkist-grade insights with source_quote attribution and persist.
 
@@ -233,10 +235,13 @@ async def _attach_insights(
     Returns the extracted takeaways list (may be empty on error).
     """
     try:
-        from .insights import extract_insights
+        from .insights import digest_insights, extract_insights
         from .script_lint import lint_insights
 
-        exec_summary, exec_quote, tks = await extract_insights(body, style=style, language=language)
+        if digest_bodies is not None:
+            exec_summary, exec_quote, tks = digest_insights(digest_bodies)
+        else:
+            exec_summary, exec_quote, tks = await extract_insights(body, style=style, language=language)
         lint_result = lint_insights(exec_summary, exec_quote, tks, body)
         factuality = float(lint_result.get("factuality_score", 0.0))
         store.update(
@@ -268,6 +273,19 @@ def _finalize_insights_timings(store: JobStore, job_id: str) -> None:
         if not tks or not script_lines:
             return
         n = len(script_lines)
+        chapter_lines: dict[int, int] = {}
+        if job.get("digest") and job.get("chapters"):
+            from bisect import bisect_right
+
+            ends: list[int] = []
+            words = 0
+            for line in script_lines:
+                words += len(line.get("text", "").split())
+                ends.append(words)
+            for chapter in job["chapters"]:
+                offset = chapter.get("word_offset")
+                if isinstance(offset, int) and offset >= 0 and isinstance(chapter.get("index"), int):
+                    chapter_lines[chapter["index"]] = min(n - 1, bisect_right(ends, offset))
         updated: list[dict[str, Any]] = []
         for tk in tks:
             raw_idx = tk.get("section_idx", 0)
@@ -276,7 +294,9 @@ def _finalize_insights_timings(store: JobStore, job_id: str) -> None:
             except Exception:
                 sec = 0
             # clip to script bounds: prefer direct index when valid, else proportional
-            if 0 <= sec < n:
+            if sec in chapter_lines:
+                line_idx = chapter_lines[sec]
+            elif 0 <= sec < n:
                 line_idx = sec
             else:
                 # proportional fallback
@@ -315,7 +335,7 @@ def _discover_links(html: str, seed_url: str) -> list[str]:
     from urllib.parse import urljoin, urlparse
 
     try:
-        from lxml import html as lhtml
+        from lxml import html as lhtml  # type: ignore[import-untyped]  # Optional stubs, installed runtime.
         from lxml_html_clean import Cleaner
     except ImportError:
         return []
@@ -524,6 +544,14 @@ def _guess_text_title(text: str) -> str:
     return first[:120] if len(first) > 3 and not re.match(r"^https?://", first) else ""
 
 
+async def _fetch_text_article(url: str) -> str:
+    """Keep binary audio out of legacy HTML/text extraction paths."""
+    content = await fetch_article(url)
+    if not isinstance(content, str):
+        raise FetchError("source contains audio; add it as an audio source for transcription")
+    return content
+
+
 async def _extract(
     url: str,
     html: str | None = None,
@@ -535,7 +563,7 @@ async def _extract(
     max_chars=None keeps the whole body (a source object keeps all of it; the budget
     is applied when a job uses it)."""
     if html is None:
-        html = await fetch_article(url)
+        html = await _fetch_text_article(url)
     og_image: str | None = None
     og_m = re.search(r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']', html, re.IGNORECASE)
     if not og_m:
@@ -558,7 +586,7 @@ async def _extract(
             title = html.strip()[:120]
     else:
         title = html.strip()[:120]
-    from lxml import html as lhtml
+    from lxml import html as lhtml  # type: ignore[import-untyped]  # Optional stubs, installed runtime.
     from lxml_html_clean import Cleaner
 
     doc = lhtml.fromstring(html)
@@ -607,7 +635,7 @@ async def _extract(
             enrich_sections: list[str] = []
             for link in found_links:
                 try:
-                    sub_html = await fetch_article(link)
+                    sub_html = await _fetch_text_article(link)
                     sub_doc = lhtml.fromstring(sub_html)
                     sub_cleaned = cleaner.clean_html(sub_doc)
                     sub_el = sub_cleaned.xpath("//article") or sub_cleaned.xpath("//main") or [sub_cleaned]
@@ -665,6 +693,7 @@ Source text:
 LANGUAGES = {
     "auto": "Auto (source language)",
     "en": "English",
+    "fa": "Persian",
     "de": "German",
     "es": "Spanish",
     "fr": "French",
@@ -1698,6 +1727,8 @@ async def _script(
                 out = await _repair_src(out, prov, body, n_sources, length_meta)
             if profile is not None:
                 out = await _role_and_rhythm(out, profile, prov, lang_line, language, body, length_meta)
+            if length_meta is not None:
+                length_meta.update(llm_provider=prov["name"], llm_model=prov["model"])
             return out, description
         except Exception as exc:
             errors.append(f"{prov['name']}: {exc}")
@@ -1971,9 +2002,11 @@ async def _voice_local(
     # Resolve language for default timbre selection (DUE-041)
     lang = language if language != "auto" else "en"
     cast = default_cast_for(tts_engine)
-    role_defaults = cast.get(lang) or cast["en"]
+    role_defaults = cast.get(lang) or cast.get("en") or {}
 
     def _role_timbre(role: str, fallback: str = "ryan") -> str:
+        if not cast:
+            return ""  # Audition-only engines require explicit own-provider IDs.
         if isinstance(role_defaults, dict):
             v = role_defaults.get(role)
             return v if isinstance(v, str) else fallback
@@ -2014,7 +2047,7 @@ async def _voice_local(
         voices = assigned
 
     lang_map = {
-        "en": "English", "de": "German", "es": "Spanish", "fr": "French",
+        "en": "English", "fa": "Persian", "de": "German", "es": "Spanish", "fr": "French",
         "it": "Italian", "pt": "Portuguese", "ru": "Russian",
         "zh": "Chinese", "ja": "Japanese", "ko": "Korean",
     }
@@ -2385,7 +2418,7 @@ async def _run_research_job(
 
     fetched_html: str | None = None
     try:
-        fetched_html = await fetch_article(seed_url)
+        fetched_html = await _fetch_text_article(seed_url)
     except FetchError as e:
         yield store.fail(job_id, "fetch", str(e))
         return
@@ -2409,7 +2442,7 @@ async def _run_research_job(
     triaged_urls: list[str] = []
     if candidates:
         try:
-            triaged_urls = await _triage_links(seed_url, candidates, llm_chain, max_results=3)
+            triaged_urls = await _triage_links(seed_url, candidates, llm_chain(), max_results=3)
             store.add_stage_meta(job_id, "triage", triaged=len(triaged_urls))
         except Exception:
             triaged_urls = candidates[:1]
@@ -2438,14 +2471,16 @@ async def _run_research_job(
     sections: list[dict[str, Any]] = []
 
     # Seed section
-    from .fetcher import extract_title
     seed_title = job.get("title") or "Seed page"
     sections.append({"index": 0, "title": seed_title, "url": seed_url, "body": fetched_html[:50000]})
 
     # Sub-source sections
     for i, src in enumerate(sub_sources):
         try:
-            src_title = (await extract_title(src["body"])) if src["body"] else src["url"]
+            if src["body"]:
+                src_title, _, _ = await _extract(src["url"], html=src["body"])
+            else:
+                src_title = src["url"]
         except Exception:
             src_title = src["url"]
         sections.append({"index": i + 1, "title": src_title, "url": src["url"], "body": src["body"][:50000]})
@@ -2625,7 +2660,7 @@ async def _run_digest_inner(
     async def _fetch_one(url: str) -> tuple[str, str | None]:
         """Return (url, html_or_None). None signals fetch failure."""
         try:
-            html = await fetch_article(url)
+            html = await _fetch_text_article(url)
             return url, html
         except FetchError:
             return url, None
@@ -2667,11 +2702,11 @@ async def _run_digest_inner(
             # Text source: use content directly, no HTTP fetch
             raw_text = _text_content(src)
             # Extract title from first line or default to "Notes"
-            lines = raw_text.splitlines()
-            first_line = lines[0].strip()[:120] if lines else ""
+            source_lines = raw_text.splitlines()
+            first_line = source_lines[0].strip()[:120] if source_lines else ""
             title = first_line if first_line else "Notes"
-            if len(lines) > 1:
-                body = "\n".join(lines[1:]).strip()
+            if len(source_lines) > 1:
+                body = "\n".join(source_lines[1:]).strip()
             else:
                 body = raw_text
             sections.append(
@@ -2855,8 +2890,8 @@ async def _run_digest_inner(
 
     # DUE-077: extract insights from combined digest bodies
     try:
-        combined_body = "\n\n".join(s.get("body", "") for s in sections)
-        await _attach_insights(store, job_id, combined_body, style=job.get("style") or "balanced", language=output_lang)
+        bodies = [s.get("body", "") for s in sections]
+        await _attach_insights(store, job_id, "\n\n".join(bodies), digest_bodies=bodies)
     except Exception:
         logger.warning("digest insights attach failed for job %s", job_id, exc_info=True)
 
@@ -2989,35 +3024,13 @@ async def _run_job_inner(store: JobStore, job_id: str, job: dict[str, Any]) -> A
 
     from .doctor import blocking_problem
 
-    # Billing support (DUE-067): charge user if access token provided
-    user_id = job.get("user_id")
-    provider = job.get("provider", "qwen")
-    job_type = "digest" if job.get("digest") else "standard"
-    charge_id = None
-
-    if user_id and env("ENABLE_BILLING", "false").lower() == "true":
-        try:
-            from .billing import charge_job
-
-            charge = charge_job(job_id, user_id, provider, job_type)
-            charge_id = charge["charge_id"]
-            store.update(job_id, charge_id=charge_id)
-            print(f"Billing: charged {charge['amount_sats']} sats for job {job_id}")
-        except Exception as e:
-            yield store.fail(job_id, "fetch", f"billing error: {e}")
-            return
+    # The queue row and reservation commit together. Never debit a second time here.
+    if job.get("user_id") and not job.get("charge_id") and env("ENABLE_BILLING", "false").strip().lower() == "true":
+        yield store.fail(job_id, "fetch", "billing reservation missing")
+        return
 
     problem = await asyncio.to_thread(blocking_problem)
     if problem:
-        # Refund if billing was charged
-        if charge_id:
-            try:
-                from .billing import refund_charge
-
-                refund_charge(job_id)
-                print(f"Billing: refunded job {job_id}")
-            except Exception:
-                logger.exception("billing refund failed for job %s", job_id)
         yield store.fail(job_id, "fetch", problem)
         return
 
@@ -3057,7 +3070,7 @@ async def _run_job_inner(store: JobStore, job_id: str, job: dict[str, Any]) -> A
             # bare domain like example.com/x: user meant a link
             fetch_url = f"https://{fetch_url}"
         try:
-            fetched_html = await fetch_article(fetch_url)
+            fetched_html = await _fetch_text_article(fetch_url)
         except FetchError as e:
             yield store.fail(job_id, "fetch", str(e))
             return
@@ -3384,8 +3397,10 @@ async def _run_from_body(
 
     from .script_lint import lint_script
 
-    llm_prov = job.get("provider") or "qwen"
-    llm_model = "qwen3.6-35b" if llm_prov == "qwen" else ("mistral-small-4" if llm_prov == "mistral" else llm_prov)
+    # Record the successful writer, not a legacy default or current settings.
+    # Uninstrumented paths must not claim a model they did not verify.
+    llm_prov = length_meta.get("llm_provider", "unrecorded")
+    llm_model = length_meta.get("llm_model", "unrecorded")
     try:
         store.add_stage_meta(job_id, "script", lint=lint_script(lines), llm_provider=llm_prov, llm_model=llm_model)
     except Exception:

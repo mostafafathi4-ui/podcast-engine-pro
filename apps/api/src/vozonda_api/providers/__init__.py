@@ -17,6 +17,21 @@ from ..envfile import load_env_file
 
 logger = logging.getLogger(__name__)
 
+
+def speech_service(provider_id: str, operation: str, *args):
+    """Dispatch optional speech services through the existing plugin registry."""
+    from ..plugins import registry
+
+    tts_engines()
+    if not registry.has(provider_id) or not registry.is_enabled(provider_id):
+        raise ValueError("speech provider is unavailable")
+    if operation not in ("catalog", "create_dictation_session"):
+        raise ValueError("unknown speech operation")
+    handler = getattr(registry.get(provider_id), operation, None)
+    if handler is None:
+        raise ValueError("speech provider does not support this operation")
+    return handler(*args)
+
 load_env_file()
 
 _DEFAULT_RENDERER = Path(__file__).resolve().parent.parent / "render_vozonda.py"
@@ -144,6 +159,40 @@ def nim_api_key() -> str:
         return ""
 
 
+def custom_api_key() -> str:
+    """Resolve a configured server-side credential without copying it to settings."""
+    key_env = _setting("llm.api_key_env") or env("LLM_API_KEY_ENV", "").strip()
+    # An explicitly named but missing credential must not silently use another.
+    if key_env:
+        return os.environ.get(key_env, "").strip()
+    return _setting("llm.api_key")
+
+
+def project_writer() -> dict:
+    """Primary project writer for content JSON tasks. Never switch providers here.
+
+    The content client implements the OpenAI HTTP protocol, not Anthropic or
+    CLI protocols. Configuration errors stop before any billable request.
+    LOCAL_ONLY is honored by llm_chain, both on snapshot and on dispatch.
+    """
+    from .script import is_anthropic_base
+
+    chain = llm_chain()
+    if not chain:
+        raise ValueError("project writer is unavailable or blocked by local-only privacy")
+    writer = chain[0]
+    if (not str(writer.get("base", "")).startswith(("https://", "http://"))
+            or is_anthropic_base(writer["base"])):
+        raise ValueError("shared content writer requires an OpenAI-compatible HTTP endpoint")
+    if not writer.get("model"):
+        raise ValueError("project writer model is not configured")
+    if (writer.get("name") == "custom"
+            and (_setting("llm.api_key_env") or env("LLM_API_KEY_ENV", "").strip())
+            and not writer.get("key")):
+        raise ValueError("project writer credential environment variable is empty")
+    return writer
+
+
 def _engine_chain(engine: str) -> list[dict]:
     """Providers for one llm.engine value, in the order they are tried."""
     if engine in ("local", "qwen_vllm"):
@@ -169,7 +218,7 @@ def _engine_chain(engine: str) -> list[dict]:
     if engine == "custom":
         base = _setting("llm.custom_base") or LLM_BASE
         model = _setting("llm.custom_model") or LLM_MODEL
-        return [{"name": "custom", "base": base, "model": model, "key": _setting("llm.api_key")}]
+        return [{"name": "custom", "base": base, "model": model, "key": custom_api_key()}]
     return []
 
 
@@ -218,12 +267,18 @@ async def probe(name: str) -> bool:
 
 async def _probe_uncached(name: str) -> bool:
     if name == "script_llm":
-        try:
-            async with httpx.AsyncClient(timeout=3) as c:
-                r = await c.get(f"{LLM_BASE}/models")
-                return r.status_code == 200 or bool(llm_fallbacks())
-        except Exception:
-            return bool(llm_fallbacks())
+        for writer in llm_chain():
+            if writer.get("base") == OPENCODE_BASE:
+                return bool(opencode_bin())
+            try:
+                headers = {"Authorization": f"Bearer {writer['key']}"} if writer.get("key") else {}
+                async with httpx.AsyncClient(timeout=3) as c:
+                    r = await c.get(f"{writer['base'].rstrip('/')}/models", headers=headers)
+                if r.status_code == 200 and any(m.get("id") == writer["model"] for m in r.json().get("data", [])):
+                    return True
+            except Exception:
+                logger.debug("configured writer catalog probe failed", exc_info=True)
+        return False
     if name == "qwen3_tts":
         local_ok = Path(TTS_SCRIPT).exists() and Path(TTS_PY).exists()
         if local_ok:
@@ -379,7 +434,7 @@ def _location(meta: object) -> str:
     """'cloud' when the engine sends text over the network (voxtral), else 'local'."""
     from ..plugins.types import Permission
 
-    perms = getattr(meta, "permissions", frozenset()) or frozenset()
+    perms: frozenset[Permission] = getattr(meta, "permissions", frozenset()) or frozenset()
     return "cloud" if Permission.NETWORK in perms else "local"
 
 
@@ -488,6 +543,16 @@ def get_provider_capabilities(engine_id: EngineId | str | None) -> dict[str, boo
             "supports_emotion_instructions": True,
             "supports_paralinguistic_tags": False,
         }
+    # Plugin-only engines declare their capabilities on META, not a second
+    # hardcoded list. Keep the legacy entries unchanged for existing engines.
+    if engine_id not in PROVIDER_CAPABILITIES:
+        meta = tts_engines().get(engine_id)
+        if meta is not None:
+            return {
+                key: bool(getattr(meta, key, False)) for key in (
+                    "supports_instructions", "supports_emotion_instructions", "supports_paralinguistic_tags",
+                )
+            }
     return PROVIDER_CAPABILITIES.get(
         engine_id,
         {

@@ -8,6 +8,7 @@ the mode's versioned prompt and must pass the same validation.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 
 from .config import ContentSettings
@@ -18,6 +19,47 @@ from .models import CoverageItem, EpisodePlan, ScriptSegment
 from .prompts import episode_prompt, system_prompt
 
 _MAX_LINE_CHARS = 900
+
+
+def _repeating_turn(text: str) -> bool:
+    """Detect a long generation loop, allowing refrains and repeated short phrases."""
+    words = text.split()
+    if len(words) < 200:
+        return False
+    # Only reject if over 90% of the overlapping 12-word passages are duplicates.
+    count = len(words) - 11
+    seen: set[tuple[str, ...]] = set()
+    for i in range(count):
+        seen.add(tuple(words[i:i + 12]))
+        if len(seen) * 10 >= count:
+            return False
+    return True
+
+
+def _split_writer_lines(lines: list[dict]) -> list[dict]:
+    """Wrap long writer turns before strict validation, never splitting a word."""
+    result: list[dict] = []
+    for index, line in enumerate(lines):
+        text = line.get("text") if isinstance(line, dict) else None
+        if not isinstance(text, str) or len(text) <= _MAX_LINE_CHARS:
+            result.append(line)
+            continue
+        text = text.strip()
+        if _repeating_turn(text):
+            raise ValidationError(f"script line {index} contains excessive repetition")
+        start = 0
+        while len(text) - start > _MAX_LINE_CHARS:
+            window = text[start:start + _MAX_LINE_CHARS + 1]
+            breaks = list(re.finditer(r"\s+", window))
+            if not breaks:
+                break  # Leave an indivisible token for validate_script to reject.
+            cut = next((m for m in reversed(breaks) if window[m.start() - 1] in ".!?؟…"), breaks[-1])
+            result.append({**line, "text": window[:cut.start()], "pause_ms": 0})
+            start += cut.end()
+            while start < len(text) and text[start].isspace():
+                start += 1
+        result.append({**line, "text": text[start:]})
+    return result
 
 
 def validate_script(lines: list[dict], allowed_speakers: list[str]) -> list[ScriptSegment]:
@@ -143,7 +185,7 @@ async def write_episode(
         fallback=lambda: {"lines": simulated_episode_lines(plan, items, settings)},
         validate=_validate_lines,
     )
-    lines = raw["lines"]
+    lines = raw["lines"] if llm.simulated else _split_writer_lines(raw["lines"])
     segments = validate_script(lines, speakers)
     for segment in segments:
         segment.episode_id = plan.episode_id
