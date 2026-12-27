@@ -16,6 +16,8 @@ test-results/
 .ruff_cache/
 .mypy_cache/
 .env
+.env.local
+.env.*.local
 *.env
 .aider*
 

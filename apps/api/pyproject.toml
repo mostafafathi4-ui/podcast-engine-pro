@@ -25,6 +25,11 @@ dependencies = [
     "lxml_html_clean>=0.4",
     "coincurve>=21.0.0",
     "pillow>=10",
+    # Streaming dictation; TTS renderers use the standard library.
+    "msgpack>=1.1",
+    "websockets>=14.0",
+    # zoneinfo has no system tz database on Windows
+    "tzdata>=2024.1; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
@@ -72,6 +77,10 @@ dev = [
     "pytest-asyncio>=0.24.0",
     "pytest-xdist>=3.5.0",
     "ruff>=0.16.4",
+    # the suite imports these directly; without them whole modules error out
+    "mcp>=1.9",
+    "numpy>=1.26",
+    "soundfile>=0.12",
 ]
 
 [tool.hatch.build.targets.wheel]
