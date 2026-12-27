@@ -14,11 +14,12 @@ Renders:
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
+
 from PIL import Image
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -35,12 +36,16 @@ def _find_chrome() -> str:
         p = shutil.which(cmd)
         if p:
             return p
+    playwright = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "ms-playwright"
+    installed = sorted(playwright.glob("chromium-*/chrome-win64/chrome.exe"), reverse=True)
+    if installed:
+        return str(installed[0])
     raise RuntimeError("No headless chrome/chromium found to render SVGs")
 
 
 def render_html_to_png(html_content: str, width: int, height: int, dest_path: Path, chrome_bin: str) -> None:
     """Render an HTML string to a screenshot of exactly width x height."""
-    with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False) as f:
+    with tempfile.NamedTemporaryFile("w", suffix=".html", encoding="utf-8", delete=False) as f:
         f.write(html_content)
         f.flush()
         temp_html = Path(f.name)
@@ -51,18 +56,19 @@ def render_html_to_png(html_content: str, width: int, height: int, dest_path: Pa
             chrome_bin,
             "--headless",
             "--disable-gpu",
+            "--disable-background-networking",
+            "--no-first-run",
             "--hide-scrollbars",
             f"--window-size={width},{height}",
             f"--screenshot={temp_png}",
-            f"file://{temp_html.resolve()}",
+            temp_html.resolve().as_uri(),
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        subprocess.run(cmd, capture_output=True, check=True, timeout=60)
         # Load and normalize with Pillow to ensure deterministic compression & exact dimensions
-        im = Image.open(temp_png)
-        if im.size != (width, height):
-            im = im.resize((width, height), Image.Resampling.LANCZOS)
         dest_path.parent.mkdir(parents=True, exist_ok=True)
-        im.save(dest_path, "PNG")
+        with Image.open(temp_png) as im:
+            output = im if im.size == (width, height) else im.resize((width, height), Image.Resampling.LANCZOS)
+            output.save(dest_path, "PNG")
     finally:
         temp_html.unlink(missing_ok=True)
         temp_png.unlink(missing_ok=True)
@@ -70,21 +76,21 @@ def render_html_to_png(html_content: str, width: int, height: int, dest_path: Pa
 
 def generate_favicon(dest: Path) -> None:
     """Create favicon.svg with a prefers-color-scheme switch."""
-    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Vozonda">
+    svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Vozonda">
 <title>Vozonda</title>
 <style>
-  :root {{
+  :root {
     --bubble: #1a1815;
     --bar: #faf6ef;
-  }}
-  @media (prefers-color-scheme: dark) {{
-    :root {{
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
       --bubble: #ede8dd;
       --bar: #1f1d14;
-    }}
-  }}
-  .bubble {{ fill: var(--bubble); }}
-  .bar {{ fill: var(--bar); }}
+    }
+  }
+  .bubble { fill: var(--bubble); }
+  .bar { fill: var(--bar); }
 </style>
 <path class="bubble" d="M6 6H58V48H27L14 59V48H6Z"/>
 <rect class="bar" x="13.5" y="22" width="4" height="10"/>
@@ -99,19 +105,19 @@ def generate_favicon(dest: Path) -> None:
     dest.write_text(svg, encoding="utf-8")
 
 
-def generate_all() -> None:
+def generate_all(output_dir: Path = PUBLIC) -> None:
     chrome = _find_chrome()
-    PUBLIC.mkdir(parents=True, exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     # 1. Copy mark SVGs for web header
-    shutil.copyfile(BRAND / "vozonda-mark.svg", PUBLIC / "vozonda-mark.svg")
-    shutil.copyfile(BRAND / "vozonda-mark-dark.svg", PUBLIC / "vozonda-mark-dark.svg")
+    shutil.copyfile(BRAND / "vozonda-mark.svg", output_dir / "vozonda-mark.svg")
+    shutil.copyfile(BRAND / "vozonda-mark-dark.svg", output_dir / "vozonda-mark-dark.svg")
 
     # 2. favicon.svg with prefers-color-scheme
-    generate_favicon(PUBLIC / "favicon.svg")
+    generate_favicon(output_dir / "favicon.svg")
 
-    icon_svg_url = f"file://{(BRAND / 'vozonda-icon.svg').resolve()}"
-    lockup_svg_url = f"file://{(BRAND / 'vozonda-lockup.svg').resolve()}"
+    icon_svg_url = (BRAND / "vozonda-icon.svg").resolve().as_uri()
+    lockup_svg_url = (BRAND / "vozonda-lockup.svg").resolve().as_uri()
 
     # 3. Simple square icons (transparent or native SVG aspect)
     for name, size in (
@@ -128,7 +134,7 @@ def generate_all() -> None:
 </style></head>
 <body><img src="{icon_svg_url}"></body>
 </html>"""
-        render_html_to_png(html, size, size, PUBLIC / name, chrome)
+        render_html_to_png(html, size, size, output_dir / name, chrome)
 
     # 4. apple-touch-icon.png (180x180 on paper background)
     apple_html = f"""<!doctype html>
@@ -140,7 +146,7 @@ def generate_all() -> None:
 </style></head>
 <body><img src="{icon_svg_url}"></body>
 </html>"""
-    render_html_to_png(apple_html, 180, 180, PUBLIC / "apple-touch-icon.png", chrome)
+    render_html_to_png(apple_html, 180, 180, output_dir / "apple-touch-icon.png", chrome)
 
     # 5. icon-maskable-512.png (512x512 on paper background, safe zone center 80%)
     maskable_html = f"""<!doctype html>
@@ -152,16 +158,16 @@ def generate_all() -> None:
 </style></head>
 <body><img src="{icon_svg_url}"></body>
 </html>"""
-    render_html_to_png(maskable_html, 512, 512, PUBLIC / "icon-maskable-512.png", chrome)
+    render_html_to_png(maskable_html, 512, 512, output_dir / "icon-maskable-512.png", chrome)
 
     # 6. og-default.png (1200x630, lockup on paper with tagline)
-    font_file = (PUBLIC / "fonts" / "source-serif-4-latin-wght-normal.woff2").resolve()
+    font_file = (PUBLIC / "fonts" / "source-serif-4-latin-wght-normal.woff2").resolve().as_uri()
     og_html = f"""<!doctype html>
 <html>
 <head><meta charset="utf-8"><style>
   @font-face {{
     font-family: 'Source Serif 4';
-    src: url('file://{font_file}') format('woff2');
+    src: url('{font_file}') format('woff2');
   }}
   * {{ margin:0; padding:0; box-sizing:border-box; }}
   html, body {{
@@ -188,7 +194,7 @@ def generate_all() -> None:
   <div class="tagline">{TAGLINE}</div>
 </body>
 </html>"""
-    render_html_to_png(og_html, 1200, 630, PUBLIC / "og-default.png", chrome)
+    render_html_to_png(og_html, 1200, 630, output_dir / "og-default.png", chrome)
 
     # 7. github-social.png (1280x640, lockup on paper with tagline)
     github_html = f"""<!doctype html>
@@ -196,7 +202,7 @@ def generate_all() -> None:
 <head><meta charset="utf-8"><style>
   @font-face {{
     font-family: 'Source Serif 4';
-    src: url('file://{font_file}') format('woff2');
+    src: url('{font_file}') format('woff2');
   }}
   * {{ margin:0; padding:0; box-sizing:border-box; }}
   html, body {{
@@ -223,7 +229,7 @@ def generate_all() -> None:
   <div class="tagline">{TAGLINE}</div>
 </body>
 </html>"""
-    render_html_to_png(github_html, 1280, 640, PUBLIC / "github-social.png", chrome)
+    render_html_to_png(github_html, 1280, 640, output_dir / "github-social.png", chrome)
 
 
 if __name__ == "__main__":

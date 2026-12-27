@@ -14,6 +14,9 @@
 
 set -euo pipefail
 
+# Windows callers can pass the interpreter running the tests instead of a Store stub.
+PYTHON="${PYTHON:-python3}"
+
 SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SELF_DIR/.." && pwd)"
 TARGET="${1:?Usage: scripts/export_public.sh <target-dir>}"
@@ -36,12 +39,12 @@ git -C "$TMP" add -A
 git -C "$TMP" -c gc.auto=0 commit -q --allow-empty -m "public export"
 
 # ── 4. public scan ──────────────────────────────────────────────────
-if python3 "$SELF_DIR/public_scan.py" --repo "$TMP" \
+if "$PYTHON" "$SELF_DIR/public_scan.py" --repo "$TMP" \
     --allowlist "$SELF_DIR/public_scan.allow"; then
   : # scan passed
 else
   echo "public_scan found issues in the export – aborting" >&2
-  python3 "$SELF_DIR/public_scan.py" --repo "$TMP" \
+  "$PYTHON" "$SELF_DIR/public_scan.py" --repo "$TMP" \
       --allowlist "$SELF_DIR/public_scan.allow" --json 2>/dev/null || true
   exit 1
 fi

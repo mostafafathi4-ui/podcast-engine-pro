@@ -9,7 +9,7 @@ Ensures:
 from __future__ import annotations
 
 import json
-import shutil
+import runpy
 import subprocess
 from pathlib import Path
 
@@ -59,17 +59,14 @@ def test_manifest_names_brand_icons():
     assert any("maskable" in i.get("purpose", "") for i in icons), "Missing maskable icon in manifest"
 
 
-def _chrome_cannot_start() -> str | None:
+def _chrome_cannot_start(chrome: str) -> str | None:
     """Why headless Chrome cannot run here, or None. The generator renders with it; where it
     cannot start at all (no Chrome, or a sandbox without AF_UNIX sockets such as the agent
     fleet's gate) the determinism check cannot run. A generator that fails while Chrome works
     still fails the test."""
-    chrome = next((shutil.which(c) for c in ("google-chrome-stable", "google-chrome", "chromium")
-                   if shutil.which(c)), None)
-    if chrome is None:
-        return "no headless Chrome/Chromium installed"
     try:
-        probe = subprocess.run([chrome, "--headless", "--disable-gpu", "--dump-dom", "about:blank"],
+        probe = subprocess.run([chrome, "--headless", "--disable-gpu", "--disable-background-networking",
+                                "--no-first-run", "--dump-dom", "about:blank"],
                                capture_output=True, text=True, timeout=60, check=False)
     except (OSError, subprocess.TimeoutExpired) as e:
         return f"headless Chrome does not start: {e}"
@@ -79,29 +76,20 @@ def _chrome_cannot_start() -> str | None:
     return None
 
 
-def test_generator_deterministic():
-    why = _chrome_cannot_start()
+def test_generator_deterministic(tmp_path):
+    generator = runpy.run_path(str(REPO_ROOT / "scripts" / "gen_brand_assets.py"))
+    try:
+        chrome = generator["_find_chrome"]()
+    except RuntimeError as exc:
+        pytest.skip(str(exc))
+    why = _chrome_cannot_start(chrome)
     if why:
         pytest.skip(why)
-    # Read existing bytes of icon-192.png
-    target = PUBLIC / "icon-192.png"
-    assert target.exists()
-    first_bytes = target.read_bytes()
-
-    # Re-run generator
-    gen_script = REPO_ROOT / "scripts" / "gen_brand_assets.py"
-    res = subprocess.run([sys_python(), str(gen_script)], capture_output=True, text=True)
-    assert res.returncode == 0, f"Generator failed:\n{res.stderr}\n{res.stdout}"
-
-    second_bytes = target.read_bytes()
-    # Either bytes match or pixels match
-    if first_bytes == second_bytes:
-        assert True
-    else:
-        with Image.open(target) as im2, Image.open(PUBLIC / "icon-192.png") as im1:
-            assert list(im1.getdata()) == list(im2.getdata())
-
-
-def sys_python() -> str:
-    import sys
-    return sys.executable
+    first, second = tmp_path / "first", tmp_path / "second"
+    generator["generate_all"](first)
+    generator["generate_all"](second)
+    for name, expected in EXPECTED_SIZES.items():
+        with Image.open(first / name) as a, Image.open(second / name) as b:
+            assert a.size == b.size == expected, name
+            assert a.convert("RGB").getcolors(maxcolors=1) is None, f"Blank image: {name}"
+            assert a.convert("RGBA").tobytes() == b.convert("RGBA").tobytes(), name

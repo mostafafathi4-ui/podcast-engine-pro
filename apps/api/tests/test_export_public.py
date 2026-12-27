@@ -1,9 +1,10 @@
 """Tests for export_public.sh"""
 
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
-
 
 SCRIPT_DIR = Path(__file__).resolve().parent.parent.parent.parent / "scripts"
 EXPORT_SCRIPT = SCRIPT_DIR / "export_public.sh"
@@ -12,12 +13,24 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 
 def _run_export(target: Path) -> subprocess.CompletedProcess[str]:
     """Run export_public.sh into the given target directory."""
+    # Windows cannot execute a .sh file directly; run it through bash.
+    argv = [str(EXPORT_SCRIPT), str(target)]
+    if sys.platform == "win32":
+        git = shutil.which("git")
+        git_bash = Path(git).resolve().parents[1] / "bin" / "bash.exe" if git else None
+        bash = str(git_bash) if git_bash and git_bash.is_file() else shutil.which("bash")
+        if not bash:
+            raise RuntimeError("bash is needed to run export_public.sh on Windows")
+        argv = [bash, *argv]
+    # the script calls python3; point it at the interpreter running the tests
+    env = {**os.environ, "PYTHON": sys.executable}
     return subprocess.run(
-        [str(EXPORT_SCRIPT), str(target)],
+        argv,
         capture_output=True,
         text=True,
         cwd=str(REPO_ROOT),
         check=False,
+        env=env,
     )
 
 
