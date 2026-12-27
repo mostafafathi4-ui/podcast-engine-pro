@@ -1,9 +1,9 @@
 # Quickstart: From Zero to Your First Episode in 10 Minutes
 
-Vozonda turns web articles, newsletters, and documents into multi-voice podcast
+پادکست سازیتو turns web articles, newsletters, and documents into multi-voice podcast
 episodes published directly to your personal RSS feed.
 
-By default, Vozonda runs entirely on your CPU using Kokoro TTS, with Piper as
+By default, پادکست سازیتو runs entirely on your CPU using Kokoro TTS, with Piper as
 the fallback for German and other languages Kokoro lacks (no NVIDIA GPU or
 CUDA required). You only need Docker and an LLM endpoint (local Ollama or any
 OpenAI-compatible cloud API).
@@ -49,7 +49,7 @@ If you prefer building locally from source, use `docker compose up -d --build`.
 > is already in use on your machine, edit `.env` before running `docker compose up -d`
 > and change `VOZONDA_PORT` and `VOZONDA_WEB_PORT` to unused values (e.g. 9787 and 5173).
 
-Both ports are published on `127.0.0.1` only, so Vozonda is reachable from this
+Both ports are published on `127.0.0.1` only, so پادکست سازیتو is reachable from this
 machine and nobody else on your network. That is also why the web UI works without
 a password. To reach it from other devices, publish the ports on another address in
 `docker-compose.yml`, remove `VOZONDA_PUBLISHED_ON=loopback` and set `VOZONDA_TOKEN`

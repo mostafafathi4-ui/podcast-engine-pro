@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- brand: use «پادکست سازیتو» and the Persian microphone mark in the app, install icons, social previews, shared pages and feed defaults.
+
 ### Added
 
 - web: Persian right-to-left creation, review, player, management, settings and help screens with keyboard and browser audits.

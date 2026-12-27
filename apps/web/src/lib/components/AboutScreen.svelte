@@ -61,7 +61,7 @@
   <nav class="sticky-nav" aria-label="دسترسی سریع">
     <div class="sticky-nav-inner">
       <div class="sticky-breadcrumb mono">
-        <span class="sticky-app">وزوندا</span>
+        <span class="sticky-app">پادکست سازیتو</span>
         <span class="sticky-sep">/</span>
         <span class="sticky-cur">حدود</span>
         <span class="sticky-sep">/</span>
@@ -95,7 +95,7 @@
     </section>
 
     <section id="rooms" class="about-sec">
-      <h2>بخش‌های وزوندا</h2>
+      <h2>بخش‌های پادکست سازیتو</h2>
 
       <p><a class="nav-link" href="/">صفحهٔ ساخت</a> برای افزودن منبع، انتخاب سبک و ساخت پادکست است.</p>
 

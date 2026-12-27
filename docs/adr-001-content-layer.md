@@ -5,7 +5,7 @@ Status: accepted. Date: 2026-12-14.
 ## Context
 
 The roadmap asks for two content modes, Full Content and Book Adaptation, on
-top of the existing Vozonda core. The core already has a job store, a pipeline,
+top of the existing پادکست سازیتو core. The core already has a job store, a pipeline,
 a script contract, TTS renderers, an HTTP API and a web UI. A separate service
 or a second job store would duplicate all of it and split the state.
 

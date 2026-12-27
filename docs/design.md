@@ -136,7 +136,7 @@ Header (single source of truth in App.svelte):
   in child components (AboutScreen, LibraryScreen, FaqScreen, WatchlistScreen)
 - Branding: `// vozonda` as `<a href="/">` link (mono, green-text, no underline)
 - Every screen has exactly ONE `<h1>`, never h2 for page titles
-- Compose: h1 = "Turn sources into your podcast" (no full stop, centred like its lede) + lede "Vozonda reads them, voices make waves, you listen." (voices = voz, waves = onda: the lede spells the name; operator, 2026-10-03)
+- Compose: centred h1 «از منابع خود پادکست بسازید» and lede «لینک، متن یا فایل بدهید و نتیجه را بشنوید.»
 - Other screens: h1 = "// {screen-name}" (library, faq, watchlist, listen, about)
 - `.kicker` class for branding link: color `--kicker-color`, mono font, no decoration
 - `.kicker:hover`: underline
@@ -586,11 +586,12 @@ Rules:
   and RSS marks exactly the loud items as explicit.
 - The settings modal dies. Its content lives on inside the panel.
 
-## Brand (2026-10-03)
+## Brand
 
-Logo, icon and rules live in `brand/` (see `brand/README.md`): a square speech bubble holding
-the player's waveform, four bars played (green), three to come. Outline mark from 24 px,
-solid icon below. Colours are the tokens above; the wordmark is Source Serif 4 at 640.
+Logo, icon and rules live in `brand/` (see `brand/README.md`). The microphone holds a play
+cutout above three dots from the Persian letter پ. Pair the ink and green mark with
+«پادکست سازیتو» in `--font-persian` at weight 700. Keep the name on one line and wrap
+the header actions below it on narrow screens. The small favicon uses a single green ink.
 Every new UI uses the tokens (`--font-mono`, `--ui-size`, `--danger`, ...), never raw px font
 sizes or invented variable names: the source tray shipped `var(--mono)` and 11px help texts
 that broke the look in dark mode.

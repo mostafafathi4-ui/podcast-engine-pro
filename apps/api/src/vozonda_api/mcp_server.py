@@ -1,4 +1,4 @@
-"""Thin MCP adapter over the Vozonda HTTP API.
+"""Thin MCP adapter over the پادکست سازیتو HTTP API.
 
 Exposes the HTTP API as MCP tools so AI assistants can make podcasts.
 Configuration by env only: VOZONDA_API and VOZONDA_TOKEN.
@@ -390,7 +390,7 @@ async def delete_watchlist(watchlist_id: str) -> dict:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Vozonda MCP server")
+    parser = argparse.ArgumentParser(description="پادکست سازیتو MCP server")
     parser.add_argument("--http", action="store_true", help="use streamable HTTP instead of stdio")
     parser.add_argument("--port", type=int, default=8790, help="HTTP port (default 8790)")
     parser.add_argument("--host", type=str, default="127.0.0.1", help="HTTP host (default 127.0.0.1)")

@@ -50,7 +50,7 @@
   {#if onBack}
     <button class="mono back" onclick={onBack}><Icon name="back" size={13} /> بازگشت</button>
   {/if}
-  <p class="mono kicker">وزوندا · قسمت اشتراکی</p>
+  <p class="mono kicker">پادکست سازیتو · قسمت اشتراکی</p>
   <h1>{title}</h1>
   <p class="mono meta">{dateLabel} · {lines.length} نوبت</p>
 
@@ -79,7 +79,7 @@
     {/each}
   </ol>
 
-  <footer class="mono foot">ساخته‌شده با وزوندا · <a href="/">ساخت پادکست خودتان</a></footer>
+  <footer class="mono foot">ساخته‌شده با پادکست سازیتو · <a href="/">ساخت پادکست خودتان</a></footer>
 </article>
 
 <ZapModal

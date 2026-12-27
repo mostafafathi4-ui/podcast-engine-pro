@@ -1,14 +1,14 @@
 <p align="center">
-  <img src="brand/vozonda-lockup-dark.svg#gh-dark-mode-only" alt="Vozonda" width="360">
-  <img src="brand/vozonda-lockup.svg#gh-light-mode-only" alt="Vozonda" width="360">
+  <img src="brand/sazito-lockup-dark.svg#gh-dark-mode-only" alt="پادکست سازیتو" width="360">
+  <img src="brand/sazito-lockup.svg#gh-light-mode-only" alt="پادکست سازیتو" width="360">
 </p>
 
-<h3 align="center">Turn sources into your podcast</h3>
+<h3 align="center">از نوشته‌هایتان پادکست بسازید</h3>
 
 <p dir="rtl" align="center"><a href="docs/windows-install.md">راهنمای اجرای نسخهٔ فارسی در ویندوز، ساخت پادکست و اقتباس کتاب</a></p>
 
 <p align="center">
-  <em>Vozonda reads them, voices make waves, you listen.</em>
+  <em>پادکست سازیتو، برای ساخت و شنیدن پادکست فارسی</em>
 </p>
 
 <p align="center">
@@ -18,7 +18,6 @@
   <a href="https://www.npmjs.com/package/vozonda"><img src="https://img.shields.io/npm/v/vozonda.svg" alt="npm version"></a>
   <a href="https://github.com/Vozonda/vozonda/pkgs/container/vozonda"><img src="https://img.shields.io/badge/docker-ghcr.io-238636?logo=docker&logoColor=white" alt="GHCR"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4a7300" alt="MIT licence"></a>
-  <a href="https://vozonda.com"><img src="https://img.shields.io/badge/website-vozonda.com-1a1815" alt="Website"></a>
 </p>
 
 <p align="center">
@@ -31,7 +30,7 @@
 
 <p align="center">
   <a href="docs/quickstart.md">Quickstart</a> •
-  <a href="#what-vozonda-does">What it does</a> •
+  <a href="#what-it-does">What it does</a> •
   <a href="#use-it-from-your-agent">Agent MCP</a> •
   <a href="#how-it-works">How It Works</a> •
   <a href="#self-hosting--production-deployment">Self-Hosting</a>
@@ -39,9 +38,9 @@
 
 ---
 
-## What Vozonda does
+## What it does
 
-Give Vozonda articles, papers, PDFs,
+Give پادکست سازیتو articles, papers, PDFs,
 audio files, podcast episodes, screenshots, YouTube videos, RSS feeds or your own notes, and it
 turns them into the show you want. Audio sources are transcribed locally.
 
@@ -98,7 +97,7 @@ For full walkthrough and troubleshooting, see [docs/quickstart.md](docs/quicksta
 
 ### Package Registries & Distribution
 
-Vozonda is distributed across major packaging ecosystems:
+پادکست سازیتو is distributed across major packaging ecosystems:
 
 - **Docker (GHCR):** `ghcr.io/vozonda/vozonda-api` and `ghcr.io/vozonda/vozonda-web` (prebuilt container images for amd64 and arm64)
 - **Python (PyPI):** [`pip install vozonda`](https://pypi.org/project/vozonda/)
@@ -116,11 +115,11 @@ Nostr / text     digest: N articles -> 1 episode                                
 RSS watchlist
 ```
 
-## Why Vozonda
+## Why پادکست سازیتو
 
 NotebookLM made "two AI hosts discuss your sources" a category, and there are
 good tools in it (NotebookLM, ElevenLabs GenFM, Wondercraft, Jellypod, Open
-Notebook). Vozonda does not claim the idea. It claims the intersection nobody
+Notebook). پادکست سازیتو does not claim the idea. It claims the intersection nobody
 else covers: **self-hosted and source-grounded, with a real podcast feed as the
 output** (RSS with transcripts, chapters and Lightning value splits), fed by
 the things you actually follow (RSS watchlists, Nostr) and not only by
@@ -218,7 +217,7 @@ Built and used as a **single-user, local-first** app. See the [Changelog](https:
   hosted multi-user mode (Nostr login, per-user data, private feeds) is
   designed but not built yet.
 - **Quality:** a public [blind test](https://vozonda.com/test/) compares
-  Vozonda, NotebookLM and Open Notebook on the same sources, with every vote
+  پادکست سازیتو, NotebookLM and Open Notebook on the same sources, with every vote
   shown; the benchmark tooling lives in [bench/](bench/README.md).
 - **Voices:** engines are plugins; dialogue-native and commercial engines are
   on the [roadmap](https://vozonda.com/roadmap/) because turn-by-turn
@@ -267,7 +266,7 @@ Key variables:
 | `VOZONDA_HOST` | `127.0.0.1` | Bind address of the API; anything but loopback makes `VOZONDA_TOKEN` mandatory |
 | `VOZONDA_HF_HOME` | `~/.cache/vozonda/hf` | Hugging Face model cache directory |
 | `VOZONDA_TOKEN` | *(empty)* | Bearer token for write API routes. Optional only for the local default; required (503 without it) when `VOZONDA_ENABLE_BILLING=true` or `VOZONDA_HOST` is not a loopback address |
-| `VOZONDA_ROOT` | `~/vozonda` | Root directory for vozonda data (set `VOZONDA_ROOT=/data` in production) |
+| `VOZONDA_ROOT` | `~/vozonda` | Root directory for پادکست سازیتو data (set `VOZONDA_ROOT=/data` in production) |
 | `VOZONDA_SECRETS_DIR` | `VOZONDA_ROOT/secrets` | Directory for secret files (e.g. `mistral_api.key`) |
 | `VOZONDA_MODELS_DIR` | `VOZONDA_ROOT/models` | Directory for model files |
 
@@ -303,12 +302,12 @@ A pre-push hook runs `verify.sh`; a red gate blocks the push.
 ## Self-Hosting & Production Deployment
 
 See [docs/deployment.md](docs/deployment.md) for Ubuntu 24.04+ with a reverse
-proxy, TLS and systemd units. Before exposing vozonda beyond localhost, set
+proxy, TLS and systemd units. Before exposing پادکست سازیتو beyond localhost, set
 `VOZONDA_TOKEN` and read the Status section above.
 
 ## Built with an agent fleet
 
-Much of Vozonda is written by coding agents working in parallel under a
+Much of پادکست سازیتو is written by coding agents working in parallel under a
 coordinator. The contract they follow is [AGENTS.md](AGENTS.md): hard design
 rules, domain boundaries, git discipline and the gates above. Tasks are sized
 so an agent can finish one with a clear scope (allowed paths) and a test that
@@ -318,12 +317,12 @@ proves it.
 <a id="production-deployment"></a>
 ## Non-Goals
 
-- No telemetry, analytics, or tracking. The one outbound call Vozonda makes on its own is the update check:
+- No telemetry, analytics, or tracking. The one outbound call پادکست سازیتو makes on its own is the update check:
   while the web UI is open it asks GitHub for the latest release at most every six hours (GitHub sees the
   install's IP address, nothing else is sent); "stop checking" in the notice, or the setting
   `update.check = 0`, turns it off.
 - No mandatory third-party accounts or paywalled services.
-- Not a generic DAW or audio editor. Vozonda creates structured dialogue episodes.
+- Not a generic DAW or audio editor. پادکست سازیتو creates structured dialogue episodes.
 
 ## Contributing
 
@@ -333,7 +332,7 @@ contract. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## The name
 
-**Vozonda** unites two words: **voz** (*voice*) and **onda** (*wave*). Written sources become spoken audio: voices making waves.
+**پادکست سازیتو** unites two words: **voz** (*voice*) and **onda** (*wave*). Written sources become spoken audio: voices making waves.
 
 ## License
 

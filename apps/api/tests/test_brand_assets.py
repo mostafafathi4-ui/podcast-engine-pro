@@ -1,4 +1,4 @@
-"""Tests for Vozonda brand assets.
+"""Tests for پادکست سازیتو brand assets.
 
 Ensures:
 - Every generated brand asset exists with the right pixel dimensions.
@@ -14,7 +14,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageChops
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PUBLIC = REPO_ROOT / "apps" / "web" / "public"
@@ -37,6 +37,40 @@ def test_brand_assets_exist_with_correct_dimensions():
         assert path.exists(), f"Missing brand asset: {name}"
         with Image.open(path) as im:
             assert im.size == expected, f"{name} size is {im.size}, expected {expected}"
+            if im.width == im.height:
+                _check_icon_bounds(im, name)
+
+
+def _check_icon_bounds(im, name):
+    # Browser window limits can crop the three dots even when PNG dimensions are right.
+    mask = ImageChops.difference(im.convert('RGB'), Image.new('RGB', im.size, '#faf6ef')).convert('L')
+    bounds = mask.point(lambda value: 255 if value > 40 else 0).getbbox()
+    assert bounds is not None, name
+    left, top, right, bottom = bounds
+    assert abs(left + right - im.width) < im.width * 0.03, name
+    assert 0.08 < top / im.height < 0.17 and 0.84 < bottom / im.height < 0.93, name
+
+
+def test_share_metadata_and_custom_show_name(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from vozonda_api import main
+
+    job = {
+        'state': 'done', 'title': 'قسمت اول', 'show_name': 'مجموعهٔ من', 'language': 'fa',
+        'script': [{'speaker': 'A', 'text': 'یک جمله برای شنیدن'}],
+    }
+    monkeypatch.setattr(main.store, 'get', lambda job_id: job)
+    monkeypatch.setattr(main, 'find_clip_file', lambda *args: tmp_path / 'demo-clip-0-0.mp3')
+    monkeypatch.setattr(main, 'get_audio_duration_sync', lambda path: 8)
+    client = TestClient(main.app)
+    for path in ('/e/demo', '/e/demo/clip/0-0'):
+        page = client.get(path)
+        assert page.status_code == 200
+        assert 'property="og:site_name" content="پادکست سازیتو"' in page.text
+        assert 'property="og:audio:album" content="مجموعهٔ من"' in page.text
+        assert 'property="og:audio:artist" content="پادکست سازیتو"' in page.text
+        assert 'پادکست سازیتو' in page.text.split('<title>')[1].split('</title>')[0]
 
 
 def test_favicon_svg_dark_switch():
@@ -44,14 +78,15 @@ def test_favicon_svg_dark_switch():
     assert fav.exists(), "Missing favicon.svg"
     content = fav.read_text(encoding="utf-8")
     assert "prefers-color-scheme: dark" in content, "favicon.svg must contain prefers-color-scheme: dark"
-    assert "Vozonda" in content
+    assert "پادکست سازیتو" in content
 
 
 def test_manifest_names_brand_icons():
     manifest_file = PUBLIC / "manifest.webmanifest"
     assert manifest_file.exists(), "Missing manifest.webmanifest"
     data = json.loads(manifest_file.read_text(encoding="utf-8"))
-    assert data.get("name") == "وزوندا · ساخت پادکست"
+    assert data.get("name") == "پادکست سازیتو"
+    assert data.get("short_name") == data["name"]
     assert data.get("lang") == "fa" and data.get("dir") == "rtl"
     icons = data.get("icons", [])
     icon_srcs = {i.get("src") for i in icons}
@@ -93,4 +128,6 @@ def test_generator_deterministic(tmp_path):
         with Image.open(first / name) as a, Image.open(second / name) as b:
             assert a.size == b.size == expected, name
             assert a.convert("RGB").getcolors(maxcolors=1) is None, f"Blank image: {name}"
+            if a.width == a.height:
+                _check_icon_bounds(a, name)
             assert a.convert("RGBA").tobytes() == b.convert("RGBA").tobytes(), name

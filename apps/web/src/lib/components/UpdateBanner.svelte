@@ -72,7 +72,7 @@
       <strong>نسخهٔ جدید:{info.latest}{info.security ? ' (security)' : ''}</strong>
       <span class="cur">نسخهٔ فعلی:{info.current}</span>
     </p>
-    <p class="how">در پوشهٔ نصب وزوندا اجرا کنید:</p>
+    <p class="how">در پوشهٔ نصب پادکست سازیتو اجرا کنید:</p>
     <div class="cmd">
       <code bind:this={codeEl}>{info.command}</code>
       <button type="button" onclick={copy}>{copied ? 'copied' : 'copy'}</button>

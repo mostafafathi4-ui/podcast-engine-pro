@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# update.sh - update a native Vozonda installation (git pull, build, safe service restart).
+# update.sh - update a native پادکست سازیتو installation (git pull, build, safe service restart).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-echo "Updating Vozonda in $ROOT..."
+echo "Updating پادکست سازیتو in $ROOT..."
 git pull
 
 if [ -d "apps/web" ] && command -v npm >/dev/null 2>&1; then

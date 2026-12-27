@@ -103,7 +103,7 @@
   <div class="scope-banner mono">
     <span class="scope-tag">میزبانی شخصی</span>
     <p class="scope-text">
-      وزوندا روی دستگاه یا سرور خصوصی شما اجرا می‌شود.
+      پادکست سازیتو روی دستگاه یا سرور خصوصی شما اجرا می‌شود.
     </p>
   </div>
 

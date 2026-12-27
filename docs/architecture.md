@@ -65,7 +65,7 @@ slicing happens on the finished MP3, not raw voice waves.
 
 ## Plugin Architecture & Providers
 
-Vozonda employs a decoupled, capability-based plugin system in `apps/api/src/vozonda_api/plugins/`.
+پادکست سازیتو employs a decoupled, capability-based plugin system in `apps/api/src/vozonda_api/plugins/`.
 Every backend engine and provider in `vozonda_api/providers/` exposes a frozen `PluginMeta` descriptor.
 
 ### Plugin Contracts (`plugins/types.py`)
@@ -121,7 +121,7 @@ DB and never sent anywhere but that provider.
 
 ### Voice Engines & Seam Capabilities (`tts_engine`)
 
-Vozonda supports four distinct voice engines, decoupled via a strict capabilities seam (`providers/__init__.py`):
+پادکست سازیتو supports four distinct voice engines, decoupled via a strict capabilities seam (`providers/__init__.py`):
 
 1. **`qwen_tts` (Local GPU, Studio Quality):**
    - **Architecture:** 1.7B parameter autoregressive codec transformer with Flow-Matching decoder.

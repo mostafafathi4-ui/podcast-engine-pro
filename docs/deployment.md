@@ -1,6 +1,6 @@
-# Vozonda Deployment Guide
+# پادکست سازیتو Deployment Guide
 
-This guide covers deploying Vozonda on any modern Linux server (Ubuntu 24.04 LTS, Debian 12, or equivalent).
+This guide covers deploying پادکست سازیتو on any modern Linux server (Ubuntu 24.04 LTS, Debian 12, or equivalent).
 
 ---
 
@@ -31,7 +31,7 @@ This guide covers deploying Vozonda on any modern Linux server (Ubuntu 24.04 LTS
 
 ## 2. Docker Compose Deployment (Recommended)
 
-Docker Compose is the fastest and most reliable way to run Vozonda in production.
+Docker Compose is the fastest and most reliable way to run پادکست سازیتو in production.
 
 ### Step 1: Install Docker and Docker Compose
 
@@ -166,7 +166,7 @@ Create `~/.config/systemd/user/vozonda-api.service`:
 
 ```ini
 [Unit]
-Description=Vozonda API Orchestrator
+Description=پادکست سازیتو API Orchestrator
 After=network.target
 
 [Service]
@@ -185,7 +185,7 @@ Create `~/.config/systemd/user/vozonda-web.service`:
 
 ```ini
 [Unit]
-Description=Vozonda Web Preview (Vite)
+Description=پادکست سازیتو Web Preview (Vite)
 After=network.target
 
 [Service]
@@ -215,7 +215,7 @@ sudo loginctl enable-linger $(whoami)
 
 ### Step 5: Reaching it from other devices
 
-**Set `VOZONDA_TOKEN` first** (`openssl rand -hex 24`). Anything that reaches Vozonda from outside the host,
+**Set `VOZONDA_TOKEN` first** (`openssl rand -hex 24`). Anything that reaches پادکست سازیتو from outside the host,
 through a reverse proxy, a VPN or the LAN, counts as remote and needs it: the web UI asks for it once and
 keeps a session for 30 days; API clients send `Authorization: Bearer <token>`. Without a token remote
 requests are refused.
@@ -390,7 +390,7 @@ cd ~/vozonda
 tar -czvf vozonda-backup-$(date +%Y%m%d).tar.gz data/jobs.db media/
 ```
 
-### Updating Vozonda (systemd user)
+### Updating پادکست سازیتو (systemd user)
 
 ```bash
 cd ~/vozonda
@@ -400,7 +400,7 @@ cd ../web && npm ci && npm run build
 systemctl --user restart vozonda-api vozonda-web
 ```
 
-### Updating Vozonda (Docker)
+### Updating پادکست سازیتو (Docker)
 
 ```bash
 cd /opt/vozonda

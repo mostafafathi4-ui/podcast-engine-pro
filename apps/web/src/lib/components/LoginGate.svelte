@@ -58,7 +58,7 @@
 {#if open}
   <div class="gate" role="dialog" aria-modal="true" aria-labelledby="gate-title">
     <form class="card" onsubmit={signIn}>
-      <h2 id="gate-title">ورود به وزوندا</h2>
+      <h2 id="gate-title">ورود به پادکست سازیتو</h2>
       {#if configured}
         <p>توکن ورود را وارد کنید. مرورگر نشست ورود را ۳۰ روز نگه می‌دارد.</p>
         <label for="gate-token">توکن</label>

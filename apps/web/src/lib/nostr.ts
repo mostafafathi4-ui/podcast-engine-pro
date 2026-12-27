@@ -151,7 +151,7 @@ export function parseBunkerUrl(url: string): BunkerInfo | null {
   return null
 }
 
-export function buildNostrConnectUri(clientPubkey: string, relays: string[], name = 'vozonda'): string {
+export function buildNostrConnectUri(clientPubkey: string, relays: string[], name = 'پادکست سازیتو'): string {
   const base = `nostrconnect://${clientPubkey}`
   const p = new URLSearchParams()
   for (const r of relays) p.append('relay', r)

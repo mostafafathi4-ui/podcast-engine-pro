@@ -1,8 +1,8 @@
-/* vozonda service worker v3 - shell and offline audio caching */
-const SHELL_CACHE = 'vozonda-shell-v3'
+/* پادکست سازیتو service worker v4 - shell and offline audio caching */
+const SHELL_CACHE = 'vozonda-shell-v4'
 const AUDIO_CACHE = 'vozonda-audio-v2'
 const OFFLINE_URL = '/offline.html'
-const SHELL_URLS = [OFFLINE_URL, '/']
+const SHELL_URLS = [OFFLINE_URL, '/', '/favicon.svg', '/sazito-mark.svg', '/sazito-mark-dark.svg']
 
 self.addEventListener('install', (event) => {
   self.skipWaiting()

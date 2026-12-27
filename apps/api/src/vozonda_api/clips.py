@@ -268,21 +268,21 @@ def clip_quote_slug(script: list[dict[str, Any]], turn_start: int, turn_end: int
 
 
 def clip_title(quote: str, episode_title: str) -> str:
-    """Quote-driven HTML/OpenGraph title: '"{quote}" · {episode} | Vozonda Audio Clip'."""
-    ep = (episode_title or "untitled").strip()
+    """Quote-driven HTML/OpenGraph title: '"{quote}" · {episode} | برش صوتی پادکست سازیتو'."""
+    ep = (episode_title or "بدون عنوان").strip()
     q = quote.strip()
     if q:
-        return f'"{q}" · {ep} | Vozonda Audio Clip'
-    return f"{ep} | Vozonda Audio Clip"
+        return f'"{q}" · {ep} | برش صوتی پادکست سازیتو'
+    return f"{ep} | برش صوتی پادکست سازیتو"
 
 
 def clip_description(spoken_text: str, duration_seconds: float, episode_title: str) -> str:
-    """Rich description: '"{text}" · {duration}s audio clip from {episode}. Listen and share...' capped at 160."""
-    ep = (episode_title or "untitled").strip()
+    """Persian audio clip description capped at 160 characters."""
+    ep = (episode_title or "بدون عنوان").strip()
     dur = round(duration_seconds) if duration_seconds else 0
     # round returns int when ndigits omitted, but keep int semantics
     dur_int = int(dur)
-    suffix = f" · {dur_int}s audio clip from {ep}. Listen and share with Vozonda."
+    suffix = f" · برش {dur_int} ثانیه‌ای از «{ep}» در پادکست سازیتو."
     # spoken text should be quoted
     cleaned = _re.sub(r"\s+", " ", spoken_text.strip()).strip()
     # initial attempt

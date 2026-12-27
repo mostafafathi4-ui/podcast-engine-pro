@@ -1,30 +1,20 @@
-# Vozonda brand
+# پادکست سازیتو
 
-The mark is a speech bubble (voz, the voices) holding the player's waveform (onda, the
-wave): seven bars, the first four in green as already played, exactly like the player.
-Chosen by the operator on 2026-10-03 from three rounds of concepts.
+نشان برنامه میکروفنی با فضای خالی به شکل دکمهٔ پخش است. سه نقطهٔ زیر آن به حرف «پ» در پادکست اشاره دارند. در چیدمان افقی، نشان سمت راست نام فارسی قرار می‌گیرد.
 
-| File | Use |
+| فایل | کاربرد |
 |---|---|
-| `vozonda-lockup.svg` / `-dark` | mark + wordmark: website header, README, GitHub, slides |
-| `vozonda-mark.svg` / `-dark` | the mark alone where the name is already visible (app header) |
-| `vozonda-icon.svg` / `-dark` | solid bubble, bars cut out: favicon, PWA/app icon, Nostr avatar, small sizes |
-| `vozonda-mark-mono.svg` | one colour (`currentColor`), e.g. print, embroidery, watermarks |
-| `vozonda-wordmark.svg` | the name alone, Source Serif 4 at weight 640, outlined |
+| `sazito-mark.svg` | نشان اصلی و منبع طراحی |
+| `sazito-mark-dark.svg` | سربرگ در زمینهٔ تیره |
+| `sazito-mark-mono.svg` | چاپ تک‌رنگ |
+| `sazito-icon.svg` و `sazito-icon-dark.svg` | نشان با پس‌زمینه و حاشیهٔ امن |
+| `sazito-lockup.svg` و `sazito-lockup-dark.svg` | نشان همراه نام فارسی |
+| `sazito-wordmark.svg` | نام فارسی بدون نشان |
 
-## Rules
+برای بازسازی فایل‌ها، پس از ویرایش `sazito-mark.svg`، از ریشهٔ پروژه با پایتون دارای Pillow و مرورگر محلی Chromium فرمان زیر را اجرا کنید:
 
-- **Mark or icon:** the outline mark from 24 px up; below 24 px always the solid icon
-  (the outline bars blur together).
-- **Colours** are the app's tokens: light ink `#1a1815`, green `#4a7300`, paper `#faf6ef`;
-  dark ink `#ede8dd`, green `#84b832`, paper `#1f1d14`. The bars keep their split: four green,
-  three ink. Never recolour single bars, never a gradient.
-- **Clear space** around the mark: a quarter of its height on every side.
-- **Name:** lowercase "vozonda" in the wordmark; "Vozonda" in sentences.
-- **Do not** stretch, rotate, round the bubble's corners, add shadows or put the mark on a
-  busy photo; on images use the icon in its own solid bubble.
-- **Tagline:** "Turn sources into your podcast." / "Vozonda reads them, voices make waves,
-  you listen."
+```sh
+python scripts/gen_brand_assets.py
+```
 
-Derived files (favicon, PWA icons, social preview, podcast cover, Nostr avatar) are
-generated from these SVGs; edit the SVGs, not the derived files.
+برای نوشتار فارسی، یک قلم فارسی مانند وزیرمتن یا Noto Sans Arabic روی سیستم لازم است. نماد زبانه، آیکن‌های نصب، تصویر نمایه و کارت‌های اشتراک‌گذاری در `apps/web/public/` ساخته می‌شوند.
