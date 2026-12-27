@@ -26,6 +26,11 @@ that is then inserted into the Persian UI). The button reads "دیکته انگ�
 in Persian; the disclosure explicitly states english only and the two-minute
 Speechify limit. Recording has a visible stop action; connection setup can be
 cancelled. Only finished dictation text is inserted at the captured selection.
+
+While any listed run is queued or running, refresh the list automatically, including
+after a return to the screen. Preserve the selected episode and its playback. Show
+the last known list and a retry button on connection loss. For an inactive run with
+an unresolved writer request, explain why resume is disabled in Persian.
 Partial hypotheses never replace source text. Microphone permission is requested
 only after an explicit click, and tracks are released on stop, failure and
 navigation. No new admin screen or visual tokens are introduced.

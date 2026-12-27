@@ -107,6 +107,10 @@ depend on the original input file remaining available.
   leave the writer result `UNKNOWN`. Resume must not send that request again:
   the remote provider may already have processed or billed it. Investigate the
   provider outcome rather than rename the run or blindly replay it.
+- `GET /content/runs/{run_id}` exposes `writer_unresolved` for a `pending` or
+  `UNKNOWN` writer request. In the API, both resume and duplicate submission for
+  that run return HTTP 409 before any work is queued, even after writer settings
+  change. Reading stages and existing artifacts remains available.
 - Empty, null and non-text writer answers are failures, not usable scripts.
 - Stage and segment signatures invalidate stale caches. Artifacts are written
   atomically, and resume retains the original profile unless explicitly changed

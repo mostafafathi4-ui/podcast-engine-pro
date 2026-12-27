@@ -148,6 +148,36 @@ async function accessibility(page, label) {
     await faultPage.getByRole('button', { name: 'تلاش دوباره برای پروفایل‌ها', exact: true }).click();
     await faultPage.getByLabel('پروفایل اپیزود').selectOption('brief');
     check('profile retry recovers after a network fault', await faultPage.getByRole('button', { name: 'تلاش دوباره برای پروفایل‌ها', exact: true }).count() === 0);
+    // Return to a live run, then inspect another run without stopping list updates.
+    const pending = { id: 'pending-file', mode: 'book', status: 'queued', current_stage: null };
+    const uncertain = { id: 'uncertain-file', mode: 'full', status: 'failed', current_stage: 'script' };
+    let reads = 0, writes = 0;
+    await faultPage.route('**/content/runs**', route => {
+      if (route.request().method() !== 'GET') {
+        writes++;
+        return route.abort();
+      }
+      if (route.request().url().endsWith('/uncertain-file')) {
+        return route.fulfill({ json: { ...uncertain, stages: {}, manifest: {}, writer_unresolved: true } });
+      }
+      reads++;
+      if (reads === 2) return route.abort();
+      const status = reads === 1 ? 'queued' : reads === 3 ? 'running' : 'done';
+      return route.fulfill({ json: { runs: [{ ...pending, status }, uncertain] } });
+    });
+    await faultPage.reload();
+    const row = faultPage.locator('.run-row').filter({ hasText: pending.id });
+    await row.filter({ hasText: 'در صف' }).waitFor();
+    await faultPage.getByText('به‌روزرسانی اجراها ناموفق بود.').waitFor();
+    check('return to active list: transient error keeps the queued file', await row.isVisible());
+    await faultPage.getByRole('button', { name: 'تلاش دوباره برای اجراها' }).click();
+    await row.filter({ hasText: 'در حال اجرا' }).waitFor();
+    await faultPage.locator('.run-row').filter({ hasText: uncertain.id }).click();
+    await faultPage.getByText(/نتیجهٔ درخواست نویسنده مشخص نیست/).waitFor();
+    check('unresolved writer disables resume', await faultPage.getByRole('button', { name: 'ادامه اجرا', exact: true }).isDisabled());
+    await row.filter({ hasText: 'انجام‌شده' }).waitFor();
+    check('other file completes without replacing selection or posting', writes === 0 && (await faultPage.locator('#run-h').innerText()).includes(uncertain.id));
+    await accessibility(faultPage, 'unresolved-writer');
     await faultContext.close();
     check('no uncaught browser errors', result.errors.length === 0);
     result.status = 'passed';
