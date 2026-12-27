@@ -2,10 +2,9 @@
 change to text, voice, instruction or language must miss."""
 
 import numpy as np
-import pytest
 import soundfile as sf
 
-render = pytest.importorskip("vozonda_api.render_vozonda", reason="needs torch (tts-qwen extra)")
+from vozonda_api import render_vozonda as render
 
 
 def test_cache_hit_loads_mono_audio(tmp_path):

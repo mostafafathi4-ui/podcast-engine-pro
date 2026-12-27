@@ -1,6 +1,8 @@
 """Unit tests for the hardened fetcher (no real network needed)."""
 
 import socket
+import subprocess
+from pathlib import Path
 
 import httpx
 import pytest
@@ -28,8 +30,8 @@ def test_rfc1918_and_linklocal_are_private():
 
 
 def test_public_host_is_not_private():
-    # resolves via real DNS; sparki always has network in this environment
-    assert _host_is_private("sovgrid.org") is False
+    # The offline resolver supplies a public IP; the production guard classifies it.
+    assert _host_is_private("example.org") is False
 
 
 def test_unresolvable_host_is_blocked_with_dns_message():
@@ -165,6 +167,27 @@ def test_extract_pdf_text():
         _extract_pdf_text(b"not a valid pdf content")
 
 
+@pytest.mark.parametrize(("failure", "message"), [
+    (FileNotFoundError(), "requires pdftotext"),
+    (subprocess.TimeoutExpired("pdftotext", 15), "timed out"),
+    (PermissionError(), "could not run pdftotext"),
+])
+def test_pdf_tool_failure_cleans_up_input(monkeypatch, failure, message):
+    files = []
+
+    def fail(args, **kwargs):
+        path = Path(args[2])
+        assert path.read_bytes() == b"%PDF-test"
+        files.append(path)
+        raise failure
+
+    monkeypatch.setattr(fetcher.subprocess, "run", fail)
+    with pytest.raises(FetchError, match=message) as error:
+        fetcher._extract_pdf_text(b"%PDF-test")
+    assert error.value.__cause__ is failure
+    assert len(files) == 1 and not files[0].exists()
+
+
 @pytest.mark.asyncio
 async def test_extract_opengraph_image():
     from vozonda_api.pipeline import _extract
@@ -250,4 +273,7 @@ def test_an_environment_proxy_keeps_the_proxy_and_the_check_per_hop(monkeypatch)
     monkeypatch.delenv("HTTPS_PROXY")
     for name in ("https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
         monkeypatch.delenv(name, raising=False)
+    # Windows also reports the system (registry) proxy, which has nothing to do
+    # with this test; isolate the rule under test from the machine's settings.
+    monkeypatch.setattr("urllib.request.getproxies", dict)
     assert isinstance(fetcher.guarded_client()._transport, fetcher._PinnedTransport)

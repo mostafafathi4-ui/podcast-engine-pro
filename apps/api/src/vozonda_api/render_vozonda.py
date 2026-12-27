@@ -16,9 +16,7 @@ os.environ.setdefault(
 )
 
 import numpy as np
-import soundfile as sf
-import torch
-from qwen_tts import Qwen3TTSModel
+import soundfile as sf  # type: ignore[import-untyped]
 
 MODEL = "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
 DEFAULT_INSTRUCT = "Speak naturally and clearly."
@@ -45,6 +43,10 @@ def read_cached_turn(path: Path) -> tuple[np.ndarray, int] | None:
 
 
 def main():
+    # Cache and mixing helpers also run outside the model's environment.
+    import torch  # type: ignore[import-not-found]
+    from qwen_tts import Qwen3TTSModel  # type: ignore[import-not-found]
+
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", required=True)
     args = ap.parse_args()

@@ -228,13 +228,20 @@ def _extract_pdf_text(pdf_bytes: bytes) -> str:
         f.write(pdf_bytes)
         temp_path = f.name
     try:
-        res = subprocess.run(
-            ["pdftotext", "-layout", temp_path, "-"],
-            capture_output=True,
-            text=True,
-            timeout=15.0,
-            check=False,
-        )
+        try:
+            res = subprocess.run(
+                ["pdftotext", "-layout", temp_path, "-"],
+                capture_output=True,
+                text=True,
+                timeout=15.0,
+                check=False,
+            )
+        except FileNotFoundError as exc:
+            raise FetchError("PDF extraction requires pdftotext (Poppler) on PATH") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise FetchError("PDF text extraction timed out after 15 seconds") from exc
+        except OSError as exc:
+            raise FetchError("could not run pdftotext for PDF extraction") from exc
         if res.returncode != 0 or not res.stdout.strip():
             if len(pdf_bytes) >= PDF_MAX_BYTES:
                 raise FetchError(f"PDF is larger than {PDF_MAX_BYTES // 1_000_000} MB; upload a smaller file or paste its text")

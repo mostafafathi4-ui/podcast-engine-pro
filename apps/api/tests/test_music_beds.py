@@ -25,10 +25,7 @@ from vozonda_api.music import (
     mix_music_beds,
 )
 from vozonda_api.pipeline import _is_music_enabled, _master
-try:  # the Qwen renderer imports torch (the tts-qwen extra); its test skips without it
-    from vozonda_api.render_vozonda import apply_music_beds as render_apply_music_beds
-except ImportError:
-    render_apply_music_beds = None
+from vozonda_api.render_vozonda import apply_music_beds as render_apply_music_beds
 from vozonda_api.settings_store import all_settings, get_setting, set_setting
 
 # ---------------------------------------------------------------------------
@@ -273,8 +270,6 @@ def test_find_music_assets(tmp_path):
 
 
 def test_render_vozonda_apply_music_beds():
-    if render_apply_music_beds is None:
-        pytest.skip("needs torch (tts-qwen extra)")
     sr = 24000
     audio = 0.2 * np.sin(2 * np.pi * 300 * np.linspace(0, 6.0, int(sr * 6.0), dtype=np.float32))
 
