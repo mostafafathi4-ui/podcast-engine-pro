@@ -7,7 +7,8 @@
     type Builtins, type ManagedModel, type ProfileDraft
   } from '../api'
 
-  let { kind, active, onClose, onChanged }: {
+  let { kind, active, engines, onClose, onChanged }: {
+    engines: { id: string; installed: boolean }[]
     kind: ProfileKind; active?: string; onClose: () => void; onChanged: () => void
   } = $props()
   const speech = $derived(kind === 'tts')
@@ -156,8 +157,9 @@
         <summary>کلید و مدل موتورهای آماده</summary>
         <p>حذف کلید پنل، تنظیمات فایل سرور را برمی‌گرداند. بعضی موتورها به مدل مجاز و صدای پیکربندی‌شده هم نیاز دارند.</p>
         {#each Object.entries(builtin) as [id, entry] (id)}
+          {@const engine = engines.find(e => e.id === id)}
           <section data-engine={id}>
-            <strong>{id} · {entry.has_key ? 'کلید پنل ثبت شده' : 'تنظیمات سرور'}</strong>
+            <strong>{id} · {entry.has_key ? 'کلید پنل' : 'تنظیمات سرور'} · {engine ? engine.installed ? 'آماده برای انتخاب' : 'نیاز به تنظیم' : 'وضعیت نامشخص'}</strong>
             <label>کلید {id}<input dir="ltr" type="password" autocomplete="new-password" bind:value={secrets[id]} /></label>
             {#if id !== 'voxtral'}<label>مدل {id}<input dir="ltr" bind:value={entry.model} placeholder="اختیاری" /></label>{/if}
             <div class="actions">

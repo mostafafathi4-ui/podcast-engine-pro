@@ -8,6 +8,10 @@
 
 ### Persian workspace
 
+The header offers system, dark and light appearance on every screen. Follow the system until the user chooses a preference, remember it per browser origin, and match the mark, controls and transcript to the active palette. History opens this installation's episode library, with a shortcut to Content and Book runs. Nostr is an optional social identity, never the account for stored episodes. Explain extension signing, paired phone signing and read-only public identity separately. Display external references and version numbers as text. Keep navigation, episode files and reports local.
+
+The speech selector chooses the engine for episodes. The manager edits credentials or selects a named profile. Distinguish missing cloud configuration from a missing local install and show the effective availability beside each credential source. Return to the active engine's speaker table after settings save, including plugin voices.
+
 All routes, dialogs and the installed application start in Persian (`lang=fa`, `dir=rtl`). Use the Persian system font stack, normal letter spacing and generous heading line height. Keep technical addresses, code, numeric fields and media timelines left-to-right and isolated. Translate display labels rather than API values, saved prompts, voices or user content. Preserve the current route when moving keyboard focus to the main region.
 
 Use natural casing for Persian category labels. Wrap long code examples without hiding text. The footer and the compose shortcut both lead to settings. Keep queue messages as plain text, and confirm stopping a voice render. In the library, confirm deletions and keep failed deletions visible. The failed-job cleanup never includes active or review-pending episodes.

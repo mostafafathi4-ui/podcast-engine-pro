@@ -567,7 +567,8 @@ export interface Meta {
 }
 
 export async function fetchMeta(): Promise<Meta> {
-  return get<Meta>('/meta')
+  // Speaker tables can require the same cold provider discovery as /providers.
+  return get<Meta>('/meta', 15000)
 }
 
 export async function getSettings(): Promise<{

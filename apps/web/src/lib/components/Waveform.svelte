@@ -469,18 +469,16 @@
       padding: 7px 9px;
     }
   }
-  @media (prefers-color-scheme: dark) {
-    .pin--boost .pin-dot {
+    :global(html[data-theme='dark']) .pin--boost .pin-dot {
       background: #e0b45c;
     }
-    .pin--boost .pin-stem {
+    :global(html[data-theme='dark']) .pin--boost .pin-stem {
       background: color-mix(in srgb, #e0b45c 85%, var(--line));
     }
-    .pin-tip--boost .pin-tip-badge {
+    :global(html[data-theme='dark']) .pin-tip--boost .pin-tip-badge {
       color: #e0b45c;
       background: color-mix(in srgb, #e0b45c 18%, var(--paper));
     }
-  }
   @media (prefers-reduced-motion: reduce) {
     .pin-dot {
       transition: none;

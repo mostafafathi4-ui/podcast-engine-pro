@@ -2,6 +2,12 @@
 <html lang="fa" dir="rtl">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      let appearance = 'system'
+      try { appearance = localStorage.getItem('sazito.theme') || 'system' } catch {}
+      document.documentElement.dataset.theme = ['light', 'dark'].includes(appearance)
+        ? appearance : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#4a7300" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />

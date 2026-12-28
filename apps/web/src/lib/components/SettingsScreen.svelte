@@ -327,7 +327,7 @@
           'source.research_depth': s.settings['source.research_depth'] ?? 'direct',
           'source.max_sources': s.settings['source.max_sources'] ?? '10',
           'source.max_chars': s.settings['source.max_chars'] ?? 'auto',
-          'tts.engine': s.settings['tts.engine'] ?? 'qwen_tts',
+          'tts.engine': s.settings['tts.engine'] ?? meta?.runtime?.tts_engine ?? 'qwen_tts',
           'llm.engine': s.settings['llm.engine'] ?? 'local',
           'llm.api_key': s.settings['llm.api_key'] ?? '',
           'llm.nim_api_key': s.settings['llm.nim_api_key'] ?? '',
@@ -810,7 +810,7 @@
 
 <div class="settings-screen">
   <div class="settings-head">
-    <button class="back mono" onclick={onback} aria-label="بازگشت به ساخت">
+    <button class="back mono" disabled={pending > 0} onclick={onback} aria-label="بازگشت به ساخت">
       <Icon name="back" size={13} /> بازگشت
     </button>
     <p class="mono save-note" class:ok={savedFlash} class:err={!!saveError} role="status" aria-live="polite">
@@ -1525,7 +1525,8 @@
           <button class="link mono" onclick={() => resetSection(['tts.engine'])}>بازنشانی</button>
         </div>
         <div class="opt">
-          <label class="lab mono" for="s-engine">موتور تبدیل متن به گفتار</label>
+          <label class="lab mono" for="s-engine">موتور صدا برای ساخت قسمت</label>
+          <p class="help">موتور را اینجا انتخاب کنید، سپس در صفحهٔ ساخت، بخش «صداها»، گوینده‌ها را انتخاب کنید. موتور «متن و کتاب» جداگانه تنظیم می‌شود.</p>
           <select
             id="s-engine"
             disabled={!ttsOptions.length}
@@ -1545,7 +1546,7 @@
                       disabled={!eng.installed}
                       title={!eng.installed ? (eng.ui_fix_hint ?? eng.fix) : (eng.commercial_use === false ? `${eng.license ?? ''} · غیرتجاری` : (eng.license ?? ''))}
                     >
-                      {engineName(eng.label)}{eng.ui_badge ? ` · ${badgeText(eng.ui_badge)}` : ''}{eng.commercial_use === false ? ' · غیرتجاری' : ''}{!eng.installed ? ' · نصب نشده' : ''}
+                      {engineName(eng.label)}{eng.ui_badge ? ` · ${badgeText(eng.ui_badge)}` : ''}{eng.commercial_use === false ? ' · غیرتجاری' : ''}{!eng.installed ? (grp.location === 'cloud' ? ' · نیاز به تنظیم' : ' · نصب نشده') : ''}
                     </option>
                   {/each}
                 </optgroup>
@@ -1569,10 +1570,13 @@
             <p class="help" role="note">{selectedEngine.license} · غیرتجاری</p>
           {/if}
           {#if values['tts.engine'] === 'speech_http'}<p>{values['tts.profile_label']}</p>{/if}
+          {#if ttsOptions.some(e => e.location === 'cloud') && !ttsOptions.some(e => e.location === 'cloud' && e.installed)}
+            <p class="help" role="note">هیچ موتور ابری آماده نیست. اگر نسخهٔ آفلاین را باز کرده‌اید، برای استفاده از کلیدها و سابقهٔ شخصی، نسخهٔ شخصی را اجرا کنید.</p>
+          {/if}
           <button id="manage-tts" type="button" class="plugin-drawer-btn mono" onclick={() => openProviderManager('tts')}>
             <Icon name="sliders" size={13} /> مدیریت سرویس‌های صدا
           </button>
-          <p class="help">صدای سفارشی اضافه کنید یا مدل و کلید سرویس‌های ابری را تغییر دهید.</p>
+          <p class="help">برای ثبت کلید و مدل یا افزودن سرویس سفارشی از «مدیریت» استفاده کنید. کلید پنل برای همان موتور بر کلید سرور اولویت دارد.</p>
         </div>
         <div class="engine-detail mono" aria-live="polite">
           {#if (values['tts.engine'] ?? 'qwen_tts') === 'voxtral'}
@@ -1600,7 +1604,7 @@
               مناسب برای گفت‌وگوی سریع با حافظهٔ کم
             </p>
           {:else if selectedEngine}
-            <div class="detail-badge"><span class="badge-tag">{badgeText(selectedEngine.ui_badge || 'موتور')}</span> · {selectedEngine.license || 'مجوز نامشخص'}{selectedEngine.commercial_use === false ? ' · غیرتجاری' : ''} · {selectedEngine.installed ? 'آماده' : 'نصب نشده'}</div>
+            <div class="detail-badge"><span class="badge-tag">{badgeText(selectedEngine.ui_badge || 'موتور')}</span> · {selectedEngine.license || 'مجوز نامشخص'}{selectedEngine.commercial_use === false ? ' · غیرتجاری' : ''} · {selectedEngine.installed ? 'آماده' : selectedEngine.location === 'cloud' ? 'نیاز به تنظیم' : 'نصب نشده'}</div>
             <p class="detail-body">
               {engineName(selectedEngine.label)} · {selectedEngine.license ?? ''}{selectedEngine.commercial_use === false ? ' (غیرتجاری)' : ''}. {selectedEngine.installed ? '' : (selectedEngine.ui_fix_hint ?? selectedEngine.fix)}
             </p>
@@ -1898,9 +1902,9 @@
               <div class="dir-content">
                 <p class="help">نشانی خوراک را از پایین کپی و یک بار در هر برنامه ثبت کنید.</p>
                 <ul class="dir-links mono">
-                  <li><a href={dist.directory_help.apple_podcasts_connect} target="_blank" rel="noreferrer">اتصال به اپل پادکست</a></li>
-                  <li><a href={dist.directory_help.spotify_for_creators} target="_blank" rel="noreferrer">اسپاتیفای برای سازندگان</a></li>
-                  <li><a href={dist.directory_help.podcast_index} target="_blank" rel="noreferrer">نمایهٔ پادکست</a> <span class="help">(برای برنامه‌هایی مانند فانتین و آنتناپاد)</span></li>
+                  <li>اپل پادکست</li>
+                  <li>اسپاتیفای برای سازندگان</li>
+                  <li>نمایهٔ پادکست <span class="help">(برای برنامه‌هایی مانند فانتین و آنتناپاد)</span></li>
                 </ul>
               </div>
             {/if}
@@ -2629,6 +2633,7 @@
   {#if providerManagerOpen}
     {#await import('./ProviderManager.svelte') then module}
       <module.default kind={providerManagerTab}
+        engines={ttsOptions}
         active={providerManagerTab === 'llm' ? values['llm.profile_id'] : values['tts.engine'] === 'speech_http' ? values['tts.profile_id'] : ''}
         onClose={() => (providerManagerOpen = false)}
         onChanged={() => { loadSettings(); if (providerManagerTab === 'tts') void discover(true) }} />
@@ -3874,16 +3879,6 @@
     padding-left: var(--space-4);
     display: grid;
     gap: var(--space-1);
-  }
-  .dir-links a {
-    color: var(--ink);
-    display: inline-flex;
-    align-items: center;
-    min-height: 24px;
-    padding: 2px 0;
-  }
-  .dir-links a:hover {
-    color: var(--green);
   }
   .list-ta {
     resize: vertical;

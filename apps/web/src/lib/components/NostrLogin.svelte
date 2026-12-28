@@ -55,7 +55,7 @@
     if (open) {
       refreshStore()
       // auto-detect best tab: if extension available default to it, else npub
-      if (!hasNip07Extension() && tab === 'extension') tab = 'npub'
+      tab = hasNip07Extension() ? 'extension' : 'npub'
       error = ''
     }
   })
@@ -63,7 +63,7 @@
   async function loginWithExtension() {
     busy = true; error = ''
     try {
-      if (!hasNip07Extension()) throw new Error('no NIP-07 extension detected. Install Alby, nos2x, or Flaming.')
+      if (!hasNip07Extension()) throw new Error('افزونهٔ امضای نوستر پیدا نشد.')
       const { challenge } = await fetchChallenge()
       const pubkey = await getExtensionPubkey()
       const template = { kind: 27235, created_at: Math.floor(Date.now()/1000), tags: [['challenge', challenge]], content: challenge }
@@ -86,13 +86,13 @@
         signer = 'bunker'
       } else if (bunkerInput.trim()) {
         // raw hex or npub fallback
-        try { pubkey = normalizePubkey(bunkerInput.trim()) } catch { throw new Error('invalid bunker URL, hex or npub') }
+        try { pubkey = normalizePubkey(bunkerInput.trim()) } catch { throw new Error('نشانی اتصال یا شناسهٔ عمومی معتبر نیست.') }
         relays = [amberRelays.trim()].filter(Boolean)
       } else if (amberPubkey.trim()) {
         pubkey = normalizePubkey(amberPubkey.trim())
         relays = [amberRelays.trim()].filter(Boolean)
       } else {
-        throw new Error('paste a bunker:// URL or a npub/hex pubkey')
+        throw new Error('نشانی اتصال یا شناسهٔ عمومی را وارد کنید.')
       }
       // For Amber we still do challenge flow if window.nostr exists remotely via relay
       // MVP: if we have a remote signer pubkey, do read-only challenge-less binding via validate,
@@ -105,7 +105,7 @@
           const template = { kind: 27235, created_at: Math.floor(Date.now()/1000), tags: [['challenge', challenge]], content: challenge }
           const signed = await signWithExtension(template)
           const id = await verifyLogin(signed, challenge, signer)
-          amberStatus = 'signed via Amber bridge'
+          amberStatus = 'امضا با امبر انجام شد.'
           active = id; refreshStore(); onLogin?.(id); return
         }
       }
@@ -113,7 +113,7 @@
       const v = await validateNpubInput(pubkey)
       const id: NostrIdentity = { pubkey: v.hex, npub: v.npub, signer, relays, createdAt: Date.now() }
       setActiveIdentity(id)
-      amberStatus = 'linked in read-only mode (pair Amber to enable signing)'
+      amberStatus = 'اتصال فقط برای مشاهده است. برای امضا باید امبر را به مرورگر وصل کنید.'
       active = id; refreshStore(); onLogin?.(id)
     } catch (e) { error = e instanceof Error ? e.message : String(e) } finally { busy = false }
   }
@@ -139,7 +139,7 @@
   async function loginReadOnly() {
     busy = true; error=''
     try {
-      if (!npubValid || !npubHex) throw new Error('enter a valid npub or hex pubkey')
+      if (!npubValid || !npubHex) throw new Error('شناسهٔ عمومی معتبر وارد کنید.')
       const id = makeReadOnlyIdentity(npubInput.trim(), npubHex, npubNorm)
       setActiveIdentity(id)
       // also validate on server for consistency (no challenge needed for read-only)
@@ -158,10 +158,11 @@
   <div class="overlay" role="presentation" onclick={closeIfBackdrop}>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="nostr-login-title">
       <div class="modal-head">
-        <h2 id="nostr-login-title" class="mono"><Icon name="info" size={16} /> ورود با نوستر</h2>
+        <h2 id="nostr-login-title" class="mono"><Icon name="info" size={16} /> اتصال اختیاری به نوستر</h2>
         <button class="close mono" onclick={onClose} aria-label="بستن">بستن</button>
       </div>
 
+      <p class="mono help">نوستر یک شبکهٔ اجتماعی است. برای ساخت و ذخیرهٔ پادکست نیازی به آن ندارید. قسمت‌های تکمیل‌شده را در «سابقه» و اجراهای کتاب را در «متن و کتاب» همین نصب پیدا می‌کنید. تغییر هویت نوستر سابقه را جابه‌جا یا خصوصی نمی‌کند.</p>
       {#if active}
         <div class="active-card">
           <span class="mono badge">هویت فعال</span>
@@ -195,16 +196,16 @@
 
       {#if tab==='extension'}
         <section class="pane">
-          <p class="mono help">افزونهٔ مرورگر NIP-07</p>
+          <p class="mono help">اگر افزونهٔ نوستر دارید، درخواست امضا را در مرورگر تأیید کنید.</p>
           {#if !hasNip07Extension()}
             <p class="mono warn">افزونه پیدا نشد. پس از نصب، صفحه را تازه کنید.</p>
           {/if}
-          <button class="primary mono" disabled={busy} onclick={()=>void loginWithExtension()}>{busy ? 'waiting...' : 'login with extension'}</button>
+          <button class="primary mono" disabled={busy || !hasNip07Extension()} onclick={()=>void loginWithExtension()}>{busy ? 'در انتظار تأیید…' : 'اتصال با افزونه'}</button>
           <p class="mono hint">چالش یک‌بارمصرف را امضا می‌کند. کلید خصوصی در افزونه می‌ماند.</p>
         </section>
       {:else if tab==='amber'}
         <section class="pane">
-          <p class="mono help">برای امضا با امبر نشانی اتصال را وارد کنید.</p>
+          <p class="mono help">امبر برنامهٔ امضای نوستر روی گوشی است. اگر آن را به افزونهٔ مرورگر وصل نکرده‌اید، اتصال فقط برای مشاهده است.</p>
           <label class="mono lab" for="bunker">نشانی بانکر یا کلید عمومی</label>
           <input id="bunker" class="mono text-in" placeholder="bunker://pubkey?relay=wss://relay.damus.io&secret=..." bind:value={bunkerInput} />
           <div class="grid2">
@@ -217,13 +218,13 @@
               <input id="amber-pk" class="mono text-in" placeholder="شناسهٔ npub یا هگز" bind:value={amberPubkey} />
             </div>
           </div>
-          <button class="primary mono" disabled={busy} onclick={()=>void loginWithAmber()}>{busy ? 'connecting...' : 'connect Amber'}</button>
+          <button class="primary mono" disabled={busy} onclick={()=>void loginWithAmber()}>{busy ? 'در حال اتصال…' : 'اتصال به امبر'}</button>
           {#if amberStatus}<p class="mono ok">{amberStatus}</p>{/if}
           <p class="mono hint">امضا روی گوشی شما انجام می‌شود.</p>
         </section>
       {:else}
         <section class="pane">
-          <p class="mono help">برای شناسایی، کلید عمومی خود را وارد کنید.</p>
+          <p class="mono help">برای دیدن نمایهٔ نوستر، شناسهٔ عمومی آن را وارد کنید. این روش مالکیت حساب را تأیید نمی‌کند.</p>
           <label class="mono lab" for="npub-in">شناسهٔ npub یا هگز</label>
           <input id="npub-in" class="mono text-in" placeholder="شناسهٔ npub یا هگز ۶۴ نویسه‌ای" value={npubInput} oninput={(e)=>onNpubInput(e.currentTarget.value)} autocomplete="off" spellcheck="false" />
           {#if npubChecking}<p class="mono sub">در حال بررسی…</p>{/if}
@@ -236,7 +237,7 @@
           {:else if npubValid===false}
             <p class="mono warn">کلید عمومی معتبر نیست</p>
           {/if}
-          <button class="primary mono" disabled={busy || !npubValid} onclick={()=>void loginReadOnly()}>{busy ? '...' : 'use this identity'}</button>
+          <button class="primary mono" disabled={busy || !npubValid} onclick={()=>void loginReadOnly()}>{busy ? 'در حال بررسی…' : 'استفاده در حالت فقط خواندن'}</button>
           <p class="mono hint">حالت فقط خواندن؛ امضا ممکن نیست.</p>
         </section>
       {/if}

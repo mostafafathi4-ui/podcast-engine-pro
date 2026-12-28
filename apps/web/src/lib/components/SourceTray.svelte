@@ -395,15 +395,7 @@
             {/if}
 
             {#if s.origin_url}
-              <a
-                href={s.origin_url}
-                target="_blank"
-                rel="noreferrer"
-                class="mono origin-link"
-                title={s.origin_url}
-              >
-                {s.origin_url}
-              </a>
+              <span class="mono origin-link" dir="ltr" title={s.origin_url}>{s.origin_url}</span>
             {/if}
 
             {#if s.status === 'reading'}
@@ -701,10 +693,6 @@
     opacity: 0.85;
   }
 
-  .origin-link:hover {
-    text-decoration: underline;
-    color: var(--ink);
-  }
 
   .status-reading {
     font-size: calc(var(--ui-size) * 0.9);

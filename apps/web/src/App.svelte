@@ -126,6 +126,27 @@
   let library = $state<JobSummary[]>([])
   let watchlists = $state<WatchlistEntry[]>([])
   let nostrOpen = $state(false)
+  const systemDark = matchMedia('(prefers-color-scheme: dark)')
+  let theme = $state('system')
+  let dark = $state(document.documentElement.dataset.theme === 'dark')
+  try {
+    const saved = localStorage.getItem('sazito.theme')
+    if (saved === 'dark' || saved === 'light') theme = saved
+  } catch { /* Storage may be disabled. */ }
+  $effect(() => {
+    const preference = theme
+    function apply() {
+      dark = preference === 'system' ? systemDark.matches : preference === 'dark'
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+    }
+    apply()
+    systemDark.addEventListener('change', apply)
+    return () => systemDark.removeEventListener('change', apply)
+  })
+  function changeTheme(value: string) {
+    theme = value
+    try { localStorage.setItem('sazito.theme', value) } catch { /* This tab only. */ }
+  }
   let nostrIdentity = $state<NostrIdentity | null>(null)
   let profileQuery = $state('')
 
@@ -143,17 +164,14 @@
     void loadRecent()
     try {
       meta = await fetchMeta()
-      const validTimbres = (meta?.timbres ?? []).map((t) => t.id)
-      if (validTimbres.length > 0) {
-        if (!validTimbres.includes(jobVoice['a.timbre'] ?? '')) {
-          jobVoice['a.timbre'] = validTimbres[0]
-        }
-        if (!validTimbres.includes(jobVoice['b.timbre'] ?? '')) {
-          jobVoice['b.timbre'] = validTimbres[1] ?? validTimbres[0]
-        }
-        if (!validTimbres.includes(jobVoice['solo.timbre'] ?? '')) {
-          jobVoice['solo.timbre'] = validTimbres[0]
-        }
+      const engine = meta.runtime?.tts_engine ?? ''
+      const ids = (meta.speaker_tables?.[engine] ?? meta.timbres ?? []).map(t => t.id)
+      const defaults = meta.default_timbre_for?.[panelVals.language] ?? meta.default_timbre_for?.auto
+      for (const role of ['a', 'b', 'c', 'solo'] as const) {
+        const key = `${role}.timbre` as const
+        if (!ids.length || ids.includes(jobVoice[key] ?? '')) continue
+        const preferred = defaults?.[role]
+        jobVoice[key] = preferred && ids.includes(preferred) ? preferred : ids[role === 'b' ? 1 : role === 'c' ? 2 : 0] ?? ids[0]
       }
     } catch {}
   }
@@ -1217,12 +1235,21 @@
     <div class="header-bar">
       <a href="/" class="mono kicker">
         <picture class="brand-mark-picture">
-          <source srcset="/sazito-mark-dark.svg" media="(prefers-color-scheme: dark)" />
-          <img src="/sazito-mark.svg" class="brand-mark" alt="" width="56" height="56" />
+          <img src={dark ? '/sazito-mark-dark.svg' : '/sazito-mark.svg'} class="brand-mark" alt="" width="56" height="56" />
         </picture>
         <span class="brand-title">پادکست سازیتو</span>
       </a>
       <div class="header-actions">
+        <label class="theme-choice mono">ظاهر
+          <select id="appearance" value={theme} onchange={e => changeTheme(e.currentTarget.value)}>
+            <option value="system">سیستم</option>
+            <option value="dark">تیره</option>
+            <option value="light">روشن</option>
+          </select>
+        </label>
+        <button type="button" class="header-action mono" onclick={openLibrary} title="قسمت‌های ذخیره‌شده در این برنامه">
+          <Icon name="history" size={13} /> سابقه
+        </button>
         {#if nostrIdentity}
           <button
             type="button"
@@ -1238,10 +1265,10 @@
             type="button"
             class="header-action mono"
             onclick={() => (nostrOpen = true)}
-            title="ورود با نوستر"
-            aria-label="ورود با نوستر"
+            title="اتصال اختیاری به شبکهٔ نوستر"
+            aria-label="نوستر (اختیاری)"
           >
-            <Icon name="key" size={13} /> ورود
+            <Icon name="key" size={13} /> نوستر
           </button>
         {/if}
         {#if screen === 'compose'}
@@ -1282,6 +1309,7 @@
       <h1>خوراک اضافه کنید<br>و قسمت‌های تازه را بشنوید</h1>
     {:else if screen === 'library'}
       <h1>کتابخانهٔ<br />پادکست‌های شما</h1>
+      <p class="mono">قسمت‌های تکمیل‌شده روی همین سرور ذخیره می‌شوند و به نوستر نیازی ندارند. برای سوابق متن و کتاب، <button class="link mono" onclick={openContent}>متن و کتاب</button> را باز کنید.</p>
     {:else if screen === 'content'}
       <h1>کل منبع،<br />کل اپیزود.</h1>
     {:else if screen === 'faq'}
@@ -1736,7 +1764,7 @@
         <button class="foot-link mono" onclick={goAbout}>درباره</button>
       </nav>
       <div class="foot-meta mono tagline">
-        {#if meta}<span class="nobrk"><a href="https://vozonda.com/changelog/" target="_blank" rel="noopener" class="dev-link">v{meta.version}</a> ·</span> {/if}
+        {#if meta}<span class="nobrk">v{meta.version} ·</span> {/if}
           <span class="nobrk">پادکست شخصی</span> · <span class="nobrk">سازگار با نوستر</span> · <span class="nobrk">چند موتور صوتی</span> · <span class="nobrk">متن‌باز</span>
       </div>
     </footer>
@@ -1781,7 +1809,20 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
+  }
+  .theme-choice {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--ink-soft);
+    font-size: var(--ui-size);
+  }
+  .theme-choice select {
+    width: auto;
+    min-height: 30px;
+    padding-block: 2px;
+    font: inherit;
   }
 
   .header-action {
@@ -2199,8 +2240,7 @@
     }
   }
   .tagline :global(a),
-  .foot-meta :global(a),
-  .dev-link {
+  .foot-meta :global(a) {
     color: var(--ink-soft);
     text-decoration: underline;
     text-underline-offset: 2px;
@@ -2211,8 +2251,7 @@
     line-height: 18px;
   }
   .tagline :global(a:hover),
-  .foot-meta :global(a:hover),
-  .dev-link:hover {
+  .foot-meta :global(a:hover) {
     color: var(--green);
   }
 

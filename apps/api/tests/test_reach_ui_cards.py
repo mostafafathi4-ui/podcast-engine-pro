@@ -55,7 +55,7 @@ def test_warnings_when_the_choice_cannot_work_from_this_address():
 
 
 def test_checklist_is_honest():
-    assert "https://github.com/Vozonda/vozonda/issues/58" in CARD and "هنوز پشتیبانی نمی‌شود" in CARD
+    assert 'href="https://' not in CARD and "هنوز پشتیبانی نمی‌شود" in CARD
     # no check mark for a feature that does not exist yet (the fleet draft ticked 'square cover' for any feed)
     assert "hasCover" not in CARD
     assert "address.scope === 'internet'" in CARD and "address.answers === true" in CARD

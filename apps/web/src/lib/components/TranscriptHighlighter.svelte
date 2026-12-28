@@ -697,9 +697,7 @@
     }
   }
 
-  @media (prefers-color-scheme: dark) {
-    .hl-dot-user { background: #1e7a1e; border-color: #1e7a1e; }
-    .hl-mark.hl-user { background: #1e7a1e; }
-    :global(.hl-hit-user) { border-bottom-color: #2a8a2a; }
-  }
+  :global(html[data-theme='dark']) .hl-dot-user { background: #1e7a1e; border-color: #1e7a1e; }
+  :global(html[data-theme='dark']) .hl-mark.hl-user { background: #1e7a1e; }
+  :global(html[data-theme='dark'] .hl-hit-user) { border-bottom-color: #2a8a2a; }
 </style>

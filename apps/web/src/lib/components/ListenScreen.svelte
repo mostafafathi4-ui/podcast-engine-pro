@@ -2758,12 +2758,6 @@
         </button>
       {/if}
 
-      {#if /^https?:\/\//i.test(sourceUrl ?? '')}
-        <a href={sourceUrl} target="_blank" rel="noopener noreferrer" class="facts-action-pill" title="باز کردن منبع در زبانهٔ تازه">
-          <Icon name="link" size={13} />
-          <span class="action-text">متن‌باز</span>
-        </a>
-      {/if}
     </div>
 
     <dl class="mono facts">
@@ -2797,9 +2791,7 @@
       </dd></div>
       <div class="fact-row"><dt>منبع</dt><dd>
         {#if /^https?:\/\//i.test(sourceUrl ?? '')}
-          <a href={sourceUrl} target="_blank" rel="noopener noreferrer" class="fact-link" title={sourceUrl}>
-            <Icon name="link" size={11} /> <span>{sourceLabel.slice(0, 72)}{sourceLabel.length > 72 ? '…' : ''}</span>
-          </a>
+          <bdi title={sourceUrl}>{sourceLabel.slice(0, 72)}{sourceLabel.length > 72 ? '…' : ''}</bdi>
         {:else if sourceLabel && jobId}
           <a href={`/source/${jobId}`} class="fact-link" title="مشاهدهٔ متن منبع">
             <Icon name="file-text" size={11} /> <span>{sourceLabel}</span>
