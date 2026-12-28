@@ -12,7 +12,7 @@ All routes, dialogs and the installed application start in Persian (`lang=fa`, `
 
 Use natural casing for Persian category labels. Wrap long code examples without hiding text. The footer and the compose shortcut both lead to settings. Keep queue messages as plain text, and confirm stopping a voice render. In the library, confirm deletions and keep failed deletions visible. The failed-job cleanup never includes active or review-pending episodes.
 
-Defer provider discovery until customization or settings opens. Preserve unsubmitted text and unprocessed links on errors. Only explicit confirmation can omit failed sources. Both start buttons use the same checks. Stop requests use `POST /jobs/{id}/cancel` and never delete an episode, even if its render completed before the request arrived.
+Defer provider discovery until customization or settings opens. Point from the writer selector to voice settings. Allow for a slow first probe, show progress beside the voice selector, and offer a read-only retry if discovery fails or returns no voice engines. Preserve unsubmitted text and unprocessed links on errors. Only explicit confirmation can omit failed sources. Both start buttons use the same checks. Stop requests use `POST /jobs/{id}/cancel` and never delete an episode, even if its render completed before the request arrived.
 
 ### Content source dictation
 
@@ -110,15 +110,15 @@ Type scale (fluid, clamp-based, single source via CSS tokens):
 Spacing: 4px base grid; section rhythm `--space-6: 64px`.
 UI mono size: exactly one, `--ui-size: 13px`; nothing between it and the
 serif display/lede sizes.
-Radius: 2px on inputs/buttons (print-like), 12px on cards if ever needed.
+Radius: 12px base on inputs, buttons, cards and drawers (`--radius`), 6px compact (`--radius-sm`) on checkboxes, badges, progress and tooltips. Never pill buttons; true circles (avatars, dots, thumbs) stay 50%.
 Shadows: minimal tactile affordance on interactive form controls (`0 1px 2px rgba(0,0,0,0.04)`). Depth comes from type hierarchy and hairlines.
 
 Form controls (Calm Grid doctrine):
 - Text inputs (`input[type='text']`, `input[type='url']`, `input[type='search']`): 1.5px solid border, subtle 5-8% surface tint matching dropdowns, uniform `--ui-size` font, 44px min-height, and sage green outline on focus.
 - Dropdowns (`select`): 1.5px solid border, subtle 7-8% surface tint background, clear 1.75px stroke chevron arrow. Unmistakable clickability without visual clutter.
-- Segmented Controls & Mode Toggles (`.seg`): Enclosed in a `.seg` container (subtle 4% ink-on-paper tint, 1px hairline border, `var(--radius)`). Buttons inside inherit 2px radius, lowercase mono font and muted `--ink-soft` text for unselected options. The active state uses `color-mix(in srgb, var(--green) 12%, var(--paper))`, accent text/border and bold 600 weight, not a solid white/ink block on dark paper. Radio groups support arrow keys, Home/End and a single Tab stop.
+- Segmented Controls & Mode Toggles (`.seg`): Enclosed in a `.seg` container (subtle 4% ink-on-paper tint, 1px hairline border, `var(--radius)`). Buttons inside inherit `--radius`, lowercase mono font and muted `--ink-soft` text for unselected options. The active state uses `color-mix(in srgb, var(--green) 12%, var(--paper))`, accent text/border and bold 600 weight, not a solid white/ink block on dark paper. Radio groups support arrow keys, Home/End and a single Tab stop.
 - Dedicated Icon System: Lucide-derived inline SVG icons via `<Icon name="..." />` only. Zero raw Unicode emojis in UI components. Decoration is a defect; icons must be quiet, functional, and inherit `currentColor`.
-- Checkboxes (`input[type='checkbox']`): 17px squared box with `--radius`, sage green `#84B832` fill on checked, and paper checkmark.
+- Checkboxes (`input[type='checkbox']`): 17px box with `--radius-sm`, sage green `#84B832` fill on checked, and paper checkmark.
 - Sliders (`input[type='range']`): 6px line track, 16px circular grab thumb in `--green` with scale(1.15) on hover/grab.
 - Value Splits (Podcasting 2.0 V4V): Single multi-segment proportion bar with live percentage segments (Creator = `--green`, Source = `--amber`, App = `--line`), intelligent 100% auto-balancing against Creator anchor, locked server-env host node address with fixed badge, and instant presets (70/20/10 trio split, 50/50 creator+app, 34/33/33 equal).
 - Host Lineup Preview (Compose): Dynamic preview card at the base of the voices panel showing real-time host pills with custom names, gender icons, selected timbres, and active emotion tags.
@@ -384,7 +384,7 @@ boost: [+50 sats] [+100 sats] [+500 sats] [custom boost...]       stream: [off] 
   B  analyst      "Older than most people's stacks. That is the story."
 ```
 
-- Player container features an organic ambient blur backdrop with a clean 2-column layout: left column hosts play button + host byline, full-width interactive Waveform, and time/controls (`[1.0x] [play options]`); right column anchors the sharp 1:1 artwork thumbnail (112x112px).
+- Player container features an organic ambient blur backdrop with a clean 2-column layout: left column hosts play button + host byline, full-width interactive Waveform, and time/controls (`[1.0x] [play options]`); right column anchors the rounded 1:1 artwork thumbnail (112x112px).
 - Unified episode navigation (`.seg`): consolidates all 6 episode areas into a single tab bar directly under the player. No accordions above or below. Tabs: `transcript`, `chapters (N)`, `takeaways (N)`, `highlights (N)`, `clips (N)`, `facts`.
 - V4V boost strip: 1-click sats boost (+50, +100, +500), `custom boost...` action opening the full NIP-57 modal, and sats/min streaming while listening.
   Signed requests require an explicit recipient key and an active extension identity. A Lightning server's receipt key does not identify the creator. Quick boosts and streaming omit automatic notes when the service does not accept them. Custom comments must fit or the listener is asked to review the invoice request.

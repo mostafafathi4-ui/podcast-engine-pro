@@ -375,7 +375,7 @@
   .pin:focus-visible {
     outline: 2px solid var(--green);
     outline-offset: 2px;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
   }
   .pin-tip {
     position: absolute;
@@ -383,7 +383,7 @@
     transform: translateX(-50%);
     background: var(--paper);
     border: 1px solid color-mix(in srgb, var(--ink) 18%, var(--line));
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     padding: 8px 10px;
     min-width: 160px;
     max-width: 240px;

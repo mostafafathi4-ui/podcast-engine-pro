@@ -50,8 +50,8 @@ Current release milestone: v0.7.3 (dynamic continuous dev build v0.7.3-dev.NNNN;
    screens means updating the doc in the same commit.
 2. **No UI framework.** Svelte 5 runes (`$state`, `$derived`, `$props`) + plain CSS custom
    properties. No component libraries, no Tailwind, no icon fonts.
-3. **Calm Grid tokens only** (`apps/web/src/lib/styles/tokens.css`): radius strictly 2px
-   (`var(--radius)`), never pill buttons; mode toggles use the `.seg` pattern
+3. **Calm Grid tokens only** (`apps/web/src/lib/styles/tokens.css`): radius 12px
+   (`var(--radius)`) with a 6px compact variant (`--radius-sm`), never pill buttons; mode toggles use the `.seg` pattern
    (`color-mix(in srgb, var(--green) 12%, var(--paper))`), never solid white/ink blocks on dark
    paper; lowercase UI labels (`podcast`, `key takeaways`, `stream: off`).
 4. **No raw emoji** in UI templates or components: `<Icon name="..." />` from

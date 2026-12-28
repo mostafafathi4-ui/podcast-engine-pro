@@ -136,7 +136,8 @@ export interface ProviderStatus {
 
 let discovery: Promise<ProviderStatus> | undefined
 export function fetchProviders(): Promise<ProviderStatus> {
-  return discovery ??= get<ProviderStatus>('/providers').finally(() => { discovery = undefined })
+  // Discovery includes a writer probe and OS certificate setup on a cold Windows start.
+  return discovery ??= get<ProviderStatus>('/providers', 15000).finally(() => { discovery = undefined })
 }
 
 export interface LlmProbeResult {

@@ -53,7 +53,10 @@
   let discoveryFailed = $state(false)
   async function discover() {
     discoveryFailed = false
-    try { providers = await fetchProviders() } catch { discoveryFailed = true }
+    try {
+      providers = await fetchProviders()
+      discoveryFailed = !ttsOptions.length
+    } catch { discoveryFailed = true }
   }
   onMount(() => { void discover() })
 
@@ -1003,6 +1006,7 @@
         </div>
         <div class="opt">
           <label class="lab mono" for="s-llm-engine">انتخاب نویسنده</label>
+          <p class="help">برای انتخاب موتور صدا به بخش «گویندگی» بروید.</p>
           <select
             id="s-llm-engine"
             class="mono"
@@ -1511,7 +1515,12 @@
               {/if}
             {/each}
           </select>
-          {#if selectedEngine}
+          {#if discoveryFailed}
+            <p class="help" role="alert">فهرست موتورهای صدا دریافت نشد.</p>
+            <button type="button" class="quiet mono" onclick={discover}>تلاش دوباره برای دریافت صداها</button>
+          {:else if !ttsOptions.length}
+            <p class="help" role="status">در حال دریافت فهرست موتورهای صدا...</p>
+          {:else if selectedEngine}
             <p class="help">{engineName(selectedEngine.label)}{selectedEngine.license ? ` · ${selectedEngine.license}` : ''}</p>
           {:else}
             <p class="help" role="status">وضعیت موتور فعلی مشخص نیست. اتصال به سرور را بررسی کنید.</p>
