@@ -69,8 +69,8 @@ def _source_text(body: ContentRunIn, settings: ContentSettings) -> tuple[str, st
         return text, None
     candidate = Path(str(body.source_path)).expanduser()
     try:
-        resolved = candidate.resolve()
         root = settings.input_dir.resolve()
+        resolved = (candidate if candidate.is_absolute() else root / candidate).resolve()
     except OSError as exc:
         raise HTTPException(422, f"bad source_path: {exc}") from exc
     if not resolved.is_relative_to(root):

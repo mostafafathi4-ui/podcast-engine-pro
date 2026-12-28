@@ -140,6 +140,7 @@ async function accessibility(page, label) {
     // Fault injection is separate from the real-service-worker integration.
     const faultContext = await browser.newContext({ serviceWorkers: 'block' });
     const faultPage = await faultContext.newPage();
+    faultPage.on('pageerror', err => result.errors.push(String(err)));
     await faultPage.route('**/content/profiles', route => route.abort('failed'));
     await faultPage.goto(`${BASE}/#content`);
     await faultPage.getByRole('alert').filter({ hasText: 'بارگذاری پروفایل‌های اپیزود ناموفق بود' }).waitFor();
@@ -151,29 +152,50 @@ async function accessibility(page, label) {
     // Return to a live run, then inspect another run without stopping list updates.
     const pending = { id: 'pending-file', mode: 'book', status: 'queued', current_stage: null };
     const uncertain = { id: 'uncertain-file', mode: 'full', status: 'failed', current_stage: 'script' };
-    let reads = 0, writes = 0;
+    let reads = 0, writes = 0, detailReads = 0;
     await faultPage.route('**/content/runs**', route => {
       if (route.request().method() !== 'GET') {
         writes++;
         return route.abort();
       }
       if (route.request().url().endsWith('/uncertain-file')) {
-        return route.fulfill({ json: { ...uncertain, stages: {}, manifest: {}, writer_unresolved: true } });
+        detailReads++;
+        if (detailReads === 2) return route.abort();
+        return route.fulfill({ json: { ...uncertain, stages: {}, manifest: {}, writer_unresolved: detailReads > 2 } });
       }
       reads++;
       if (reads === 2) return route.abort();
-      const status = reads === 1 ? 'queued' : reads === 3 ? 'running' : 'done';
+      const status = reads === 1 ? 'queued' : detailReads < 1 ? 'running' : 'done';
       return route.fulfill({ json: { runs: [{ ...pending, status }, uncertain] } });
     });
     await faultPage.reload();
+    const draft = faultPage.locator('.content-layout textarea');
+    const file = faultPage.locator('.path-input');
+    await draft.fill('متن منبع');
+    await file.fill('sample-podcast-source.md');
+    await faultPage.getByRole('button', { name: 'شروع اجرا', exact: true }).click();
+    await faultPage.getByRole('alert').filter({ hasText: 'فقط یک منبع انتخاب کنید' }).waitFor();
+    check('ambiguous sources preserve both drafts without submission', writes === 0 && await draft.inputValue() === 'متن منبع' && await file.inputValue() === 'sample-podcast-source.md');
     const row = faultPage.locator('.run-row').filter({ hasText: pending.id });
     await row.filter({ hasText: 'در صف' }).waitFor();
     await faultPage.getByText('به‌روزرسانی اجراها ناموفق بود.').waitFor();
     check('return to active list: transient error keeps the queued file', await row.isVisible());
     await faultPage.getByRole('button', { name: 'تلاش دوباره برای اجراها' }).click();
     await row.filter({ hasText: 'در حال اجرا' }).waitFor();
-    await faultPage.locator('.run-row').filter({ hasText: uncertain.id }).click();
+    const uncertainRow = faultPage.locator('.run-row').filter({ hasText: uncertain.id });
+    await uncertainRow.click();
+    const resume = faultPage.getByRole('button', { name: 'ادامه اجرا', exact: true });
+    await faultPage.locator('#run-h').filter({ hasText: uncertain.id }).waitFor();
+    check('initial detail permits resume before fault', await resume.isEnabled());
+    const stale = faultPage.getByRole('alert').filter({ hasText: 'به‌روزرسانی جزئیات این فایل ناموفق بود' });
+    await stale.waitFor();
+    await row.filter({ hasText: 'انجام‌شده' }).waitFor();
+    check('detail failure retains selection and blocks stale resume', detailReads === 2 && await resume.isDisabled() && await faultPage.locator('.run-row.sel').filter({ hasText: uncertain.id }).isVisible());
+    await accessibility(faultPage, 'stale-detail');
+    await faultPage.getByRole('button', { name: 'تلاش دوباره برای جزئیات', exact: true }).press('Enter');
+    await stale.waitFor({ state: 'hidden' });
     await faultPage.getByText(/نتیجهٔ درخواست نویسنده مشخص نیست/).waitFor();
+    check('keyboard retry refreshes details once without resubmission', detailReads === 3 && writes === 0);
     check('unresolved writer disables resume', await faultPage.getByRole('button', { name: 'ادامه اجرا', exact: true }).isDisabled());
     await row.filter({ hasText: 'انجام‌شده' }).waitFor();
     check('other file completes without replacing selection or posting', writes === 0 && (await faultPage.locator('#run-h').innerText()).includes(uncertain.id));

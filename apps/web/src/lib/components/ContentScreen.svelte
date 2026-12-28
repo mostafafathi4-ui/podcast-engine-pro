@@ -91,6 +91,7 @@
   let listRequest = 0
   let selectionRequest = 0
   let opening = $state(false)
+  let detailError = $state(false)
 
   function isActive(run: ContentRunSummary) {
     return run.status === 'running' || run.status === 'queued'
@@ -132,8 +133,10 @@
       const run = await getContentRun(id)
       if (request !== selectionRequest) return
       selected = run
+      detailError = false
       if (!background) error = ''
     } catch (err) {
+      if (request === selectionRequest && background) detailError = true
       if (request === selectionRequest && !background) error = err instanceof Error ? err.message : 'خواندن این اجرا ناموفق بود'
     } finally {
       if (request === selectionRequest) opening = false
@@ -144,6 +147,10 @@
     if (busy) return
     const text = markdown.trim()
     const path = sourcePath.trim()
+    if (text && path) {
+      error = 'فقط یک منبع انتخاب کنید. متن یا مسیر فایل را پاک کنید.'
+      return
+    }
     if (!text && !path) {
       error = 'متن مارک‌داون را بچسبانید یا نام یک فایل در پوشه ورودی را بنویسید'
       return
@@ -166,7 +173,7 @@
   }
 
   async function resume() {
-    if (!selected || busy || opening || active || selected.writer_unresolved) return
+    if (!selected || busy || opening || active || detailError || selected.writer_unresolved) return
     busy = true
     error = ''
     const id = selected.id
@@ -194,7 +201,7 @@
     if (!tracking) return
     let stopped = false
     async function poll() {
-      const detail = active && selected && !opening && !busy ? openRun(selected.id, true) : undefined
+      const detail = selected && !opening && !busy ? openRun(selected.id, true) : undefined
       await Promise.all([refreshRuns(), detail])
       if (!stopped) timer = setTimeout(poll, 3000)
     }
@@ -331,7 +338,7 @@
 
     <label class="field">
       <span class="mono field-label">یا یک فایل در پوشه ورودی</span>
-      <input class="mono path-input" type="text" dir="ltr" bind:value={sourcePath} placeholder="input/sample-podcast-source.md" />
+      <input class="mono path-input" type="text" dir="ltr" bind:value={sourcePath} placeholder="sample-podcast-source.md" />
     </label>
 
     <div class="actions">
@@ -388,6 +395,10 @@
         <span class="mono badge status">{statusLabel(selected.status)}</span>
       </div>
 
+      {#if detailError}
+        <p class="mono err" role="alert">به‌روزرسانی جزئیات این فایل ناموفق بود. آخرین وضعیت دریافت‌شده را می‌بینید.</p>
+        <button type="button" class="quiet mono" onclick={() => selected && openRun(selected.id)} disabled={opening}>تلاش دوباره برای جزئیات</button>
+      {/if}
       <div class="facts mono">
         <span>{selected.manifest.sections ?? 0} بخش</span>
         <span>{selected.manifest.chunks ?? 0} قطعه</span>
@@ -481,7 +492,7 @@
         <p class="mono err" role="alert">نتیجهٔ درخواست نویسنده مشخص نیست. برای جلوگیری از ارسال تکراری، ادامهٔ اجرا تا بررسی نتیجه غیرفعال است.</p>
       {/if}
       <div class="actions">
-        <button type="button" class="primary mono" onclick={resume} disabled={busy || active || opening || selected.writer_unresolved}>
+        <button type="button" class="primary mono" onclick={resume} disabled={busy || active || opening || detailError || selected.writer_unresolved}>
           {busy ? 'در حال ادامه...' : 'ادامه اجرا'}
         </button>
       </div>

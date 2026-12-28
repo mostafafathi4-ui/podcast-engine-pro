@@ -16,7 +16,7 @@ Defer provider discovery until customization or settings opens. Preserve unsubmi
 
 ### Content source dictation
 
-The empty Markdown editor and its Persian hint start on the right. Once text is present the editor follows the source language. Clearing it restores the right-to-left hint.
+The empty Markdown editor and its Persian hint start on the right. Once text is present the editor follows the source language. Clearing it restores the right-to-left hint. Enter a file name relative to the configured input folder or paste text. If both are supplied, retain both drafts and ask the user to choose before submission.
 
 The content screen (`#content`) is fully localized in Persian with right-to-left
 layout (dir=rtl, lang=fa on the layout root). All labels, badges, stage names,
@@ -31,6 +31,9 @@ While any listed run is queued or running, refresh the list automatically, inclu
 after a return to the screen. Preserve the selected episode and its playback. Show
 the last known list and a retry button on connection loss. For an inactive run with
 an unresolved writer request, explain why resume is disabled in Persian.
+During tracking also refresh the selected details. If that read fails, mark the
+last known state as stale next to the heading. Disable resume until a fresh read
+succeeds. The keyboard-accessible retry reads details only.
 Partial hypotheses never replace source text. Microphone permission is requested
 only after an explicit click, and tracks are released on stop, failure and
 navigation. No new admin screen or visual tokens are introduced.
