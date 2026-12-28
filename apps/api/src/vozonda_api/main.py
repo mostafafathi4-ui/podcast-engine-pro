@@ -162,7 +162,7 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
             pass
 
 
-app = FastAPI(title="Vozonda", version=__version__, lifespan=_lifespan)
+app = FastAPI(title="پادکست سازیتو", version=__version__, lifespan=_lifespan)
 # Single-job concurrency gate - GPU/CPU resources on sparki are shared
 _job_semaphore = asyncio.Semaphore(1)
 _cors_env = env("CORS_ORIGINS", "")
@@ -2664,13 +2664,14 @@ async def render_watchlist_digest(wid: str) -> dict:
 SHARE_TMPL = """<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title} · vozonda</title>
+<title>{title} · پادکست سازیتو</title>
 <meta name="description" content="{desc}">
 <link rel="canonical" href="{url}">
 <meta property="og:type" content="audio.episode">
-<meta property="og:site_name" content="vozonda">
+<meta property="og:site_name" content="پادکست سازیتو">
 <meta property="og:title" content="{title}">
 <meta property="og:description" content="{desc}">
 <meta property="og:url" content="{url}">
@@ -2705,7 +2706,7 @@ SHARE_TMPL = """<!doctype html>
   "uploadDate": "{created_at}",
   "publisher": {{
     "@type": "Organization",
-    "name": "vozonda",
+    "name": "پادکست سازیتو",
     "url": "{app_url}"
   }},
   "creator": {{
@@ -2721,7 +2722,7 @@ SHARE_TMPL = """<!doctype html>
          font-family:'Source Serif 4',Georgia,serif; line-height:1.65; }}
   main {{ max-width:680px; margin:0 auto; padding:48px 24px; }}
   .kick {{ font-family:ui-monospace,Menlo,monospace; font-size:.75rem;
-          letter-spacing:.05em; color:var(--green); }}
+          letter-spacing:normal; color:#4a7300; }}
   h1 {{ font-size:1.9rem; line-height:1.2; margin:.4rem 0 .2rem; }}
   .meta {{ font-family:ui-monospace,Menlo,monospace; font-size:.75rem; color:var(--soft); }}
   audio {{ width:100%; margin:24px 0 8px; }}
@@ -2756,7 +2757,7 @@ SHARE_TMPL = """<!doctype html>
 </head>
 <body>
 <main>
-  <p class="kick">// vozonda</p>
+  <p class="kick">پادکست سازیتو</p>
   <h1>{title}</h1>
   <p class="meta">{meta_line}</p>
   <audio dir="ltr" controls preload="metadata" src="{audio}"></audio>
@@ -2765,7 +2766,7 @@ SHARE_TMPL = """<!doctype html>
   {zap_row}
   {teaser}
   <footer>
-    پادکست تولیدشده با هوش مصنوعی وزوندا.<br>
+    پادکست تولیدشده با هوش مصنوعی در پادکست سازیتو.<br>
     {zap_footer}
   </footer>
 </main>
@@ -2944,8 +2945,8 @@ async def share_page(job_id: str, request: Request):
     title = job.get("title") or "untitled"
     lines = (job.get("script") or [])[:6]
     turns = len(job.get("script") or [])
-    show_name = (job.get("show_name") or "").strip() or "vozonda"
-    show_author = (job.get("show_author") or "").strip() or "vozonda"
+    show_name = (job.get("show_name") or "").strip() or "پادکست سازیتو"
+    show_author = (job.get("show_author") or "").strip() or "پادکست سازیتو"
     language = job.get("language") or "en"
     duration_ms = job.get("duration_ms")
     if duration_ms:
@@ -3026,7 +3027,7 @@ async def share_page(job_id: str, request: Request):
     </div>
   </div>
 </div>""" if lightning_address else ""
-    og_alt = f"Cover image for {htmllib.escape(title)} episode by {htmllib.escape(show_author)} on vozonda"
+    og_alt = f"تصویر قسمت «{htmllib.escape(title)}» از {htmllib.escape(show_author)}"
     source_links = "".join(
         f'<p class="meta">منبع: <a href="{htmllib.escape(u, quote=True)}">{htmllib.escape(u)}</a></p>'
         for u in _job_source_urls(job)
@@ -3049,7 +3050,7 @@ async def share_page(job_id: str, request: Request):
 
     return SHARE_TMPL.format(
         title=htmllib.escape(title),
-        desc=htmllib.escape(f"{turns} نوبت گفتار · وزوندا"),
+        desc=htmllib.escape(f"{turns} نوبت گفتار · پادکست سازیتو"),
         url=_attr(f"{base}/e/{job_id}"),
         img=_attr(img_url),
         # opened with the feed key (a private episode's link in the feed): the player needs it too
@@ -3075,13 +3076,14 @@ async def share_page(job_id: str, request: Request):
 CLIP_SHARE_TMPL = """<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
 <meta name="description" content="{desc}">
 <link rel="canonical" href="{url}">
 <meta property="og:type" content="audio.episode">
-<meta property="og:site_name" content="vozonda">
+<meta property="og:site_name" content="پادکست سازیتو">
 <meta property="og:title" content="{title}">
 <meta property="og:description" content="{desc}">
 <meta property="og:url" content="{url}">
@@ -3123,7 +3125,7 @@ CLIP_SHARE_TMPL = """<!doctype html>
          font-family:'Source Serif 4',Georgia,serif; line-height:1.65; }}
   main {{ max-width:680px; margin:0 auto; padding:48px 24px; }}
   .kick {{ font-family:ui-monospace,Menlo,monospace; font-size:.75rem;
-          letter-spacing:.05em; color:var(--green); }}
+          letter-spacing:normal; color:#4a7300; }}
   h1 {{ font-size:1.9rem; line-height:1.2; margin:.4rem 0 .2rem; }}
   .meta {{ font-family:ui-monospace,Menlo,monospace; font-size:.75rem; color:var(--soft); }}
   audio {{ width:100%; margin:24px 0 8px; }}
@@ -3141,14 +3143,14 @@ CLIP_SHARE_TMPL = """<!doctype html>
 </head>
 <body>
 <main>
-  <p class="kick">// vozonda</p>
+  <p class="kick">پادکست سازیتو</p>
   <h1>{title} <span class="clip-badge">برش {turn_start}–{turn_end}</span></h1>
   <p class="meta">{meta_line}</p>
   <audio dir="ltr" controls preload="metadata" src="{audio}"></audio>
   <p class="meta"><a href="{audio}">دریافت برش MP3</a></p>
   <blockquote>{transcript}</blockquote>
   <footer>
-    برشی از پادکست تولیدشده با هوش مصنوعی وزوندا.<br>
+    برشی از پادکست تولیدشده با هوش مصنوعی در پادکست سازیتو.<br>
     <a href="{app_url}"><strong>پادکست خود را بسازید</strong></a> · <a href="{episode_url}">قسمت کامل</a>
   </footer>
 </main>
@@ -3193,8 +3195,8 @@ async def clip_share_page(job_id: str, clip_spec: str, request: Request):
     )
     turns = len(script)
     base = public_base(request)
-    show_name = (job.get("show_name") or "").strip() or "vozonda"
-    show_author = (job.get("show_author") or "").strip() or "vozonda"
+    show_name = (job.get("show_name") or "").strip() or "پادکست سازیتو"
+    show_author = (job.get("show_author") or "").strip() or "پادکست سازیتو"
     language = job.get("language") or "en"
     created_at = job.get("created_at")
     if created_at:
@@ -3215,7 +3217,7 @@ async def clip_share_page(job_id: str, clip_spec: str, request: Request):
         img_url = f"{base}/img/{og_img}" if not og_img.startswith("http") else og_img
     else:
         img_url = f"{base}/og-default.png"
-    og_alt = f"Clip {turn_start}-{turn_end} of {htmllib.escape(episode_title)}"
+    og_alt = f"برش {turn_start} تا {turn_end} از «{htmllib.escape(episode_title)}»"
 
     # SEO: quote-driven title and rich description
     quote = clip_quote_snippet(script, turn_start, turn_end)
@@ -3560,7 +3562,7 @@ async def serve_image(filename: str, request: Request) -> FileResponse:
                 from .cover import generate_template_cover
 
                 generate_template_cover(
-                    job.get("title") or "vozonda episode",
+                    job.get("title") or "پادکست سازیتو",
                     style=job.get("style") or "balanced",
                     output=path,
                     size=1200,
@@ -3601,7 +3603,7 @@ async def get_vtt(job_id: str) -> Response:
     if not script:
         raise HTTPException(404, "no script available")
 
-    title = job.get("title") or "vozonda episode"
+    title = job.get("title") or "پادکست سازیتو"
     vtt_lines = ["WEBVTT", "", f"NOTE Title: {title}", ""]
     for i, turn in enumerate(script):
         t0 = float(turn.get("t0", i * 5))
@@ -3646,11 +3648,12 @@ async def share_clip(clip_id: str) -> HTMLResponse:
     if not clip_file.exists():
         raise HTTPException(404, "clip not found")
 
-    title = "Vozonda Clip"
+    title = "برش صوتی پادکست سازیتو"
     audio_url = _attr(f"/audio/{quote(clip_id)}.mp3")
     html = f"""<!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{title}</title>
@@ -3671,9 +3674,9 @@ async def share_clip(clip_id: str) -> HTMLResponse:
 </head>
 <body>
   <div class="card">
-    <h1>برش صوتی وزوندا</h1>
+    <h1>برش صوتی پادکست سازیتو</h1>
     <audio dir="ltr" controls autoplay src="{audio_url}"></audio>
-    <div><a href="/">open in vozonda &rarr;</a></div>
+    <div><a href="/">باز کردن در پادکست سازیتو &larr;</a></div>
   </div>
 </body>
 </html>"""
@@ -4195,7 +4198,7 @@ def serve(argv: list[str] | None = None) -> None:
 
     parser = argparse.ArgumentParser(
         prog="vozonda",
-        description="Vozonda orchestrator API (the web UI ships in the Docker image). "
+        description="پادکست سازیتو orchestrator API (the web UI ships in the Docker image). "
         "Settings come from VOZONDA_* environment variables, see .env.example.",
     )
     parser.add_argument("--host", default=env("HOST", "127.0.0.1"),

@@ -1,17 +1,5 @@
 #!/usr/bin/env python3
-"""Generate Vozonda brand assets from brand/*.svg into apps/web/public.
-
-Renders:
-  - favicon.svg: brand/vozonda-icon.svg with prefers-color-scheme dark switch
-  - icon-192.png: 192x192
-  - icon-512.png: 512x512
-  - icon-maskable-512.png: 512x512 with icon inside the 80% safe zone on paper
-  - apple-touch-icon.png: 180x180
-  - og-default.png: 1200x630 (lockup on paper with tagline 'Turn sources into your podcast')
-  - github-social.png: 1280x640
-  - nostr-avatar.png: 1024x1024
-  - vozonda-mark.svg / vozonda-mark-dark.svg: mark assets for app header
-"""
+"""Render the پادکست سازیتو identity from the master microphone mark."""
 from __future__ import annotations
 
 import os
@@ -25,10 +13,14 @@ from PIL import Image
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BRAND = REPO_ROOT / "brand"
 PUBLIC = REPO_ROOT / "apps" / "web" / "public"
-
-PAPER_LIGHT = "#faf6ef"
-INK_DARK = "#1a1815"
-TAGLINE = "Turn sources into your podcast"
+NAME = "پادکست سازیتو"
+TAGLINE = "از نوشته‌هایتان پادکست بسازید"
+PAPER = "#faf6ef"
+INK = "#1a1815"
+GREEN = "#4a7300"
+DARK_INK = "#ede8dd"
+DARK_GREEN = "#84b832"
+FONT = "Vazirmatn, 'Noto Sans Arabic', 'Segoe UI', Tahoma, sans-serif"
 
 
 def _find_chrome() -> str:
@@ -43,195 +35,84 @@ def _find_chrome() -> str:
     raise RuntimeError("No headless chrome/chromium found to render SVGs")
 
 
-def render_html_to_png(html_content: str, width: int, height: int, dest_path: Path, chrome_bin: str) -> None:
-    """Render an HTML string to a screenshot of exactly width x height."""
-    with tempfile.NamedTemporaryFile("w", suffix=".html", encoding="utf-8", delete=False) as f:
-        f.write(html_content)
-        f.flush()
-        temp_html = Path(f.name)
-
-    temp_png = temp_html.with_suffix(".png")
-    try:
-        cmd = [
-            chrome_bin,
-            "--headless",
-            "--disable-gpu",
-            "--disable-background-networking",
-            "--no-first-run",
-            "--hide-scrollbars",
-            f"--window-size={width},{height}",
-            f"--screenshot={temp_png}",
-            temp_html.resolve().as_uri(),
-        ]
-        subprocess.run(cmd, capture_output=True, check=True, timeout=60)
-        # Load and normalize with Pillow to ensure deterministic compression & exact dimensions
-        dest_path.parent.mkdir(parents=True, exist_ok=True)
-        with Image.open(temp_png) as im:
-            output = im if im.size == (width, height) else im.resize((width, height), Image.Resampling.LANCZOS)
-            output.save(dest_path, "PNG")
-    finally:
-        temp_html.unlink(missing_ok=True)
-        temp_png.unlink(missing_ok=True)
-
-
-def generate_favicon(dest: Path) -> None:
-    """Create favicon.svg with a prefers-color-scheme switch."""
-    svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Vozonda">
-<title>Vozonda</title>
+def render_html_to_png(body: str, width: int, height: int, chrome: str) -> Image.Image:
+    html = f'''<!doctype html><html lang="fa"><meta charset="utf-8">
 <style>
-  :root {
-    --bubble: #1a1815;
-    --bar: #faf6ef;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bubble: #ede8dd;
-      --bar: #1f1d14;
+body {{ margin:0; position:absolute; top:0; left:0; width:{width}px; height:{height}px; display:grid; place-content:center;
+        justify-items:center; background:{PAPER}; color:{INK}; font-family:{FONT}; }}
+svg {{ display:block; width:100%; }}
+p {{ margin:28px 0 0; font-size:38px; color:{GREEN}; }}
+</style><body dir="rtl">{body}</body></html>'''
+    with tempfile.TemporaryDirectory() as tmp:
+        page = Path(tmp) / 'index.html'
+        png = page.with_suffix('.png')
+        page.write_text(html, encoding='utf-8')
+        subprocess.run([
+            chrome, '--headless', '--disable-gpu', '--disable-background-networking', '--no-first-run',
+            '--hide-scrollbars', '--force-device-scale-factor=1', f'--window-size={max(800, width)},{height + 200}',
+            f'--screenshot={png}', page.as_uri(),
+        ], capture_output=True, check=True, timeout=60)
+        with Image.open(png) as im:
+            # Desktop Chromium reserves space for its toolbar even in some headless builds.
+            return im.crop((0, 0, width, height)).convert('RGB')
+
+
+def _svg(content: str, box: str) -> str:
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{box}" role="img" aria-label="{NAME}">\n'
+            f'  <title>{NAME}</title>\n{content}\n</svg>\n')
+
+
+def vectors() -> dict[str, str]:
+    source = (BRAND / 'sazito-mark.svg').read_text(encoding='utf-8')
+    mark = source.split('</title>\n', 1)[1].split('\n</svg>', 1)[0]
+    mono = mark.replace(GREEN, 'currentColor').replace(INK, 'currentColor')
+    switch = f'''  <style>
+    :root {{ color: {GREEN}; }}
+    @media (prefers-color-scheme: dark) {{ :root {{ color: {DARK_GREEN}; }} }}
+  </style>'''
+    result = {
+        'sazito-mark-mono.svg': _svg(mono, '0 0 64 64'),
+        'favicon.svg': _svg(f'{switch}\n{mono}', '0 0 64 64'),
     }
-  }
-  .bubble { fill: var(--bubble); }
-  .bar { fill: var(--bar); }
-</style>
-<path class="bubble" d="M6 6H58V48H27L14 59V48H6Z"/>
-<rect class="bar" x="13.5" y="22" width="4" height="10"/>
-<rect class="bar" x="19.5" y="17" width="4" height="20"/>
-<rect class="bar" x="25.5" y="13" width="4" height="28"/>
-<rect class="bar" x="31.5" y="19" width="4" height="16"/>
-<rect class="bar" x="37.5" y="14" width="4" height="26"/>
-<rect class="bar" x="43.5" y="21" width="4" height="12"/>
-<rect class="bar" x="49.5" y="18" width="4" height="18"/>
-</svg>
-"""
-    dest.write_text(svg, encoding="utf-8")
+    for suffix, ink, green, bg in [('', INK, GREEN, PAPER), ('-dark', DARK_INK, DARK_GREEN, '#1f1d14')]:
+        symbol = mark.replace(GREEN, green).replace(INK, ink)
+        word = (f'  <text x="104" y="42" text-anchor="middle" direction="rtl" lang="fa" '
+                f'font-family="{FONT}" font-size="28" font-weight="700" fill="{ink}">{NAME}</text>')
+        result[f'sazito-mark{suffix}.svg'] = _svg(symbol, '0 0 64 64')
+        result[f'sazito-icon{suffix}.svg'] = _svg(
+            f'  <rect x="-8" y="-8" width="80" height="80" fill="{bg}"/>\n{symbol}', '-8 -8 80 80')
+        result[f'sazito-lockup{suffix}.svg'] = _svg(
+            f'{word}\n  <g transform="translate(212 0)">\n{symbol}\n  </g>', '0 -4 280 72')
+        if not suffix:
+            result['sazito-wordmark.svg'] = _svg(word, '0 0 208 64')
+    return result
 
 
 def generate_all(output_dir: Path = PUBLIC) -> None:
     chrome = _find_chrome()
     output_dir.mkdir(parents=True, exist_ok=True)
-
-    # 1. Copy mark SVGs for web header
-    shutil.copyfile(BRAND / "vozonda-mark.svg", output_dir / "vozonda-mark.svg")
-    shutil.copyfile(BRAND / "vozonda-mark-dark.svg", output_dir / "vozonda-mark-dark.svg")
-
-    # 2. favicon.svg with prefers-color-scheme
-    generate_favicon(output_dir / "favicon.svg")
-
-    icon_svg_url = (BRAND / "vozonda-icon.svg").resolve().as_uri()
-    lockup_svg_url = (BRAND / "vozonda-lockup.svg").resolve().as_uri()
-
-    # 3. Simple square icons (transparent or native SVG aspect)
-    for name, size in (
-        ("icon-192.png", 192),
-        ("icon-512.png", 512),
-        ("nostr-avatar.png", 1024),
-    ):
-        html = f"""<!doctype html>
-<html>
-<head><meta charset="utf-8"><style>
-  * {{ margin:0; padding:0; box-sizing:border-box; }}
-  html, body {{ width:{size}px; height:{size}px; overflow:hidden; background:transparent; display:flex; align-items:center; justify-content:center; }}
-  img {{ width:{size}px; height:{size}px; display:block; }}
-</style></head>
-<body><img src="{icon_svg_url}"></body>
-</html>"""
-        render_html_to_png(html, size, size, output_dir / name, chrome)
-
-    # 4. apple-touch-icon.png (180x180 on paper background)
-    apple_html = f"""<!doctype html>
-<html>
-<head><meta charset="utf-8"><style>
-  * {{ margin:0; padding:0; box-sizing:border-box; }}
-  html, body {{ width:180px; height:180px; overflow:hidden; background:{PAPER_LIGHT}; display:flex; align-items:center; justify-content:center; }}
-  img {{ width:144px; height:144px; display:block; }}
-</style></head>
-<body><img src="{icon_svg_url}"></body>
-</html>"""
-    render_html_to_png(apple_html, 180, 180, output_dir / "apple-touch-icon.png", chrome)
-
-    # 5. icon-maskable-512.png (512x512 on paper background, safe zone center 80%)
-    maskable_html = f"""<!doctype html>
-<html>
-<head><meta charset="utf-8"><style>
-  * {{ margin:0; padding:0; box-sizing:border-box; }}
-  html, body {{ width:512px; height:512px; overflow:hidden; background:{PAPER_LIGHT}; display:flex; align-items:center; justify-content:center; }}
-  img {{ width:384px; height:384px; display:block; }}
-</style></head>
-<body><img src="{icon_svg_url}"></body>
-</html>"""
-    render_html_to_png(maskable_html, 512, 512, output_dir / "icon-maskable-512.png", chrome)
-
-    # 6. og-default.png (1200x630, lockup on paper with tagline)
-    font_file = (PUBLIC / "fonts" / "source-serif-4-latin-wght-normal.woff2").resolve().as_uri()
-    og_html = f"""<!doctype html>
-<html>
-<head><meta charset="utf-8"><style>
-  @font-face {{
-    font-family: 'Source Serif 4';
-    src: url('{font_file}') format('woff2');
-  }}
-  * {{ margin:0; padding:0; box-sizing:border-box; }}
-  html, body {{
-    width:1200px;
-    height:630px;
-    overflow:hidden;
-    background:{PAPER_LIGHT};
-    display:flex;
-    flex-direction:column;
-    align-items:center;
-    justify-content:center;
-    font-family:'Source Serif 4', Georgia, serif;
-  }}
-  .lockup {{ width:480px; margin-bottom:28px; }}
-  .tagline {{
-    font-size:38px;
-    font-weight:600;
-    color:{INK_DARK};
-    letter-spacing:-0.01em;
-  }}
-</style></head>
-<body>
-  <img class="lockup" src="{lockup_svg_url}">
-  <div class="tagline">{TAGLINE}</div>
-</body>
-</html>"""
-    render_html_to_png(og_html, 1200, 630, output_dir / "og-default.png", chrome)
-
-    # 7. github-social.png (1280x640, lockup on paper with tagline)
-    github_html = f"""<!doctype html>
-<html>
-<head><meta charset="utf-8"><style>
-  @font-face {{
-    font-family: 'Source Serif 4';
-    src: url('{font_file}') format('woff2');
-  }}
-  * {{ margin:0; padding:0; box-sizing:border-box; }}
-  html, body {{
-    width:1200px;
-    height:640px;
-    overflow:hidden;
-    background:{PAPER_LIGHT};
-    display:flex;
-    flex-direction:column;
-    align-items:center;
-    justify-content:center;
-    font-family:'Source Serif 4', Georgia, serif;
-  }}
-  .lockup {{ width:512px; margin-bottom:30px; }}
-  .tagline {{
-    font-size:40px;
-    font-weight:600;
-    color:{INK_DARK};
-    letter-spacing:-0.01em;
-  }}
-</style></head>
-<body>
-  <img class="lockup" src="{lockup_svg_url}">
-  <div class="tagline">{TAGLINE}</div>
-</body>
-</html>"""
-    render_html_to_png(github_html, 1280, 640, output_dir / "github-social.png", chrome)
+    assets = vectors()
+    for name in ('sazito-mark.svg', 'sazito-mark-dark.svg', 'favicon.svg'):
+        (output_dir / name).write_text(assets[name], encoding='utf-8', newline='\n')
+    # Render once per layout. Smaller icons share the same antialiased edges and safe area.
+    icon_svg = assets['sazito-icon.svg']
+    icon = render_html_to_png(f'<div style="width:1024px">{icon_svg}</div>', 1024, 1024, chrome)
+    for name, size in [('icon-192', 192), ('icon-512', 512), ('nostr-avatar', 1024),
+                       ('apple-touch-icon', 180), ('icon-maskable-512', 512)]:
+        scale = int(size * 0.92) if 'maskable' in name else size
+        image = Image.new('RGB', (size, size), PAPER)
+        pad = (size - scale) // 2
+        image.paste(icon.resize((scale, scale), Image.Resampling.LANCZOS), (pad, pad))
+        image.save(output_dir / f'{name}.png')
+    lockup = assets['sazito-lockup.svg']
+    body = f'<div style="width:800px">{lockup}</div><p>{TAGLINE}</p>'
+    social = render_html_to_png(body, 1280, 640, chrome)
+    social.save(output_dir / 'github-social.png')
+    social.crop((40, 5, 1240, 635)).save(output_dir / 'og-default.png')
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
+    for filename, svg in vectors().items():
+        if filename not in ('sazito-mark.svg', 'favicon.svg'):
+            (BRAND / filename).write_text(svg, encoding='utf-8', newline='\n')
     generate_all()
-    print("[gen_brand_assets] All brand assets rendered successfully.")

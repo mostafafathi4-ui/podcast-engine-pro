@@ -92,7 +92,7 @@ def generate_template_cover(
     Returns the output path. Creates a 3000x3000 PNG with:
     - Background color from style palette
     - Title text (wrapped, centered)
-    - Vozonda brand icon in a corner
+    - پادکست سازیتو brand icon in a corner
     """
     from PIL import Image, ImageDraw, ImageFont
 

@@ -107,7 +107,7 @@
   }
 
   $effect(() => {
-    document.title = `وزوندا · ${pageNames[screen]}`
+    document.title = `پادکست سازیتو · ${pageNames[screen]}`
   })
   let url = $state('')
   let text = $state('')
@@ -1217,10 +1217,10 @@
     <div class="header-bar">
       <a href="/" class="mono kicker">
         <picture class="brand-mark-picture">
-          <source srcset="/vozonda-mark-dark.svg" media="(prefers-color-scheme: dark)" />
-          <img src="/vozonda-mark.svg" class="brand-mark" alt="" width="56" height="56" />
+          <source srcset="/sazito-mark-dark.svg" media="(prefers-color-scheme: dark)" />
+          <img src="/sazito-mark.svg" class="brand-mark" alt="" width="56" height="56" />
         </picture>
-        <span class="brand-title">وزوندا</span>
+        <span class="brand-title">پادکست سازیتو</span>
       </a>
       <div class="header-actions">
         {#if nostrIdentity}
@@ -1774,7 +1774,7 @@
     justify-content: space-between;
     gap: var(--space-2);
     margin-bottom: var(--space-4);
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
   }
 
   .header-actions {
@@ -1837,10 +1837,12 @@
   }
 
   .brand-title {
-    font-size: 2.1rem;
+    font-family: var(--font-persian);
+    font-size: clamp(1.4rem, 3.5vw, 1.9rem);
     font-weight: 700;
-    letter-spacing: -0.02em;
-    line-height: 1;
+    white-space: nowrap;
+    letter-spacing: normal;
+    line-height: 1.5;
     color: var(--ink);
   }
 
@@ -1898,7 +1900,7 @@
       height: 44px;
     }
     .brand-title {
-      font-size: 1.6rem;
+      font-size: clamp(1rem, 4.8vw, 1.25rem);
     }
     .kicker {
       min-height: 44px;

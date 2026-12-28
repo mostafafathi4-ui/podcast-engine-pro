@@ -24,6 +24,15 @@ async function main() {
       await page.goto(base, { waitUntil: 'networkidle' })
       await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') })
       check(`${width} initial LCP under 1s`, await page.evaluate(() => window.lcp > 0 && window.lcp < 1000))
+      const brand = 'پادکست سازیتو'
+      const mark = await page.locator('.brand-mark').evaluate(async img => {
+        await img.decode()
+        return new URL(img.currentSrc).pathname
+      })
+      check(`${width}/${colorScheme} brand`, mark === `/sazito-mark${colorScheme === 'dark' ? '-dark' : ''}.svg`
+        && await page.locator('.brand-title').innerText() === brand
+        && await page.locator('meta[property="og:site_name"]').getAttribute('content') === brand)
+      await page.screenshot({ path: path.join(out, `brand-${width}-${colorScheme}.png`) })
       async function scan(route) {
           const data = await page.evaluate(async () => {
             await document.fonts.ready
@@ -42,7 +51,7 @@ async function main() {
           })
           const id = `${width}/${route}/${colorScheme}`
           scans.push({ id, ...data })
-          check(id, data.rtl && !data.overflow && !data.violations.length && data.headings === 1)
+          check(id, data.rtl && !data.overflow && !data.violations.length && data.headings === 1 && (await page.title()).startsWith(brand))
       }
       await scan('compose')
       await page.locator('.all-toggle').press('Enter')

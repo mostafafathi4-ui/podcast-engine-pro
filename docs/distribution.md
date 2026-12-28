@@ -59,7 +59,7 @@ cannot be tested from the server:
 and is not this computer), `false` when not, `null` when there is nothing to check. The older fields
 `public_url` and `reachable` stay for existing clients.
 
-**On your phone, privately:** reach Vozonda over a VPN (Tailscale, WireGuard), set the address to that name
+**On your phone, privately:** reach پادکست سازیتو over a VPN (Tailscale, WireGuard), set the address to that name
 (for example `http://<machine>.<tailnet>.ts.net:4173`), and use a podcast app that fetches on the device,
 such as AntennaPod. Many apps fetch feeds through their own servers, which then see the link and the titles.
 

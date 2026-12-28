@@ -629,7 +629,7 @@ def _build_delete_event(show_id: str, target_event_id: str, kind: int) -> dict:
             ["e", target_event_id],
             ["k", str(kind)],
         ],
-        "content": "vozonda: episode or show metadata removed by the podcaster",
+        "content": "پادکست سازیتو: سازنده اطلاعات قسمت یا مجموعه را حذف کرد.",
     }
 
 

@@ -1,7 +1,7 @@
 [project]
 name = "vozonda"
 version = "0.9.0"
-description = "Vozonda orchestrator: url to two-voice podcast dialogue"
+description = "پادکست سازیتو: ساخت پادکست چندصدایی از منابع متنی و صوتی"
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Vozonda", email = "vozonda@proton.me" }]

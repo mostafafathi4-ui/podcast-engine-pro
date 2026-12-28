@@ -40,7 +40,7 @@ def test_feed_contains_done_jobs_with_enclosure_and_pubdate(tmp_path, monkeypatc
     assert '<?xml version="1.0"' in txt
     assert "<rss" in txt
     assert "<channel>" in txt
-    assert "<title>Vozonda</title>" in txt
+    assert "<title>پادکست سازیتو</title>" in txt
     assert txt.count("<item>") == 2
     # newest first: ep-b before ep-a
     assert txt.index("ep-b") < txt.index("ep-a")

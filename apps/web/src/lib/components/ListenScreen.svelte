@@ -1229,7 +1229,7 @@
     }
     parts.push('')
     try { parts.push(window.location.href) } catch {}
-    parts.push('\n#vozonda #podcast #keytakeaways')
+    parts.push('\n#پادکست_سازیتو #پادکست #نکات_کلیدی')
     const text = parts.join('\n')
     try {
       navigator.clipboard.writeText(text)
@@ -1361,7 +1361,7 @@
       try {
         await navigator.share({
           title: clipLabel(clip),
-          text: `برش از ${title || 'Vozonda'}`,
+          text: `برش از ${title || 'پادکست سازیتو'}`,
           url
         })
         return
@@ -1451,9 +1451,9 @@
   $effect(() => {
     if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: title || 'vozonda episode',
-        artist: voicesLabel || 'vozonda voices',
-        album: 'vozonda · self-hosted audio',
+        title: title || 'پادکست سازیتو',
+        artist: voicesLabel || 'پادکست سازیتو',
+        album: 'پادکست سازیتو',
         artwork: [
           { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }
@@ -2834,7 +2834,7 @@
           <a href={`lightning:${valueTip.address}`} rel="payment" class="fact-link">
             <Icon name="zap" size={11} /> <span>حمایت {valueTip.split}٪ برای سازنده</span>
           </a>
-          {#if valueTip.appAddress && valueTip.split < 100}<span class="fact-dim"> · {100 - valueTip.split}٪ وزوندا</span>{/if}
+          {#if valueTip.appAddress && valueTip.split < 100}<span class="fact-dim"> · {100 - valueTip.split}٪ پادکست سازیتو</span>{/if}
         </dd></div>
       {/if}
       {#if styleDocFact}

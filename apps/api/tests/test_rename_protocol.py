@@ -2,7 +2,7 @@
 
 The rename must not break subscribers:
 - RSS item <guid> values and the show's podcast:guid stay byte-identical.
-- Visible texts (generator, default description, titles) say Vozonda.
+- Visible texts (generator, default description, titles) say پادکست سازیتو.
 - fetcher User-Agent and Nostr ai tag use vozonda/<version>.
 - MCP server name is vozonda.
 """
@@ -75,7 +75,7 @@ def test_feed_channel_guid_and_podcast_guid_stable(tmp_path, monkeypatch):
     # podcast:guid stability: pre-rename emitted none, post-rename emits none.
     assert res.text.count("<podcast:guid") == EXPECTED_PODCAST_GUID_COUNT
     # visible texts carry the new name.
-    assert "<generator>Vozonda</generator>" in res.text
+    assert "<generator>پادکست سازیتو</generator>" in res.text
     assert ("hear" + "say") not in res.text.lower()
 
 

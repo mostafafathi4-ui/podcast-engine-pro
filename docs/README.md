@@ -5,7 +5,7 @@
 | [Windows و رابط فارسی](windows-install.md) | راه‌اندازی محلی، ساخت پادکست، متن و کتاب |
 | [cloud-integration.md](cloud-integration.md) | Shared writer, speech services and handling uncertain results |
 | [quickstart.md](quickstart.md) | From zero to the first episode in ten minutes (Docker, CPU) |
-| [deployment.md](deployment.md) | Running vozonda on a Linux server: reverse proxy, TLS, systemd units |
+| [deployment.md](deployment.md) | Running پادکست سازیتو on a Linux server: reverse proxy, TLS, systemd units |
 | [architecture.md](architecture.md) | System design, data flow, provider seams and fallback contracts |
 | [design.md](design.md) | Calm Grid design system; the contract for every screen (it wins over code) |
 | [adding-a-style.md](adding-a-style.md) | How to add a dialogue style: registry entry, rhythm profile, golden prompt |

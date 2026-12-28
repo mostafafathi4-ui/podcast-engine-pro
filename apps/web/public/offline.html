@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en">
+<html lang="fa" dir="rtl">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#76B900" />
-    <title>Vozonda · offline</title>
+    <meta name="theme-color" content="#4a7300" />
+    <title>پادکست سازیتو · آفلاین</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <style>
       :root {
@@ -13,8 +13,8 @@
         --ink-soft: #4a453c;
         --line: #8f8776;
         --green: #4a7300;
-        --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
-        --font-serif: Georgia, serif;
+        --font-mono: Vazirmatn, "Segoe UI", Tahoma, sans-serif;
+        --font-serif: var(--font-mono);
         --space-2: 8px;
         --space-3: 16px;
         --space-4: 24px;
@@ -55,8 +55,8 @@
       h1 {
         margin: 0;
         font-size: clamp(1.8rem, 5vw, 2.6rem);
-        line-height: 1.08;
-        letter-spacing: -0.02em;
+        line-height: 1.5;
+        letter-spacing: normal;
       }
       p {
         margin: 0;
@@ -81,10 +81,10 @@
   </head>
   <body>
     <main>
-      <div class="kicker">// vozonda</div>
-      <h1>You are offline.</h1>
-      <p>Vozonda needs a connection to turn new articles into episodes. Your library and recent episodes stay where you left them. Reconnect and paste a link when you are back.</p>
-      <p><a href="/">try again</a></p>
+      <div class="kicker"><img src="/favicon.svg" width="56" height="56" alt="" /><br />پادکست سازیتو</div>
+      <h1>اتصال برقرار نیست</h1>
+      <p>برای ساخت قسمت جدید، اتصال به سرور را بررسی کنید. کتابخانه و قسمت‌های قبلی شما محفوظ‌اند.</p>
+      <p><a href="/">تلاش دوباره</a></p>
     </main>
   </body>
 </html>

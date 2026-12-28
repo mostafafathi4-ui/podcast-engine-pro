@@ -187,10 +187,10 @@
   const creatorSlug = $derived((profile?.name || activeIdentity?.name || 'vozonda').toLowerCase().replace(/[^a-z0-9_-]/g, ''))
   const masterFeedUrl = $derived(`${origin}/feed.xml`)
 
-  const masterTitle = $derived(settingsDict['show.name'] || settingsDict['show.title'] || settingsDict['feed.title'] || 'All Episodes')
-  const masterDesc = $derived(settingsDict['show.description'] || settingsDict['feed.description'] || 'Aggregates all standalone episodes and all series in chronological order.')
+  const masterTitle = $derived(settingsDict['show.name'] || settingsDict['show.title'] || settingsDict['feed.title'] || 'همهٔ قسمت‌ها')
+  const masterDesc = $derived(settingsDict['show.description'] || settingsDict['feed.description'] || 'همهٔ قسمت‌های مستقل و مجموعه‌ها به ترتیب زمان انتشار.')
   const masterCategory = $derived(settingsDict['show.category'] || settingsDict['feed.category'] || 'general')
-  const masterAuthor = $derived(settingsDict['show.author'] || settingsDict['feed.creator.address'] || profile?.name || activeIdentity?.name || 'vozonda')
+  const masterAuthor = $derived(settingsDict['show.author'] || settingsDict['feed.creator.address'] || profile?.name || activeIdentity?.name || 'پادکست سازیتو')
 
   async function copyFeedUrl(url: string, key: string) {
     try {

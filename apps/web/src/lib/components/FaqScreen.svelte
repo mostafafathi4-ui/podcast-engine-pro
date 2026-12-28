@@ -126,7 +126,7 @@
   <nav class="sticky-nav" aria-label="دسترسی سریع">
     <div class="sticky-nav-inner">
       <div class="sticky-breadcrumb mono">
-        <span class="sticky-app">وزوندا</span>
+        <span class="sticky-app">پادکست سازیتو</span>
         <span class="sticky-sep">/</span>
         <span class="sticky-cur">راهنما</span>
         <span class="sticky-sep">/</span>
@@ -385,7 +385,7 @@
   <section id="agents-mcp">
     <h2>دستیارها و رابط برنامه‌نویسی</h2>
     <dl class="mono facts">
-      <div><dt>سرور MCP</dt><dd>برای اتصال ابزارهای دستیار به وزونداست.</dd></div>
+      <div><dt>سرور MCP</dt><dd>برای اتصال ابزارهای دستیار به پادکست سازیتو است.</dd></div>
       <div><dt>رابط برنامه‌نویسی</dt><dd>عملیات برنامه از طریق رابط وب در دسترس‌اند.</dd></div>
       <div><dt>از کجا شروع کنیم؟</dt><dd>در <a href="#agents" class="link">صفحهٔ دستیارها</a> تنظیمات کلاینت خود را کپی کنید.</dd></div>
     </dl>
@@ -422,7 +422,7 @@
         </dd>
       </div>
       <div>
-        <dt>در وزوندا</dt>
+        <dt>در پادکست سازیتو</dt>
         <dd>
           با افزونهٔ مرورگر یا امضاکنندهٔ گوشی وصل شوید.
         </dd>
@@ -542,7 +542,7 @@
     <section id="version-data">
       <h2>نسخه و داده‌ها</h2>
       <dl class="mono facts">
-        <div><dt>وزوندا</dt><dd><a href="https://vozonda.com/changelog/" target="_blank" rel="noopener" class="dev-link">v{info.version}</a> · نسخهٔ کد {info.git_rev}</dd></div>
+        <div><dt>پادکست سازیتو</dt><dd><a href="https://vozonda.com/changelog/" target="_blank" rel="noopener" class="dev-link">v{info.version}</a> · نسخهٔ کد {info.git_rev}</dd></div>
         <div><dt>داده‌ها</dt><dd>کارها، تنظیمات و صداها روی میزبان ذخیره می‌شوند.</dd></div>
       </dl>
     </section>

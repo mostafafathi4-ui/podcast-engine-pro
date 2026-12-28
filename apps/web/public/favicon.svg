@@ -1,25 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Vozonda">
-<title>Vozonda</title>
-<style>
-  :root {
-    --bubble: #1a1815;
-    --bar: #faf6ef;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bubble: #ede8dd;
-      --bar: #1f1d14;
-    }
-  }
-  .bubble { fill: var(--bubble); }
-  .bar { fill: var(--bar); }
-</style>
-<path class="bubble" d="M6 6H58V48H27L14 59V48H6Z"/>
-<rect class="bar" x="13.5" y="22" width="4" height="10"/>
-<rect class="bar" x="19.5" y="17" width="4" height="20"/>
-<rect class="bar" x="25.5" y="13" width="4" height="28"/>
-<rect class="bar" x="31.5" y="19" width="4" height="16"/>
-<rect class="bar" x="37.5" y="14" width="4" height="26"/>
-<rect class="bar" x="43.5" y="21" width="4" height="12"/>
-<rect class="bar" x="49.5" y="18" width="4" height="18"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="پادکست سازیتو">
+  <title>پادکست سازیتو</title>
+  <style>
+    :root { color: #4a7300; }
+    @media (prefers-color-scheme: dark) { :root { color: #84b832; } }
+  </style>
+  <g fill="currentColor">
+    <path fill-rule="evenodd" d="M18 15a14 14 0 0 1 28 0v7a14 14 0 0 1-28 0z M28 11.8q0-2.3 2-1.1l10 6.6q1.8 1.2 0 2.4l-10 6.6q-2 1.2-2-1.1z"/>
+    <circle cx="27" cy="53" r="3.4"/>
+    <circle cx="37" cy="53" r="3.4"/>
+    <circle cx="32" cy="60.5" r="3.4"/>
+  </g>
+  <path d="M10 22a22 22 0 0 0 44 0" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/>
 </svg>

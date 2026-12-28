@@ -1,6 +1,6 @@
-# Vozonda API for Agents
+# پادکست سازیتو API for Agents
 
-Vozonda turns articles, PDFs, images, YouTube videos, Nostr posts, text or RSS feeds into grounded multi-voice podcast episodes and publishes them on an RSS feed. Agents create jobs via POST, poll for completion, and fetch the resulting audio.
+پادکست سازیتو turns articles, PDFs, images, YouTube videos, Nostr posts, text or RSS feeds into grounded multi-voice podcast episodes and publishes them on an RSS feed. Agents create jobs via POST, poll for completion, and fetch the resulting audio.
 
 ## Quick agent flow
 
@@ -73,7 +73,7 @@ When `VOZONDA_TOKEN` is set, mutating endpoints (`POST`, `PUT`, `DELETE`) requir
 
 ## MCP (Model Context Protocol)
 
-Vozonda provides an MCP server in `mcp_server.py` so assistants (Claude Code, Claude Desktop, Cursor, etc.) can produce episodes directly.
+پادکست سازیتو provides an MCP server in `mcp_server.py` so assistants (Claude Code, Claude Desktop, Cursor, etc.) can produce episodes directly.
 
 Start stdio transport:
 

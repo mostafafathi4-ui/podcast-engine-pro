@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Vozonda/vozonda/main/brand/vozonda-lockup-dark.svg#gh-dark-mode-only" alt="Vozonda" width="360">
-  <img src="https://raw.githubusercontent.com/Vozonda/vozonda/main/brand/vozonda-lockup.svg#gh-light-mode-only" alt="Vozonda" width="360">
+  <img src="../../brand/sazito-lockup-dark.svg#gh-dark-mode-only" alt="پادکست سازیتو" width="360">
+  <img src="../../brand/sazito-lockup.svg#gh-light-mode-only" alt="پادکست سازیتو" width="360">
 </p>
 
-<h3 align="center">Turn sources into your podcast</h3>
+<h3 align="center">از نوشته‌هایتان پادکست بسازید</h3>
 
 <p align="center">
-  <em>Vozonda reads them, voices make waves, you listen.</em>
+  <em>پادکست سازیتو، برای ساخت و شنیدن پادکست فارسی</em>
 </p>
 
 <p align="center">
@@ -14,14 +14,13 @@
   <a href="https://www.npmjs.com/package/vozonda"><img src="https://img.shields.io/npm/v/vozonda.svg" alt="npm"></a>
   <a href="https://github.com/Vozonda/vozonda/pkgs/container/vozonda"><img src="https://img.shields.io/badge/docker-ghcr.io-238636?logo=docker&logoColor=white" alt="GHCR"></a>
   <a href="https://github.com/Vozonda/vozonda/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-4a7300" alt="MIT licence"></a>
-  <a href="https://vozonda.com"><img src="https://img.shields.io/badge/website-vozonda.com-1a1815" alt="Website"></a>
 </p>
 
 ---
 
-## What is Vozonda?
+## What is پادکست سازیتو?
 
-Give Vozonda articles, papers, PDFs, audio files, podcast episodes, screenshots, YouTube videos, RSS feeds or your own notes, and it turns them into the show you want. Audio sources are transcribed locally.
+Give پادکست سازیتو articles, papers, PDFs, audio files, podcast episodes, screenshots, YouTube videos, RSS feeds or your own notes, and it turns them into the show you want. Audio sources are transcribed locally.
 
 - **Fourteen show formats:** deep dive, quick brief, debate, critique, morning dispatch of your feeds, feature story, explainer, three-voice roundtable, and more.
 - **One to three voices, or a single narrator:** in ten languages; translates sources into the language you want to hear.
