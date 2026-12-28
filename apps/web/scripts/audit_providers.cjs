@@ -74,10 +74,27 @@ async function audit() {
         await button(engine,'حذف کلید').click()
         await status('کلید پنل حذف شد')
       } else {
-        const provider = {sample:{options:{baseURL:'http://127.0.0.1:1/v1',apiKey:'dummy'},models:{'\u200bmodel':{name:'Example'}}}}
-        await dialog.locator('input[type=file]').setInputFiles({name:'example.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({provider}))})
-        await item.waitFor()
+        const options = {baseURL:'http://127.0.0.1:1/v1',apiKey:'dummy'}
+        const provider = {
+          invalidURL:{options:{baseURL:42}},
+          invalidKey:{options:{...options,apiKey:{}}},
+          invalidModels:{options,models:'invalid'},
+          missingURL:{models:{}},
+          sample:{options,models:{'\u200bmodel':{name:'Example'}}},
+          duplicate:{name:' sample ',options:{...options,baseURL:options.baseURL+'/'}}
+        }
+        const upload = () => dialog.locator('input[type=file]').setInputFiles({name:'example.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({provider}))})
+        await upload()
+        await status('1 سرویس ثبت شد')
+        for (const id of ['invalidURL','invalidKey','invalidModels','missingURL','duplicate']) {
+          assert.ok((await dialog.locator('[role=status]').innerText()).includes(id))
+        }
+        assert.equal(await item.count(),1)
         assert.equal(await item.locator('select').inputValue(),'model')
+        await upload()
+        await status('0 سرویس ثبت شد')
+        assert.equal(await item.count(),1)
+        assert.equal(await item.locator('strong').innerText(),'sample')
         await button(item,'حذف').click()
         await status('حذف شد')
       }

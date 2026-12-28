@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- settings: skip malformed writer entries without interrupting JSON import and ignore duplicate names with the same normalized endpoint.
 - web: keep voice choices available during slow provider discovery and offer an inline retry in Persian settings.
 - content: resolve relative file names from the input folder, flag conflicting sources and allow read-only recovery of stale run details.
 - content: refresh active files when returning to the list and block requeueing runs with unresolved writer requests.

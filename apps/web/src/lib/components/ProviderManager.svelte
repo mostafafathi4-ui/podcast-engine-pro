@@ -92,31 +92,49 @@
     message = `${list.length} مدل در فهرست سرویس؛ تولید متن آزمایش نشده است.`
   }
 
-  type Entry = { name?: string; options?: {baseURL?: string; apiKey?: string}; models?: Record<string, {name?: string}> }
+  function isObject(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+  }
+
+  function importedWriter(id: string, item: unknown): ProfileDraft | null {
+    if (!isObject(item) || !isObject(item.options)) return null
+    const { baseURL, apiKey = '' } = item.options
+    if (typeof baseURL !== 'string' || typeof apiKey !== 'string') return null
+    const base = baseURL.trim().replace(/\/+$/, '')
+    const key = apiKey.trim()
+    const name = (typeof item.name === 'string' && item.name.trim()) || id.trim()
+    if (!base || !name || key.startsWith('{') || key === '********') return null
+    const catalog = item.models ?? {}
+    if (!isObject(catalog)) return null
+    const models = Object.entries(catalog).map(([id, model]) => ({
+      id, name: isObject(model) && typeof model.name === 'string' ? model.name : id
+    }))
+    return { name, base, key, voice: '', clear_key: false, models }
+  }
+
   async function importFile(file: File) {
-    let items: Record<string, Entry>
+    let items: Record<string, unknown>
     try {
-      const json = JSON.parse(await file.text())
-      items = json.provider ?? json
-      if (!items || typeof items !== 'object') throw new Error()
+      const json: unknown = JSON.parse(await file.text())
+      if (!isObject(json)) throw new Error()
+      const providers = 'provider' in json ? json.provider : json
+      if (!isObject(providers)) throw new Error()
+      items = providers
     } catch { throw new Error('ساختار فایل JSON معتبر نیست') }
-    const drafts: ProfileDraft[] = []
+    const known = new Set(profiles.map(p => JSON.stringify([p.name, p.base])))
     const skipped: string[] = []
+    let count = 0
     for (const [id, item] of Object.entries(items)) {
-      const url = item?.options?.baseURL?.trim().replace(/\/+$/, '')
-      const token = item?.options?.apiKey || ''
-      const label = item?.name || id
-      if (!url || token.startsWith('{') || [...profiles, ...drafts].some(p => p.name === label && p.base === url)) {
+      const draft = importedWriter(id, item)
+      if (!draft || known.has(JSON.stringify([draft.name, draft.base]))) {
         skipped.push(id)
         continue
       }
-      const entries = Object.entries(item.models ?? {}).map(([id, m]) => ({ id, name: m?.name || id }))
-      drafts.push({ name: label, base: url, key: token, voice: '', clear_key: false, models: entries })
-    }
-    let count = 0
-    for (const draft of drafts) {
-      try { await saveProfile('llm', '', draft); count++ }
-      catch { skipped.push(draft.name) }
+      try {
+        const saved = await saveProfile('llm', '', draft)
+        known.add(JSON.stringify([saved.name, saved.base]))
+        count++
+      } catch { skipped.push(id) }
     }
     await refresh(`${count} سرویس ثبت شد.${skipped.length ? ' ثبت نشد یا تکراری بود: ' + skipped.join('، ') : ''}`)
   }
