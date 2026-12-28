@@ -1,26 +1,31 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
   import Icon from './Icon.svelte'
+  import { templates, voiceNames, type Target } from './ProviderDirectory.svelte'
   import {
     fetchProfiles, saveProfile, deleteProfile, selectProfile, probeLlmProfile, trialWriter,
     fetchTtsKeys, deleteTtsKey, setTtsKey, type ProfileKind, type ManagedProfile,
     type Builtins, type ManagedModel, type ProfileDraft
   } from '../api'
 
-  let { kind, active, engines, onClose, onChanged }: {
+  let { kind, active, engines, onClose, onChanged, target }: {
+    target: Target
     engines: { id: string; installed: boolean }[]
-    kind: ProfileKind; active?: string; onClose: () => void; onChanged: () => void
+    kind: ProfileKind; active?: string; onClose: () => void
+    onChanged: (kind: ProfileKind, list: ManagedProfile[] | null, adapters: Builtins) => void
   } = $props()
   const speech = $derived(kind === 'tts')
   let panel: HTMLDialogElement
   let nameField: HTMLInputElement
   let profiles = $state<ManagedProfile[]>([])
   let builtin = $state<Builtins>({})
+  let savedAdapters: Builtins = {}
   let secrets = $state<Record<string, string>>({})
   let picks = $state<Record<string, string>>({})
   let busy = $state(false)
   let error = $state('')
   let message = $state('')
+  let pendingRefresh = $state('')
   let editing = $state('')
   let name = $state('')
   let base = $state('')
@@ -28,22 +33,18 @@
   let key = $state('')
   let clear = $state(false)
   let models = $state('')
-  const templates = [
-    ['OpenAI', 'https://api.openai.com/v1'],
-    ['Anthropic', 'https://api.anthropic.com/v1'],
-    ['DeepSeek', 'https://api.deepseek.com/v1'],
-    ['xAI', 'https://api.x.ai/v1'],
-    ['Mistral AI', 'https://api.mistral.ai/v1'],
-    ['Groq', 'https://api.groq.com/openai/v1'],
-    ['NVIDIA NIM', 'https://integrate.api.nvidia.com/v1'],
-    ['Together AI', 'https://api.together.xyz/v1']
-  ] as const
+  async function reveal(node: HTMLElement | null) {
+    await tick()
+    if (!panel?.open || !node) return
+    node.focus({preventScroll:true})
+    node.scrollIntoView({block:'center'})
+  }
 
   function prepare(label: string, url: string) {
     edit()
     name = label
     base = url
-    void tick().then(() => panel.querySelector<HTMLInputElement>('#pm-key')?.focus())
+    void reveal(label ? panel.querySelector('#pm-key') : nameField)
   }
 
   async function trial(p: ManagedProfile) {
@@ -59,7 +60,10 @@
   async function load() {
     profiles = await fetchProfiles(kind)
     for (const p of profiles) picks[p.id] = p.selected || p.models[0]?.id || ''
-    if (speech) builtin = await fetchTtsKeys()
+    if (speech) {
+      savedAdapters = await fetchTtsKeys()
+      builtin = structuredClone(savedAdapters)
+    }
   }
 
   async function updateEngine(id: string, action: 'save' | 'disable' | 'enable' | 'clear' | 'remove') {
@@ -73,9 +77,14 @@
     if (action === 'remove' && !confirm(`کلید، مدل و صدای پنل ${id} حذف و موتور غیرفعال شود؟ فایل سرور حفظ می‌شود.`)) return
     if (action === 'disable' && !confirm(`موتور ${id} غیرفعال شود؟ اگر انتخاب شده باشد، موتور قسمت به پایپر تغییر می‌کند.`)) return
     const save = action === 'save'
-    await setTtsKey(id, save ? secrets[id] ?? '' : '', save ? entry.model : '', save ? entry.voice : '', action)
+    const saved = await setTtsKey(id, save ? secrets[id] ?? '' : '', save ? entry.model : '', save ? entry.voice : '', action)
     secrets[id] = ''
-    await refresh(messages[action])
+    // The PUT returns the committed entry. Do not lose edits in other cards or
+    // turn a completed write into a failure if background discovery is slow.
+    builtin[id] = { ...saved }
+    savedAdapters = { ...savedAdapters, [id]: saved }
+    onChanged(kind, profiles, savedAdapters)
+    message = messages[action]
   }
 
   async function run(action: () => Promise<void>) {
@@ -87,15 +96,38 @@
     finally { busy = false }
   }
 
+  async function start() {
+    await load()
+    await tick()
+    if (!panel?.open || target === 'all') return
+    if (target === 'new') return prepare('', '')
+    const choice = target
+    if ('template' in choice) {
+      const entry = templates.find(([name]) => name === choice.template)
+      if (entry) prepare(entry[0], entry[1])
+      return
+    }
+    const card = [...panel.querySelectorAll<HTMLElement>('section')].find(el =>
+      'engine' in choice ? el.dataset.engine === choice.engine : el.dataset.profile === choice.profile)
+    if (!card) throw new Error('این سرویس در فهرست فعلی پیدا نشد. فهرست را تازه کنید.')
+    await reveal(card)
+  }
+
   onMount(() => {
     panel.showModal()
-    void run(load)
+    void run(start)
     return () => panel.close()
   })
 
   async function refresh(text: string) {
-    onChanged()
-    await load()
+    pendingRefresh = text
+    try { await load() }
+    catch {
+      onChanged(kind, null, savedAdapters)
+      throw new Error(`${text} دریافت فهرست تازه ممکن نشد. برای دریافت دوباره «تازه‌سازی» را بزنید.`)
+    }
+    pendingRefresh = ''
+    onChanged(kind, profiles, savedAdapters)
     message = text
   }
 
@@ -108,7 +140,7 @@
     key = ''
     models = p?.models.map(m => m.id === m.name ? m.id : `${m.id} | ${m.name}`).join('\n') ?? ''
     error = message = ''
-    if (p) void tick().then(() => nameField.focus())
+    if (p) void reveal(nameField)
   }
 
   function parseModels(raw: string): ManagedModel[] {
@@ -122,19 +154,22 @@
     const p = await saveProfile(kind, editing, { name, base, voice, key, clear_key: clear, models: parseModels(models) })
     edit()
     await refresh(`${p.name} ذخیره شد. برای استفاده، مدل را انتخاب کنید.`)
+    await reveal(panel?.querySelector(`[data-profile="${p.id}"]`))
   }
 
   async function probe(p: ManagedProfile) {
     const result = await probeLlmProfile(p.id)
     if (result.status !== 'ok') throw new Error(result.error || 'فهرست مدل‌ها دریافت نشد')
     const list = result.models ?? []
+    const text = `${list.length} مدل در فهرست سرویس؛ تولید متن آزمایش نشده است.`
     if (list.length) {
       const merged = new Map(p.models.map(m => [m.id, m]))
       for (const m of list) if (!merged.has(m.id)) merged.set(m.id, m)
       await saveProfile(kind, p.id, { name: p.name, base: p.base, key: '', clear_key: false, voice: '', models: [...merged.values()] })
-      await load()
+      await refresh(text)
+    } else {
+      message = text
     }
-    message = `${list.length} مدل در فهرست سرویس؛ تولید متن آزمایش نشده است.`
   }
 
   function isObject(value: unknown): value is Record<string, unknown> {
@@ -191,20 +226,24 @@
       <h2 id="pm-title">مدیریت سرویس‌های {speech ? 'صدا' : 'نویسنده'}</h2>
       <button onclick={() => panel.close()}><Icon name="close" /> بستن</button>
     </div>
-    {#if error}<p role="alert">{error}</p><button disabled={busy} onclick={() => run(load)}>تازه‌سازی</button>{/if}
+    {#if error}
+      <p role="alert">{error}</p>
+      <button disabled={busy} onclick={() => run(() => pendingRefresh ? refresh(pendingRefresh) : start())}>تازه‌سازی</button>
+    {/if}
     <p role="status">{busy ? 'در حال انجام…' : message}</p>
   </header>
-  <div class="body">
+  <div class="body" inert={!!pendingRefresh}>
     <p>سرویس ابری متن را دریافت می‌کند و ممکن است هزینه داشته باشد. کلیدها در پایگاه دادهٔ همین سرور ذخیره می‌شوند.</p>
+    <button disabled={busy} onclick={() => prepare('', '')}>افزودن سرویس سفارشی</button>
     {#if speech}
-      <details>
-        <summary>کلید، مدل و گویندهٔ موتورهای آماده</summary>
+      <div class="adapters">
+        <h3>کلید، مدل و گویندهٔ موتورهای آماده</h3>
         <p>کلید خالی یعنی حفظ کلید فعلی. مدل و صدای خالی از سرور خوانده می‌شوند. شناسهٔ گوینده، پیش‌فرض ساخت قسمت است. محدودیت مدل‌های مجاز سرور همچنان برقرار است.</p>
         <p>غیرفعال‌سازی برای قسمت و متن و کتاب است. حذف، تنظیمات پنل را هم پاک می‌کند. برای افزودن دوباره «بازگرداندن موتور» را بزنید.</p>
         {#each Object.entries(builtin) as [id, entry] (id)}
           {@const engine = engines.find(e => e.id === id)}
-          <section data-engine={id}>
-            <strong>{id} · {entry.has_key ? 'کلید پنل' : 'تنظیمات سرور'} · {entry.disabled ? 'غیرفعال' : engine ? engine.installed ? 'آماده برای انتخاب' : 'نیاز به تنظیم' : 'وضعیت نامشخص'}</strong>
+          <section data-engine={id} tabindex="-1" aria-label={voiceNames[id] ?? id}>
+            <strong>{voiceNames[id] ?? id} · {entry.has_key ? 'کلید پنل' : 'تنظیمات سرور'} · {entry.disabled ? 'غیرفعال' : engine ? engine.installed ? 'آماده برای انتخاب' : 'نیاز به تنظیم' : 'وضعیت نامشخص'}</strong>
             {#if !entry.disabled}
             <label>کلید {id}<input dir="ltr" type="password" autocomplete="new-password" bind:value={secrets[id]} /></label>
             {#if id !== 'voxtral'}
@@ -232,7 +271,7 @@
             </div>
           </section>
         {/each}
-      </details>
+      </div>
       <p>صدای سفارشی برای ساخت قسمت: یک گوینده، مسیر <bdi>/audio/speech</bdi> و خروجی WAV تک‌کانالهٔ ۱۶ بیتی.</p>
     {:else}
       <section aria-label="نویسندگان آماده">
@@ -252,9 +291,8 @@
         }} />
       </details>
     {/if}
-    <button disabled={busy} onclick={() => prepare('', '')}>افزودن سرویس سفارشی</button>
     {#each profiles as p (p.id)}
-      <section class:active={active === p.id} data-profile={p.id}>
+      <section class:active={active === p.id} data-profile={p.id} tabindex="-1" aria-label={p.name}>
         <strong>{p.name} {active === p.id ? '· فعال' : ''}</strong>
         <bdi dir="ltr">{p.base}</bdi>
         <p>{p.has_key ? 'دارای کلید' : 'بدون کلید'} {speech ? `· ${p.voice}` : ''}</p>
@@ -315,7 +353,9 @@
   .body, section, form { padding: var(--space-3) }
   .body { gap: var(--space-3) }
   section, form { border: 1px solid var(--line); border-radius: var(--radius) }
-  details section, details p { margin-block: var(--space-2) }
+  .adapters section, .adapters p, details p { margin-block: var(--space-2) }
+  section:focus { outline: 2px solid var(--green); outline-offset: 2px }
+  section, input { scroll-margin-top: 6rem }
   h2, h3, p { margin: 0; font-size: var(--ui-size); line-height: 1.7 }
   p { color: var(--ink-soft) }
   [role=alert] { color: var(--danger) }

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- settings: show saved writers, writer templates and cloud speech services inline, with direct links to each directory and expanded speech controls.
 - providers: add eight writer shortcuts, explicit script trials and Responses support. Manage built-in cloud voice defaults, disable or remove overrides and restore adapters from settings.
 - web: add persistent light, dark and system appearance, direct history access and optional Nostr guidance. Keep website references as plain text and clarify cloud voice readiness and speaker selection.
 - settings: search and refresh the local OpenCode CLI catalog across providers for primary and backup writers. The models API keeps its original scope unless requested with `all_providers=true`.

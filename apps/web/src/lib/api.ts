@@ -293,8 +293,8 @@ export function fetchTtsKeys(): Promise<Builtins> {
 }
 
 export function setTtsKey(engine: string, key: string, model: string, voice: string,
-  action: 'save' | 'disable' | 'enable' | 'clear' | 'remove'): Promise<void> {
-  return sendJson<void>(`${API_BASE}/managed/builtin/${encodeURIComponent(engine)}`, 'PUT', { key, model, voice, action })
+  action: 'save' | 'disable' | 'enable' | 'clear' | 'remove'): Promise<Builtins[string]> {
+  return sendJson<Builtins[string]>(`${API_BASE}/managed/builtin/${encodeURIComponent(engine)}`, 'PUT', { key, model, voice, action })
 }
 
 export async function deleteTtsKey(engine: string): Promise<void> {

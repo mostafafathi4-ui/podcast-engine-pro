@@ -805,7 +805,7 @@
       } else if (h === '#library') {
         screen = 'library'
         void openLibrary()
-      } else if (h === '#settings') {
+      } else if (h === '#settings' || h === '#settings/writers' || h === '#settings/voices') {
         stopEvents?.()
         void getSettingsScreen()
         screen = 'settings'

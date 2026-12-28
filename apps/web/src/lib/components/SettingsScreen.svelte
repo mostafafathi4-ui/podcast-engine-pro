@@ -3,6 +3,7 @@
   import { writerLabel } from '../timbreHelp'
   import Icon from './Icon.svelte'
   import ProviderStrip from './ProviderStrip.svelte'
+  import ProviderDirectory, { templates, type Target } from './ProviderDirectory.svelte'
   import PluginsDrawer from './PluginsDrawer.svelte'
   import CustomStyleEditor from './CustomStyleEditor.svelte'
   import AddressCard from './AddressCard.svelte'
@@ -11,6 +12,7 @@
   import {
     getSettings,
     fetchProviders,
+    fetchProfiles, fetchTtsKeys, type ProfileKind, type ManagedProfile, type Builtins,
     getStorageStats,
     purgeStorage,
     saveSetting,
@@ -107,10 +109,56 @@
   }
   let pluginsOpen = $state(false)
   let providerManagerOpen = $state(false)
-  let providerManagerTab = $state<'llm' | 'tts'>('llm')
-  function openProviderManager(tab: 'llm' | 'tts') {
+  let providerManagerTab = $state<ProfileKind>('llm')
+  let providerTarget = $state<Target>('all')
+  let directory = $state<Partial<Record<ProfileKind, ManagedProfile[] | null>>>({})
+  let builtin = $state<Builtins | null>()
+  const requests = { llm: 0, tts: 0 }
+  function loadDirectory(kind: ProfileKind) {
+    const version = ++requests[kind]
+    void fetchProfiles(kind).catch(() => null).then(list => {
+      if (requests[kind] === version) directory[kind] = list
+    })
+    if (kind === 'tts') void fetchTtsKeys().catch(() => null).then(list => {
+      if (requests.tts === version) builtin = list
+    })
+  }
+  onMount(() => { loadDirectory('llm'); loadDirectory('tts') })
+  let refreshing = false
+  let refreshAgain = false
+  async function refreshSpeech() {
+    // A discovery may still be probing while the user edits the next card.
+    if (refreshing) { refreshAgain = true; return }
+    refreshing = true
+    do {
+      refreshAgain = false
+      await discover(true)
+    } while (refreshAgain)
+    refreshing = false
+  }
+  function providerChanged(kind: ProfileKind, list: ManagedProfile[] | null, adapters: Builtins) {
+    ++requests[kind]
+    directory[kind] = list
+    if (kind === 'tts') {
+      builtin = list ? adapters : null
+      void refreshSpeech()
+    }
+    loadSettings()
+  }
+  function openProviderManager(tab: ProfileKind, target: Target) {
+    providerTarget = target
     providerManagerTab = tab
     providerManagerOpen = true
+  }
+  function chooseWriter(select: HTMLSelectElement) {
+    const value = select.value
+    if (value.startsWith('profile:') || value.startsWith('template:')) {
+      select.value = llmEngine
+      openProviderManager('llm', value.startsWith('profile:') ? {profile:value.slice(8)} : {template:value.slice(9)})
+      return
+    }
+    values['llm.profile_id'] = ''
+    set('llm.engine', value)
   }
   let musicStatus = $state<MusicStatus | null>(null)
   let musicImportUrl = $state('')
@@ -277,19 +325,35 @@
     return `script.style.${mode}`
   }
 
-  function scrollToSection(id: string) {
+  function scrollToSection(id: string, immediate = false) {
     activeSection = id
-    const el = document.getElementById(id)
+    const selector = id === 'sec-script' ? 's-llm-engine' : id === 'sec-voice' ? 's-engine' : ''
+    const el = document.getElementById(immediate && selector ? selector : id)
     if (el) {
       const nav = document.querySelector('.settings-nav') as HTMLElement | null
       const navHeight = nav ? nav.offsetHeight : 54
-      const top = el.getBoundingClientRect().top + window.scrollY - navHeight - 16
+      const top = el.getBoundingClientRect().top + window.scrollY - navHeight - (immediate ? 80 : 16)
       const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
-      window.scrollTo({ top: Math.max(0, top), behavior: reduce ? 'auto' : 'smooth' })
+      window.scrollTo({ top: Math.max(0, top), behavior: immediate || reduce ? 'instant' : 'smooth' })
     }
   }
 
   let nodeV4vLocked = $state(false)
+  $effect(() => {
+    if (!loaded || loadFailed) return
+    let frame = 0
+    function jump() {
+      cancelAnimationFrame(frame)
+      const id = location.hash === '#settings/writers' ? 'sec-script' : location.hash === '#settings/voices' ? 'sec-voice' : ''
+      if (id) frame = requestAnimationFrame(() => scrollToSection(id, true))
+    }
+    jump()
+    window.addEventListener('hashchange', jump)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('hashchange', jump)
+    }
+  })
   let loadFailed = $state(false)
   let pending = $state(0)
   const writes = new Map<string, Promise<void>>()
@@ -305,10 +369,13 @@
     return () => clearTimeout(savedTimer)
   })
 
+  let settingsVersion = 0
   function loadSettings() {
+    const version = ++settingsVersion
     loadFailed = false
     getSettings()
       .then((s) => {
+        if (version !== settingsVersion) return
         values = {
           ...s.settings,
           'voice.speed': s.settings['voice.speed'] ?? '1.0',
@@ -355,7 +422,7 @@
         llmCustomModel = values['llm.custom_model'] ?? ''
         void checkLlmStatus()
       })
-      .catch(() => { loadFailed = true })
+      .catch(() => { if (version === settingsVersion) loadFailed = true })
   }
 
   let savedFlash = $state(false)
@@ -821,8 +888,9 @@
   {#if loadFailed}
     <p role="alert">دریافت تنظیمات ممکن نشد. اتصال به سرور را بررسی کنید.</p>
     <button type="button" class="link mono" onclick={loadSettings}>تلاش دوباره</button>
-  {:else if !loaded}
-    <p class="mono note">در حال بارگیری…</p>
+  {/if}
+  {#if !loaded}
+    {#if !loadFailed}<p class="mono note">در حال بارگیری…</p>{/if}
   {:else}
     <!-- Top Anchor Navigation Bar -->
     <nav class="settings-nav mono" aria-label="بخش‌های تنظیمات">
@@ -875,6 +943,10 @@
         <Icon name="storage" size={16} /> سیستم
       </button>
     </nav>
+    <div class="provider-links mono">
+      <a href="#settings/writers" onclick={() => { if (location.hash === '#settings/writers') scrollToSection('sec-script', true) }}><Icon name="brain" size={18} /> نویسندگان هوش مصنوعی</a>
+      <a href="#settings/voices" onclick={() => { if (location.hash === '#settings/voices') scrollToSection('sec-voice', true) }}><Icon name="voices" size={18} /> سرویس‌های صوتی ابری</a>
+    </div>
     <!-- SECTION 1: SOURCES (how articles are gathered and watched) -->
     <div id="sec-sources" class="settings-group">
       <div class="group-title mono">
@@ -1029,17 +1101,27 @@
         </div>
         <div class="opt">
           <label class="lab mono" for="s-llm-engine">انتخاب نویسنده</label>
-          <p class="help">برای انتخاب موتور صدا به بخش «گویندگی» بروید.</p>
+          <p class="help">برای نویسندگان ذخیره‌شده، پس از تعیین مدل «انتخاب» را بزنید. انتخاب الگو فقط فرم افزودن را باز می‌کند.</p>
           <select
             id="s-llm-engine"
             class="mono"
             value={values['llm.engine'] ?? 'local'}
-            onchange={(e) => { values['llm.profile_id'] = ''; set('llm.engine', e.currentTarget.value) }}
+            onchange={(e) => chooseWriter(e.currentTarget)}
           >
-            <optgroup label="local · runs on this machine">
+            {#if directory.llm?.length}
+              <optgroup label="نویسندگان ذخیره‌شده · انتخاب مدل">
+                {#each directory.llm as p (p.id)}
+                  <option value={'profile:' + p.id}>{p.name} · {p.models.length} مدل</option>
+                {/each}
+              </optgroup>
+            {/if}
+            <optgroup label="افزودن با کلید خودتان">
+              {#each templates as [label]}<option value={'template:' + label}>{label}</option>{/each}
+            </optgroup>
+            <optgroup label="محلی · روی همین دستگاه">
               <option value="local">مدل محلی (VOZONDA_LLM_BASE)</option>
             </optgroup>
-            <optgroup label="cloud · source text leaves this machine">
+            <optgroup label="ابری · ارسال متن به سرویس">
               <option value="kimi_nim">مدل انویدیا NIM</option>
               <option value="opencode">مدل‌های OpenCode از خط فرمان</option>
               <option value="claude">کلود (رابط آنتروپیک)</option>
@@ -1050,10 +1132,8 @@
           {#if llmEngine === 'kimi_nim' || llmEngine === 'opencode' || llmEngine === 'claude' || llmEngine === 'custom'}
             <p class="help" role="note">در حالت ابری، متن منابع هر قسمت برای سرویس انتخابی ارسال می‌شود.</p>
           {/if}
-          <button id="manage-llm" type="button" class="plugin-drawer-btn mono" onclick={() => openProviderManager('llm')}>
-            <Icon name="sliders" size={13} /> مدیریت سرویس‌های نویسنده
-          </button>
-          <p class="help">سرویس‌های سازگار با OpenAI را اینجا اضافه، تست و انتخاب کنید؛ کلید فقط روی همین دستگاه ذخیره می‌شود.</p>
+          <ProviderDirectory kind="llm" profiles={directory.llm} active={namedWriter ? values['llm.profile_id'] : ''}
+            open={target => openProviderManager('llm', target)} retry={() => loadDirectory('llm')} />
         </div>
         <div class="opt">
           <label class="lab mono" for="s-llm-backup">نویسندهٔ جایگزین</label>
@@ -1573,10 +1653,9 @@
           {#if ttsOptions.some(e => e.location === 'cloud') && !ttsOptions.some(e => e.location === 'cloud' && e.installed)}
             <p class="help" role="note">هیچ موتور ابری آماده نیست. اگر نسخهٔ آفلاین را باز کرده‌اید، برای استفاده از کلیدها و سابقهٔ شخصی، نسخهٔ شخصی را اجرا کنید.</p>
           {/if}
-          <button id="manage-tts" type="button" class="plugin-drawer-btn mono" onclick={() => openProviderManager('tts')}>
-            <Icon name="sliders" size={13} /> مدیریت سرویس‌های صدا
-          </button>
-          <p class="help">برای ثبت کلید و مدل یا افزودن سرویس سفارشی از «مدیریت» استفاده کنید. کلید پنل برای همان موتور بر کلید سرور اولویت دارد.</p>
+          <ProviderDirectory kind="tts" profiles={directory.tts} {builtin} engines={ttsOptions} selected={selectedEngineId}
+            active={selectedEngineId === 'speech_http' ? values['tts.profile_id'] : ''}
+            open={target => openProviderManager('tts', target)} retry={() => loadDirectory('tts')} />
         </div>
         <div class="engine-detail mono" aria-live="polite">
           {#if (values['tts.engine'] ?? 'qwen_tts') === 'voxtral'}
@@ -2632,11 +2711,11 @@
   <PluginsDrawer open={pluginsOpen} onClose={() => (pluginsOpen = false)} />
   {#if providerManagerOpen}
     {#await import('./ProviderManager.svelte') then module}
-      <module.default kind={providerManagerTab}
+      <module.default kind={providerManagerTab} target={providerTarget}
         engines={ttsOptions}
         active={providerManagerTab === 'llm' ? values['llm.profile_id'] : values['tts.engine'] === 'speech_http' ? values['tts.profile_id'] : ''}
         onClose={() => (providerManagerOpen = false)}
-        onChanged={() => { loadSettings(); if (providerManagerTab === 'tts') void discover(true) }} />
+        onChanged={providerChanged} />
     {:catch}
       <p role="alert">بارگذاری مدیریت سرویس‌ها ممکن نشد. صفحه را تازه کنید.</p>
     {/await}
@@ -2656,6 +2735,10 @@
     gap: var(--space-3);
     flex-wrap: wrap;
   }
+
+  .provider-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 216px), 1fr)); gap: var(--space-2) }
+  .provider-links a { display: flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: 48px; padding: var(--space-2); color: var(--ink); background: color-mix(in srgb, var(--green) 12%, var(--paper)); border: 1px solid var(--green); border-radius: var(--radius); text-decoration: none }
+  .provider-links a:hover, .provider-links a:focus-visible { text-decoration: underline }
 
   .settings-nav {
     display: flex;
