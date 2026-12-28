@@ -855,11 +855,13 @@ async def _probe_llm(
         }
 
     if target_engine in ("local", "custom"):
-        from .providers import LLM_BASE, LLM_MODEL, custom_api_key, is_local_provider
+        from .providers import LLM_BASE, LLM_MODEL, custom_api_key, is_local_provider, managed_writer
 
         if target_engine == "local":
             base = LLM_BASE
             expected_model = LLM_MODEL
+        elif profile := managed_writer():
+            base, expected_model, api_key = profile['base'], profile['model'], profile['key']
         else:
             base = custom_base or get_setting("llm.custom_base") or LLM_BASE
             expected_model = custom_model or get_setting("llm.custom_model") or LLM_MODEL
@@ -884,13 +886,14 @@ async def _probe_llm(
                 r = await c.get(models_url, headers=headers)
                 if r.status_code == 200:
                     data = r.json()
-                    models_list = data.get("data", [])
+                    models_list = [m for m in data.get('data', []) if isinstance(m, dict)
+                                   and isinstance(m.get('id'), str) and (not api_key or api_key not in m['id'])]
                     active_model = None
                     for m in models_list:
                         if m.get("id") == expected_model or not active_model:
                             active_model = m
                     model_id = active_model.get("id") if active_model else expected_model
-                    model_ids = [m.get("id") for m in models_list if m.get("id")]
+                    model_ids = [m['id'] for m in models_list if m['id']]
                     found = expected_model in model_ids
                     if target_engine == "custom" and not found:
                         return {
@@ -938,7 +941,7 @@ async def _probe_llm(
                 "location": location,
                 "badge": f"{location.title()} model · Offline",
                 "label": endpoint_label,
-                "error": str(exc),
+                "error": type(exc).__name__,
                 "base": base,
                 "summary": f"Your endpoint at {base} is unreachable. Is it running?",
                 "best_for": best_for,
@@ -2001,13 +2004,17 @@ def settings() -> dict:
 
 @app.put("/settings/{key}", dependencies=[Depends(require_write_auth)])
 async def put_setting(key: str, body: dict) -> dict:
+    from .settings_store import SECRET_SETTINGS
+
+    if key in ('llm.profile_id', 'tts.profile_id'):
+        raise HTTPException(422, 'Use the profile selector')
     try:
         set_setting(key, str(body.get("value", "")))
     except KeyError as exc:
         raise HTTPException(404, "unknown setting key") from exc
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    return {"key": key, "value": get_setting(key)}
+    return {"key": key, "value": public_settings().get(key) if key in SECRET_SETTINGS else get_setting(key)}
 
 
 # ---------------------------------------------------------------------------
@@ -4186,6 +4193,10 @@ app.include_router(content_router)
 from .routers.speech import router as speech_router
 
 app.include_router(speech_router)
+
+from .routers.managed import router as managed_router
+
+app.include_router(managed_router, dependencies=[Depends(require_write_auth)])
 
 
 def serve(argv: list[str] | None = None) -> None:

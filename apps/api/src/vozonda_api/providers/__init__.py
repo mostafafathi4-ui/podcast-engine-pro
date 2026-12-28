@@ -159,8 +159,17 @@ def nim_api_key() -> str:
         return ""
 
 
+def managed_writer() -> dict | None:
+    from ..provider_profiles import selected
+
+    row = selected('llm')
+    if not row:
+        return None
+    return {'name':'custom', 'base':row['base'], 'model':row['selected'], 'key':row['key']}
+
+
 def custom_api_key() -> str:
-    """Resolve a configured server-side credential without copying it to settings."""
+    """Only for the legacy destination. Managed keys never leave their tuple."""
     key_env = _setting("llm.api_key_env") or env("LLM_API_KEY_ENV", "").strip()
     # An explicitly named but missing credential must not silently use another.
     if key_env:
@@ -187,6 +196,7 @@ def project_writer() -> dict:
     if not writer.get("model"):
         raise ValueError("project writer model is not configured")
     if (writer.get("name") == "custom"
+            and not _setting('llm.profile_id')
             and (_setting("llm.api_key_env") or env("LLM_API_KEY_ENV", "").strip())
             and not writer.get("key")):
         raise ValueError("project writer credential environment variable is empty")
@@ -216,6 +226,8 @@ def _engine_chain(engine: str) -> list[dict]:
         model = _setting("llm.custom_model") or "claude-3-7-sonnet-20250219"
         return [{"name": "claude", "base": "https://api.anthropic.com/v1", "model": model, "key": api_key}]
     if engine == "custom":
+        if profile := managed_writer():
+            return [profile]
         base = _setting("llm.custom_base") or LLM_BASE
         model = _setting("llm.custom_model") or LLM_MODEL
         return [{"name": "custom", "base": base, "model": model, "key": custom_api_key()}]

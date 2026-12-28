@@ -12,6 +12,8 @@ All routes, dialogs and the installed application start in Persian (`lang=fa`, `
 
 Use natural casing for Persian category labels. Wrap long code examples without hiding text. The footer and the compose shortcut both lead to settings. Keep queue messages as plain text, and confirm stopping a voice render. In the library, confirm deletions and keep failed deletions visible. The failed-job cleanup never includes active or review-pending episodes.
 
+Place a provider manager beside each of the writer and speech selectors. Load it on demand in a native RTL dialog with LTR technical fields, a persistent close control and explicit selection. Highlight the active profile. Saving and importing are separate from activation. Never prefill an existing credential. Confirm removals and distinguish catalog discovery from paid generation. Custom speech is a single voice for the episode editor. Content and Book retains its own capability checks and voice settings.
+
 Defer provider discovery until customization or settings opens. Point from the writer selector to voice settings. Allow for a slow first probe, show progress beside the voice selector, and offer a read-only retry if discovery fails or returns no voice engines. Preserve unsubmitted text and unprocessed links on errors. Only explicit confirmation can omit failed sources. Both start buttons use the same checks. Stop requests use `POST /jobs/{id}/cancel` and never delete an episode, even if its render completed before the request arrived.
 
 ### Content source dictation

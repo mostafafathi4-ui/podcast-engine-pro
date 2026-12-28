@@ -51,12 +51,16 @@
 
   let providers = $state<ProviderStatus>({ providers: [], active: [] })
   let discoveryFailed = $state(false)
-  async function discover() {
+  let discoveryVersion = 0
+  async function discover(force: boolean | MouseEvent = false) {
+    const version = ++discoveryVersion
     discoveryFailed = false
     try {
-      providers = await fetchProviders()
+      const result = await fetchProviders(force === true)
+      if (version !== discoveryVersion) return
+      providers = result
       discoveryFailed = !ttsOptions.length
-    } catch { discoveryFailed = true }
+    } catch { if (version === discoveryVersion) discoveryFailed = true }
   }
   onMount(() => { void discover() })
 
@@ -90,6 +94,12 @@
     if (!list.includes(id)) set('llm.opencode_models', [...list, id].join(', '))
   }
   let pluginsOpen = $state(false)
+  let providerManagerOpen = $state(false)
+  let providerManagerTab = $state<'llm' | 'tts'>('llm')
+  function openProviderManager(tab: 'llm' | 'tts') {
+    providerManagerTab = tab
+    providerManagerOpen = true
+  }
   let musicStatus = $state<MusicStatus | null>(null)
   let musicImportUrl = $state('')
   let musicImportKind = $state<'intro' | 'outro'>('intro')
@@ -653,7 +663,8 @@
   const appSplit = $derived(Number(values['feed.app.split'] ?? 10))
 
   const llmEngine = $derived(values['llm.engine'] ?? 'local')
-  const showLlmConfig = $derived(llmEngine === 'claude' || llmEngine === 'custom')
+  const namedWriter = $derived(llmEngine === 'custom' && !!values['llm.profile_id'])
+  const showLlmConfig = $derived(llmEngine === 'claude' || (llmEngine === 'custom' && !namedWriter))
 
   const ttsOptions = $derived.by(() => {
     const list = providers?.providers ?? []
@@ -1011,7 +1022,7 @@
             id="s-llm-engine"
             class="mono"
             value={values['llm.engine'] ?? 'local'}
-            onchange={(e) => set('llm.engine', e.currentTarget.value)}
+            onchange={(e) => { values['llm.profile_id'] = ''; set('llm.engine', e.currentTarget.value) }}
           >
             <optgroup label="local · runs on this machine">
               <option value="local">مدل محلی (VOZONDA_LLM_BASE)</option>
@@ -1020,13 +1031,17 @@
               <option value="kimi_nim">مدل انویدیا NIM</option>
               <option value="opencode">مدل‌های OpenCode از خط فرمان</option>
               <option value="claude">کلود (رابط آنتروپیک)</option>
-              <option value="custom">سرویس سازگار با OpenAI</option>
+              <option value="custom">{namedWriter ? values['llm.profile_label'] : 'سرویس سازگار با OpenAI'}</option>
             </optgroup>
             <option value="none">بدون مدل زبانی</option>
           </select>
           {#if llmEngine === 'kimi_nim' || llmEngine === 'opencode' || llmEngine === 'claude' || llmEngine === 'custom'}
             <p class="help" role="note">در حالت ابری، متن منابع هر قسمت برای سرویس انتخابی ارسال می‌شود.</p>
           {/if}
+          <button id="manage-llm" type="button" class="plugin-drawer-btn mono" onclick={() => openProviderManager('llm')}>
+            <Icon name="sliders" size={13} /> مدیریت سرویس‌های نویسنده
+          </button>
+          <p class="help">سرویس‌های سازگار با OpenAI را اینجا اضافه، تست و انتخاب کنید؛ کلید فقط روی همین دستگاه ذخیره می‌شود.</p>
         </div>
         <div class="opt">
           <label class="lab mono" for="s-llm-backup">نویسندهٔ جایگزین</label>
@@ -1130,7 +1145,7 @@
             {/if}
           </div>
         {/if}
-        {#if llmEngine === 'custom'}
+        {#if llmEngine === 'custom' && !namedWriter}
           <div class="opt">
             <label class="lab mono" for="s-llm-custom-base">نشانی پایهٔ دلخواه</label>
             <input
@@ -1531,6 +1546,11 @@
           {#if selectedEngine && selectedEngine.commercial_use === false}
             <p class="help" role="note">{selectedEngine.license} · غیرتجاری</p>
           {/if}
+          {#if values['tts.engine'] === 'speech_http'}<p>{values['tts.profile_label']}</p>{/if}
+          <button id="manage-tts" type="button" class="plugin-drawer-btn mono" onclick={() => openProviderManager('tts')}>
+            <Icon name="sliders" size={13} /> مدیریت سرویس‌های صدا
+          </button>
+          <p class="help">صدای سفارشی اضافه کنید یا مدل و کلید سرویس‌های ابری را تغییر دهید.</p>
         </div>
         <div class="engine-detail mono" aria-live="polite">
           {#if (values['tts.engine'] ?? 'qwen_tts') === 'voxtral'}
@@ -2584,6 +2604,16 @@
     </div>
   {/if}
   <PluginsDrawer open={pluginsOpen} onClose={() => (pluginsOpen = false)} />
+  {#if providerManagerOpen}
+    {#await import('./ProviderManager.svelte') then module}
+      <module.default kind={providerManagerTab}
+        active={providerManagerTab === 'llm' ? values['llm.profile_id'] : values['tts.engine'] === 'speech_http' ? values['tts.profile_id'] : ''}
+        onClose={() => (providerManagerOpen = false)}
+        onChanged={() => { loadSettings(); if (providerManagerTab === 'tts') void discover(true) }} />
+    {:catch}
+      <p role="alert">بارگذاری مدیریت سرویس‌ها ممکن نشد. صفحه را تازه کنید.</p>
+    {/await}
+  {/if}
 </div>
 
 <style>

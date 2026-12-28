@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- settings: manage named OpenAI-compatible writers and single-voice speech destinations, import writer JSON, refresh models, and rotate built-in speech keys without exposing stored credentials.
+
 - web: Persian right-to-left creation, review, player, management, settings and help screens with keyboard and browser audits.
 - api: independent cloud speech adapters, source dictation, bookmark ingestion, and a stop-only job action that preserves completed episodes.
 - content: Markdown-to-podcast Full Content and Book Adaptation workflows, with shared SQLite persistence, CLI, API and accessible web UI, coverage reports, resumable writer/audio caches and QA-gated audio exports.

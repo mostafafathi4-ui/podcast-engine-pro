@@ -1867,7 +1867,11 @@ async def _voice(
         return await _voice_local(
             store, job_id, lines, workdir, fmt=fmt, language=language, style=style
         )
+    except SpeechOutcomeUnknown:
+        raise
     except Exception as local_err:
+        if LOCAL_ONLY.get():
+            raise
         fallbacks = tts_fallbacks()
         if not fallbacks:
             raise
@@ -2097,6 +2101,10 @@ async def _voice_local(
     return await render_tts_config(engine, cfg_path, job_id=job_id)
 
 
+class SpeechOutcomeUnknown(RuntimeError):
+    """A billable submission may have succeeded. Never dispatch a fallback."""
+
+
 async def render_tts_config(
     engine: str,
     config_path: Path,
@@ -2131,6 +2139,14 @@ async def render_tts_config(
     except Exception:
         logger.debug("renderer interpreter lookup failed for engine %s", engine, exc_info=True)
 
+    child_env = {**os.environ, "HF_HOME": HF_HOME}
+    if engine == 'speech_http':
+        if LOCAL_ONLY.get():
+            raise ValueError('HTTP speech is not available in local-only mode')
+        prepare = getattr(registry.get(engine), 'renderer_env', None)
+        if not prepare:
+            raise RuntimeError('Missing speech profile adapter')
+        child_env.update(prepare())
     proc = await asyncio.create_subprocess_exec(
         python or render_py,
         str(renderer),
@@ -2138,11 +2154,13 @@ async def render_tts_config(
         str(config_path),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
-        env={**os.environ, "HF_HOME": HF_HOME},
+        env=child_env,
         start_new_session=True,
     )
     _, stderr = await _communicate_tracked(job_id, proc)
     if proc.returncode != 0 or not wav.is_file() or wav.stat().st_size == 0:
+        if engine == 'speech_http':
+            raise SpeechOutcomeUnknown('Speech outcome UNKNOWN, do not retry automatically')
         if strict:
             detail = (stderr or b"").decode("utf-8", "replace")[-1000:]
             raise RuntimeError(f"TTS engine {engine} failed (exit {proc.returncode}): {detail}")

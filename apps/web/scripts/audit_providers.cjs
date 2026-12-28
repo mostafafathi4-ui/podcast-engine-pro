@@ -1,0 +1,91 @@
+// Run against a disposable local DB only. No cloud services required.
+const { chromium } = require('playwright')
+const assert = require('node:assert/strict')
+const path = require('node:path')
+const base = process.env.CONTENT_AUDIT_BASE
+const out = process.env.CONTENT_AUDIT_OUT
+assert(out && /^http:\/\/127\.0\.0\.1:\d+$/.test(base))
+
+async function audit() {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH || undefined})
+  try {
+    const page = await browser.newPage({viewport:{width:390,height:820},locale:'fa-IR',serviceWorkers:'block'})
+    const errors = []
+    page.setDefaultTimeout(12000)
+    page.on('pageerror', e => errors.push(e.message))
+    page.on('dialog', dialog => dialog.accept())
+    await page.route('**/*', r => new URL(r.request().url()).origin === base ? r.continue() : r.abort())
+    const dialog = page.locator('dialog[open]')
+    const item = dialog.locator('[data-profile]')
+    const button = (scope,name) => scope.getByRole('button',{name,exact:true})
+    const status = text => dialog.locator('[role=status]').filter({hasText:text}).waitFor()
+    const close = async () => { await page.keyboard.press('Escape'); await dialog.waitFor({state:'hidden'}) }
+    await page.goto(base+'/#settings',{waitUntil:'domcontentloaded'})
+    await page.locator('#manage-llm').waitFor()
+    assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--radius').trim()),'12px')
+    for (const kind of ['llm','tts']) {
+      const open = () => page.locator('#manage-'+kind).click()
+      const speech = kind === 'tts'
+      await open()
+      await dialog.locator('form').waitFor()
+      assert.equal(await item.count(),0)
+      await page.fill('#pm-name',kind)
+      await page.fill('#pm-base','http://127.0.0.1:1/v1')
+      await page.fill('#pm-key','fixture-only')
+      await page.fill('#pm-models','one\ntwo')
+      if (speech) await page.fill('#pm-voice','sample')
+      await button(dialog.locator('form'),'ذخیره').click()
+      await item.waitFor()
+      assert.equal(await page.inputValue('#pm-key'),'')
+      await item.locator('select').selectOption('two')
+      await button(item,'انتخاب').click()
+      await status('فعال شد')
+      await close()
+      await page.reload({waitUntil:'domcontentloaded'})
+      await page.locator(speech ? '#s-engine option[value=speech_http]:enabled' : '#manage-llm').waitFor({state:'attached'})
+      assert.equal(await page.inputValue(speech ? '#s-engine':'#s-llm-engine'),speech ? 'speech_http':'custom')
+      await open()
+      await item.locator('strong').filter({hasText:'فعال'}).waitFor()
+      assert.equal(await item.locator('select').inputValue(),'two')
+      await page.addScriptTag({path:require.resolve('axe-core/axe.min.js')})
+      const report = await dialog.evaluate(async el=>({overflow:el.scrollWidth-el.clientWidth, issues:(await axe.run(el)).violations.map(v=>[v.id,v.nodes[0].target])}))
+      await page.screenshot({path:path.join(out,kind+'.png')})
+      assert.deepEqual(report,{overflow:0,issues:[]})
+      await button(item,'ویرایش').click()
+      assert.equal(await page.inputValue('#pm-key'),'')
+      await page.fill('#pm-name','changed')
+      await page.fill('#pm-key','replacement-fixture')
+      await button(dialog.locator('form'),'ذخیره').click()
+      await item.filter({hasText:'changed'}).waitFor()
+      await button(item,'حذف').click()
+      await status('حذف شد')
+      assert.equal(await item.count(),0)
+      await dialog.locator('summary').click()
+      if (speech) {
+        const engine = dialog.locator('[data-engine=speechify]')
+        for (const key of ['first','second']) {
+          await engine.locator('input[type=password]').fill(key)
+          await engine.locator('input:not([type=password])').fill('fixture')
+          await button(engine,'ذخیره').click()
+          await status('تنظیمات صدا ذخیره شد')
+          assert.equal(await engine.locator('input[type=password]').inputValue(),'')
+        }
+        await page.locator('#s-engine option[value=speechify]:enabled').waitFor({state:'attached'})
+        await button(engine,'حذف کلید').click()
+        await status('کلید پنل حذف شد')
+      } else {
+        const provider = {sample:{options:{baseURL:'http://127.0.0.1:1/v1',apiKey:'dummy'},models:{'\u200bmodel':{name:'Example'}}}}
+        await dialog.locator('input[type=file]').setInputFiles({name:'example.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({provider}))})
+        await item.waitFor()
+        assert.equal(await item.locator('select').inputValue(),'model')
+        await button(item,'حذف').click()
+        await status('حذف شد')
+      }
+      await close()
+      console.log('PASS',kind,'CRUD, select second model, reload, rotate key, axe and mobile layout')
+    }
+    assert.deepEqual(errors,[])
+    console.log('PASS JSON import, builtin override, discovery, zero page errors')
+  } finally { await browser.close() }
+}
+audit().catch(e=>{console.error(e);process.exitCode=1})
