@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte'
   import Icon from './Icon.svelte'
   import {
-    fetchProfiles, saveProfile, deleteProfile, selectProfile, probeLlmProfile,
+    fetchProfiles, saveProfile, deleteProfile, selectProfile, probeLlmProfile, trialWriter,
     fetchTtsKeys, deleteTtsKey, setTtsKey, type ProfileKind, type ManagedProfile,
     type Builtins, type ManagedModel, type ProfileDraft
   } from '../api'
@@ -28,11 +28,54 @@
   let key = $state('')
   let clear = $state(false)
   let models = $state('')
+  const templates = [
+    ['OpenAI', 'https://api.openai.com/v1'],
+    ['Anthropic', 'https://api.anthropic.com/v1'],
+    ['DeepSeek', 'https://api.deepseek.com/v1'],
+    ['xAI', 'https://api.x.ai/v1'],
+    ['Mistral AI', 'https://api.mistral.ai/v1'],
+    ['Groq', 'https://api.groq.com/openai/v1'],
+    ['NVIDIA NIM', 'https://integrate.api.nvidia.com/v1'],
+    ['Together AI', 'https://api.together.xyz/v1']
+  ] as const
+
+  function prepare(label: string, url: string) {
+    edit()
+    name = label
+    base = url
+    void tick().then(() => panel.querySelector<HTMLInputElement>('#pm-key')?.focus())
+  }
+
+  async function trial(p: ManagedProfile) {
+    const model = picks[p.id] ?? ''
+    if (!confirm(`یک درخواست کوتاه آزمایشی به ${p.name} برای ${model} ارسال شود؟ ممکن است هزینه داشته باشد.`)) return
+    const result = await trialWriter(p.id, model).catch(() => ({status: 'unknown' as const}))
+    const label = `${p.name} · ${model}`
+    if (result.status === 'unknown') throw new Error(`${label} · نتیجه نامشخص است. پیش از تکرار، مصرف را بررسی کنید.`)
+    if (result.status === 'error') throw new Error(`${label} · ${result.error}`)
+    message = `${label} · تولید متن آزمایشی موفق بود.`
+  }
 
   async function load() {
     profiles = await fetchProfiles(kind)
     for (const p of profiles) picks[p.id] = p.selected || p.models[0]?.id || ''
     if (speech) builtin = await fetchTtsKeys()
+  }
+
+  async function updateEngine(id: string, action: 'save' | 'disable' | 'enable' | 'clear' | 'remove') {
+    const entry = builtin[id]
+    if (!entry) return
+    const messages = {
+      save: 'تنظیمات صدا ذخیره شد', disable: 'موتور غیرفعال شد', enable: 'موتور به فهرست برگشت',
+      clear: 'کلید پنل حذف شد', remove: 'تنظیمات پنل حذف و موتور غیرفعال شد'
+    }
+    if (action === 'clear' && !confirm(`کلید پنل ${id} حذف و کلید سرور جایگزین شود؟`)) return
+    if (action === 'remove' && !confirm(`کلید، مدل و صدای پنل ${id} حذف و موتور غیرفعال شود؟ فایل سرور حفظ می‌شود.`)) return
+    if (action === 'disable' && !confirm(`موتور ${id} غیرفعال شود؟ اگر انتخاب شده باشد، موتور قسمت به پایپر تغییر می‌کند.`)) return
+    const save = action === 'save'
+    await setTtsKey(id, save ? secrets[id] ?? '' : '', save ? entry.model : '', save ? entry.voice : '', action)
+    secrets[id] = ''
+    await refresh(messages[action])
   }
 
   async function run(action: () => Promise<void>) {
@@ -86,7 +129,8 @@
     if (result.status !== 'ok') throw new Error(result.error || 'فهرست مدل‌ها دریافت نشد')
     const list = result.models ?? []
     if (list.length) {
-      const merged = new Map([...p.models, ...list].map(m => [m.id, m]))
+      const merged = new Map(p.models.map(m => [m.id, m]))
+      for (const m of list) if (!merged.has(m.id)) merged.set(m.id, m)
       await saveProfile(kind, p.id, { name: p.name, base: p.base, key: '', clear_key: false, voice: '', models: [...merged.values()] })
       await load()
     }
@@ -154,23 +198,36 @@
     <p>سرویس ابری متن را دریافت می‌کند و ممکن است هزینه داشته باشد. کلیدها در پایگاه دادهٔ همین سرور ذخیره می‌شوند.</p>
     {#if speech}
       <details>
-        <summary>کلید و مدل موتورهای آماده</summary>
-        <p>حذف کلید پنل، تنظیمات فایل سرور را برمی‌گرداند. بعضی موتورها به مدل مجاز و صدای پیکربندی‌شده هم نیاز دارند.</p>
+        <summary>کلید، مدل و گویندهٔ موتورهای آماده</summary>
+        <p>کلید خالی یعنی حفظ کلید فعلی. مدل و صدای خالی از سرور خوانده می‌شوند. شناسهٔ گوینده، پیش‌فرض ساخت قسمت است. محدودیت مدل‌های مجاز سرور همچنان برقرار است.</p>
+        <p>غیرفعال‌سازی برای قسمت و متن و کتاب است. حذف، تنظیمات پنل را هم پاک می‌کند. برای افزودن دوباره «بازگرداندن موتور» را بزنید.</p>
         {#each Object.entries(builtin) as [id, entry] (id)}
           {@const engine = engines.find(e => e.id === id)}
           <section data-engine={id}>
-            <strong>{id} · {entry.has_key ? 'کلید پنل' : 'تنظیمات سرور'} · {engine ? engine.installed ? 'آماده برای انتخاب' : 'نیاز به تنظیم' : 'وضعیت نامشخص'}</strong>
+            <strong>{id} · {entry.has_key ? 'کلید پنل' : 'تنظیمات سرور'} · {entry.disabled ? 'غیرفعال' : engine ? engine.installed ? 'آماده برای انتخاب' : 'نیاز به تنظیم' : 'وضعیت نامشخص'}</strong>
+            {#if !entry.disabled}
             <label>کلید {id}<input dir="ltr" type="password" autocomplete="new-password" bind:value={secrets[id]} /></label>
-            {#if id !== 'voxtral'}<label>مدل {id}<input dir="ltr" bind:value={entry.model} placeholder="اختیاری" /></label>{/if}
+            {#if id !== 'voxtral'}
+              <label>مدل {id}<input class="model" dir="ltr" bind:value={entry.model} placeholder={entry.server_model || 'اختیاری'} /></label>
+              <label>شناسهٔ گویندهٔ {id}<input class="voice" dir="ltr" bind:value={entry.voice} placeholder={entry.server_voice || 'اختیاری'} /></label>
+            {/if}
             <div class="actions">
-              <button disabled={busy} onclick={() => run(async () => {
-                await setTtsKey(id, secrets[id] ?? '', entry.model); secrets[id] = ''; await refresh('تنظیمات صدا ذخیره شد')
-              })}>ذخیره</button>
+              <button disabled={busy} onclick={() => run(() => updateEngine(id, 'save'))}>ذخیره</button>
               {#if entry.has_key}
+                <button disabled={busy} onclick={() => run(() => updateEngine(id, 'clear'))}>حذف کلید</button>
+              {/if}
+              {#if entry.has_key || entry.model || entry.voice}
                 <button disabled={busy} onclick={() => run(async () => {
-                  if (!confirm(`کلید پنل ${id} حذف شود؟`)) return
-                  await deleteTtsKey(id); secrets[id] = ''; await refresh('کلید پنل حذف شد')
-                })}>حذف کلید</button>
+                  if (!confirm(`همهٔ تنظیمات پنل ${id} پاک شود؟`)) return
+                  await deleteTtsKey(id); secrets[id] = ''; await refresh('تنظیمات سرور بازگردانده شد')
+                })}>بازنشانی</button>
+              {/if}
+            </div>
+            {/if}
+            <div class="actions">
+              <button disabled={busy} onclick={() => run(() => updateEngine(id, entry.disabled ? 'enable' : 'disable'))}>{entry.disabled ? 'بازگرداندن موتور' : 'غیرفعال کردن'}</button>
+              {#if !entry.disabled || entry.has_key || entry.model || entry.voice}
+                <button disabled={busy} onclick={() => run(() => updateEngine(id, 'remove'))}>حذف تنظیمات و موتور</button>
               {/if}
             </div>
           </section>
@@ -178,6 +235,15 @@
       </details>
       <p>صدای سفارشی برای ساخت قسمت: یک گوینده، مسیر <bdi>/audio/speech</bdi> و خروجی WAV تک‌کانالهٔ ۱۶ بیتی.</p>
     {:else}
+      <section aria-label="نویسندگان آماده">
+        <strong>نویسندگان آماده برای افزودن</strong>
+        <p>برای شروع، سرویس را بزنید، کلید را وارد و ذخیره کنید. سپس «دریافت مدل‌ها» را بزنید. این الگوها کلید ندارند و آزمایش نشده‌اند.</p>
+        <div class="actions" data-templates>
+          {#each templates as [label, url]}
+            <button dir="ltr" disabled={busy} onclick={() => prepare(label, url)}>{label}</button>
+          {/each}
+        </div>
+      </section>
       <details>
         <summary>ورود سرویس‌ها از فایل JSON</summary>
         <p>فایل OpenCode با بخش provider و نشانی baseURL. ورود فایل، سرویس‌ها را فعال یا آزمایش نمی‌کند.</p>
@@ -186,6 +252,7 @@
         }} />
       </details>
     {/if}
+    <button disabled={busy} onclick={() => prepare('', '')}>افزودن سرویس سفارشی</button>
     {#each profiles as p (p.id)}
       <section class:active={active === p.id} data-profile={p.id}>
         <strong>{p.name} {active === p.id ? '· فعال' : ''}</strong>
@@ -202,7 +269,10 @@
           <button class="primary" disabled={busy || !picks[p.id]} onclick={() => run(async () => {
             await selectProfile(kind, p.id, picks[p.id] ?? ''); await refresh(`${p.name} فعال شد`)
           })}>انتخاب</button>
-          {#if !speech}<button disabled={busy} onclick={() => run(() => probe(p))}>دریافت مدل‌ها</button>{/if}
+          {#if !speech}
+            <button disabled={busy} onclick={() => run(() => probe(p))}>دریافت مدل‌ها</button>
+            <button disabled={busy || !picks[p.id]} onclick={() => run(() => trial(p))}>آزمایش تولید متن</button>
+          {/if}
           <button disabled={busy} onclick={() => edit(p)}>ویرایش</button>
           <button disabled={busy} onclick={() => run(async () => {
             if (!confirm(`سرویس ${p.name} حذف شود؟`)) return
@@ -215,6 +285,7 @@
       <h3>{editing ? 'ویرایش سرویس' : 'افزودن سرویس سازگار با OpenAI'}</h3>
       <label>نام سرویس<input id="pm-name" required maxlength="60" bind:this={nameField} bind:value={name} /></label>
       <label>نشانی پایه<input id="pm-base" type="url" required dir="ltr" placeholder="https://api.example.com/v1" bind:value={base} /></label>
+      {#if !speech}<p>برای سرویس Responses، نشانی را با <bdi>/responses</bdi> تمام کنید. Anthropic فقط برای ساخت قسمت است.</p>{/if}
       <label>کلید دسترسی<input id="pm-key" type="password" autocomplete="new-password" dir="ltr" disabled={clear} bind:value={key} /></label>
       {#if editing}
         <p>کلید خالی یعنی حفظ کلید قبلی. با تغییر نشانی، کلید را عوض یا حذف کنید.</p>
@@ -224,6 +295,7 @@
       <label>مدل‌ها، هر خط یک شناسه
         <textarea id="pm-models" dir="ltr" rows="3" required={speech} placeholder="model-id | نام نمایشی" bind:value={models}></textarea>
       </label>
+      <p>برای افزودن یا حذف مدل، خط آن را اضافه یا پاک و سپس ذخیره کنید. برای کلید دوم، سرویس دیگری با نام متفاوت بسازید.</p>
       {#if !speech}<p>اگر شناسه ندارید، پس از ذخیره «دریافت مدل‌ها» را بزنید.</p>{/if}
       <div class="actions">
         <button class="primary" type="submit" disabled={busy}>ذخیره</button>

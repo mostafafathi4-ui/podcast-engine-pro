@@ -29,6 +29,15 @@ async function audit() {
       await open()
       await dialog.locator('form').waitFor()
       assert.equal(await item.count(),0)
+      if (!speech) {
+        const presets = dialog.locator('[data-templates] button')
+        assert.equal(await presets.count(),8)
+        await presets.first().click()
+        assert.equal(await page.inputValue('#pm-base'),'https://api.openai.com/v1')
+        assert.equal(await page.inputValue('#pm-key'),'')
+        assert.equal(await item.count(),0)
+        await button(dialog,'افزودن سرویس سفارشی').click()
+      }
       await page.fill('#pm-name',kind)
       await page.fill('#pm-base','http://127.0.0.1:1/v1')
       await page.fill('#pm-key','fixture-only')
@@ -38,6 +47,13 @@ async function audit() {
       await item.waitFor()
       assert.equal(await page.inputValue('#pm-key'),'')
       await item.locator('select').selectOption('two')
+      if (!speech) {
+        await page.route('**/managed/llm/*/trial',r=>r.fulfill({json:{status:'ok'}}))
+        const req = page.waitForRequest('**/managed/llm/*/trial')
+        await button(item,'آزمایش تولید متن').click()
+        await status('تولید متن آزمایشی موفق بود')
+        assert.deepEqual((await req).postDataJSON(),{id:'two'})
+      }
       await button(item,'انتخاب').click()
       await status('فعال شد')
       await close()
@@ -55,8 +71,10 @@ async function audit() {
       assert.equal(await page.inputValue('#pm-key'),'')
       await page.fill('#pm-name','changed')
       await page.fill('#pm-key','replacement-fixture')
+      await page.fill('#pm-models','two\nthree')
       await button(dialog.locator('form'),'ذخیره').click()
       await item.filter({hasText:'changed'}).waitFor()
+      assert.deepEqual(await item.locator('option').allTextContents(),['two','three'])
       await button(item,'حذف').click()
       await status('حذف شد')
       assert.equal(await item.count(),0)
@@ -65,7 +83,8 @@ async function audit() {
         const engine = dialog.locator('[data-engine=speechify]')
         for (const key of ['first','second']) {
           await engine.locator('input[type=password]').fill(key)
-          await engine.locator('input:not([type=password])').fill('fixture')
+          await engine.locator('.model').fill('fixture')
+          await engine.locator('.voice').fill('test-voice')
           await button(engine,'ذخیره').click()
           await status('تنظیمات صدا ذخیره شد')
           assert.equal(await engine.locator('input[type=password]').inputValue(),'')
@@ -73,6 +92,17 @@ async function audit() {
         await page.locator('#s-engine option[value=speechify]:enabled').waitFor({state:'attached'})
         await button(engine,'حذف کلید').click()
         await status('کلید پنل حذف شد')
+        assert.equal(await engine.locator('.voice').inputValue(),'test-voice')
+        await button(engine,'غیرفعال کردن').click()
+        await status('موتور غیرفعال شد')
+        await button(engine,'بازگرداندن موتور').click()
+        await status('موتور به فهرست برگشت')
+        assert.equal(await engine.locator('.voice').inputValue(),'test-voice')
+        await button(engine,'حذف تنظیمات و موتور').click()
+        await status('تنظیمات پنل حذف و موتور غیرفعال شد')
+        await button(engine,'بازگرداندن موتور').click()
+        await status('موتور به فهرست برگشت')
+        assert.equal(await engine.locator('.voice').inputValue(),'')
       } else {
         const options = {baseURL:'http://127.0.0.1:1/v1',apiKey:'dummy'}
         const provider = {

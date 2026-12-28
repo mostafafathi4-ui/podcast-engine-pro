@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import sqlite3
 import threading
@@ -16,6 +17,8 @@ from .settings_store import _conn
 ENGINES = ('elevenlabs', 'speechify', 'fish', 'tts_ai', 'camb', 'voxtral')
 _original: dict[str, str | None] = {}
 _lock = threading.Lock()
+_disabled: set[str] = set()
+_voices: dict[str, str] = {}
 
 
 def _write(c: sqlite3.Connection, **values: str) -> None:
@@ -131,15 +134,21 @@ def remove(kind: str, pid: str) -> None:
                 c.execute("UPDATE settings SET value='piper' WHERE key='tts.engine' AND value='speech_http'")
 
 
-def _variables(engine: str) -> tuple[str, str]:
+def _variables(engine: str) -> tuple[str, str, str]:
     prefix = 'VOZONDA_' + engine.upper()
-    return ('MISTRAL_API_KEY', '') if engine == 'voxtral' else (prefix + '_API_KEY', prefix + '_MODEL')
+    return ('MISTRAL_API_KEY', '', '') if engine == 'voxtral' else (prefix + '_API_KEY', prefix + '_MODEL', prefix + '_VOICE')
 
 
-def _apply(engine: str, key: str, model: str) -> None:
+def _apply(engine: str, key: str, model: str, voice: str, disabled: bool) -> None:
+    if disabled:
+        _disabled.add(engine)
+        key = model = voice = ''
+    else:
+        _disabled.discard(engine)
+    _voices[engine] = voice
     # Built-in adapters and their subprocesses read these exact options. Restore
     # the operator's original values on removal, including an unset variable.
-    for var, value in zip(_variables(engine), (key, model), strict=True):
+    for var, value in zip(_variables(engine), (key, model, voice), strict=True):
         if not var:
             continue
         if value:
@@ -153,35 +162,79 @@ def _apply(engine: str, key: str, model: str) -> None:
                 os.environ[var] = original
 
 
+def disabled_builtin(engine: str) -> bool:
+    return engine in _disabled
+
+
+def panel_voice(engine: str) -> str:
+    return _voices.get(engine, '')
+
+
+def _server_option(var: str) -> str:
+    if not var:
+        return ''
+    return _original.get(var, os.environ.get(var)) or os.environ.get(var.removeprefix('VOZONDA_'), '')
+
+
 def builtin_status() -> dict:
-    with closing(_conn()) as c:
-        rows = {r['id']: r for r in c.execute("SELECT * FROM managed_profiles WHERE kind='builtin'")}
-    return {e: {'has_key': e in rows, 'model': rows[e]['selected'] if e in rows else ''} for e in ENGINES}
+    with _lock, closing(_conn()) as c:
+        rows = {r['id']: dict(r) for r in c.execute("SELECT * FROM managed_profiles WHERE kind='builtin'")}
+        result = {}
+        for engine in ENGINES:
+            row = rows.get(engine, {})
+            _, model, voice = _variables(engine)
+            result[engine] = {
+                'has_key': bool(row.get('key')), 'model': row.get('selected', ''), 'voice': row.get('voice', ''),
+                'server_model': _server_option(model), 'server_voice': _server_option(voice) or
+                (_server_option(voice + '_FA') if voice else ''), 'disabled': disabled_builtin(engine),
+            }
+        return result
 
 
-def set_builtin(engine: str, key: str | None, model: str = '') -> bool:
-    if engine not in ENGINES or '\0' in model:
+def set_builtin(engine: str, key: str | None, model: str = '', voice: str = '', *,
+                action: str = 'save') -> bool:
+    if engine not in ENGINES or not model.isprintable() or action not in {'save', 'disable', 'enable', 'remove', 'clear'}:
         raise ValueError('موتور یا مدل نامعتبر است')
+    model, voice = model.strip(), voice.strip()
+    if voice and not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,255}', voice):
+        raise ValueError('شناسهٔ صدا نامعتبر است')
+    if engine == 'voxtral' and (voice or model):
+        raise ValueError('این موتور فقط کلید می‌پذیرد')
     with _lock:
         with closing(_conn()) as c, c:
+            c.execute('BEGIN IMMEDIATE')
             old = c.execute("SELECT * FROM managed_profiles WHERE kind='builtin' AND id=?", (engine,)).fetchone()
-            if key is None:
+            disabled = disabled_builtin(engine)
+            if action in {'disable', 'enable', 'clear'}:
+                key, model, voice = (old['key'], old['selected'], old['voice']) if old else ('', '', '')
+                if action == 'clear':
+                    key = ''
+                else:
+                    disabled = action == 'disable'
+            elif action == 'remove':
+                disabled = True
+                key = model = voice = ''
+            elif key is not None:
+                key = _credential(key.strip(), old, '', False)
+            else:
+                key = model = voice = ''
+            if disabled:
+                c.execute("UPDATE settings SET value='piper' WHERE key='tts.engine' AND value=?", (engine,))
+            if not (key or model or voice or disabled):
                 c.execute("DELETE FROM managed_profiles WHERE kind='builtin' AND id=?", (engine,))
             else:
-                key = _credential(key.strip(), old, '', False)
-                if not key:
-                    raise ValueError('کلید را وارد کنید')
-                c.execute("INSERT OR REPLACE INTO managed_profiles(id,kind,key,selected) VALUES(?,'builtin',?,?)",
-                          (engine, key, model.strip()))
-        _apply(engine, key or '', model.strip())
+                c.execute("INSERT OR REPLACE INTO managed_profiles(id,kind,key,selected,voice,name) "
+                          "VALUES(?,'builtin',?,?,?,?)", (engine, key, model, voice, 'disabled' if disabled else ''))
+        _apply(engine, key, model, voice, disabled)
         return bool(old)
 
 
 def initialize() -> None:
-    with closing(_conn()) as c, c:
-        for row in c.execute("SELECT * FROM managed_profiles WHERE kind='builtin'"):
-            if row['id'] in ENGINES:
-                _apply(row['id'], row['key'], row['selected'])
+    with _lock, closing(_conn()) as c:
+        rows = {r['id']: dict(r) for r in c.execute("SELECT * FROM managed_profiles WHERE kind='builtin'")}
+        for engine in ENGINES:
+            row = rows.get(engine, {})
+            _apply(engine, row.get('key', ''), row.get('selected', ''), row.get('voice', ''), row.get('name') == 'disabled')
 
 
 initialize()

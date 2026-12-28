@@ -782,12 +782,13 @@ async def list_llm_models(engine: str, all_providers: bool = False) -> dict:
                 models = []
     elif engine in ("local", "custom"):
         from .providers import _engine_chain
+        from .providers.script import catalog_request
 
         writer = _engine_chain(engine)[0]
-        headers = {"Authorization": f"Bearer {writer['key']}"} if writer.get("key") else {}
+        url, headers = catalog_request(writer['base'], writer.get('key') or '')
         try:
             async with httpx.AsyncClient(timeout=15) as c:
-                r = await c.get(f"{writer['base'].rstrip('/')}/models", headers=headers)
+                r = await c.get(url, headers=headers)
             r.raise_for_status()
             models = sorted(m["id"] for m in r.json().get("data", []) if m.get("id"))
         except Exception:
@@ -883,11 +884,9 @@ async def _probe_llm(
         # reports what the endpoint lists at /v1/models and makes no
         # hardware, quantization or speed claims: this is the user's setup,
         # not the operator's machine.
-        models_url = f"{base.rstrip('/')}/models" if not base.endswith("/models") else base
+        from .providers.script import catalog_request
+        models_url, headers = catalog_request(base, api_key or '')
         try:
-            headers = {}
-            if api_key:
-                headers["Authorization"] = f"Bearer {api_key}"
             async with httpx.AsyncClient(timeout=3.0) as c:
                 r = await c.get(models_url, headers=headers)
                 if r.status_code == 200:

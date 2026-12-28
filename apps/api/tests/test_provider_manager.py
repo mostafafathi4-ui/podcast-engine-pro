@@ -174,6 +174,73 @@ def test_tts_unknown_engine_rejected():
     assert client.put("/managed/builtin/nope", json={"key": "x"}).status_code == 422
 
 
+def test_speech_overrides_restart_disable_and_remove(monkeypatch):
+    from vozonda_api import voices
+    from vozonda_api.providers import engine_blocked_reason
+    from vozonda_api.settings_store import get_setting, set_setting
+
+    url = '/managed/builtin/elevenlabs'
+    monkeypatch.setenv('VOZONDA_ELEVENLABS_API_KEY', 'server-secret')
+    monkeypatch.setenv('VOZONDA_ELEVENLABS_MODEL', 'initial')
+
+    def change(**params):
+        response = client.put(url, json={'key': '', **params})
+        assert response.status_code == 200 and 'secret' not in response.text
+        return response.json()
+
+    try:
+        assert client.put(url, json={'key': '', 'voice': '../bad'}).status_code == 422
+        assert not change(model='new', voice='my-voice')['has_key']
+        assert os.environ['VOZONDA_ELEVENLABS_API_KEY'] == 'server-secret'
+        assert voices.default_cast_for('elevenlabs')['fa']['solo'] == 'my-voice'
+        assert voices.normalize_voice({'a.timbre': 'my-voice'}) == {'a.timbre': 'my-voice'}
+        assert change(key='panel-secret', model='new', voice='my-voice')['server_model'] == 'initial'
+        set_setting('tts.engine', 'elevenlabs')
+        assert change(action='disable')['disabled']
+        profiles.initialize()
+        assert get_setting('tts.engine') == 'piper' and engine_blocked_reason('elevenlabs')
+        assert not change(action='enable')['disabled']
+        assert os.environ['VOZONDA_ELEVENLABS_API_KEY'] == 'panel-secret'
+        assert change(action='clear')['voice'] == 'my-voice'
+        assert os.environ['VOZONDA_ELEVENLABS_API_KEY'] == 'server-secret'
+        removed = change(action='remove')
+        assert removed['disabled'] and not removed['voice'] and not removed['model']
+        assert os.environ['VOZONDA_ELEVENLABS_MODEL'] == 'initial'
+    finally:
+        change(action='enable')
+        client.delete(url)
+
+
+def test_native_catalog_and_trial_do_not_activate_or_echo(monkeypatch):
+    from vozonda_api.routers import managed
+
+    base = 'https://api.anthropic.com/v1'
+    pid = client.post('/managed/llm', json=_profile(base=base)).json()['id']
+    url = '/managed/llm/' + pid
+
+    async def catalog(self, endpoint, headers):
+        assert endpoint == base + '/models'
+        assert headers['x-api-key'] == 'sk-secret' and 'Authorization' not in headers
+        return httpx.Response(200, json={'data': [{'id': 'one', 'display_name': 'First'}, {'id': 'sk-secret'}]})
+
+    calls = []
+
+    async def generate(**kwargs):
+        calls.append(kwargs)
+        if len(calls) > 1:
+            raise httpx.ReadTimeout('sk-secret')
+        return [{'text': 'sk-secret'}], ''
+
+    monkeypatch.setattr(httpx.AsyncClient, 'get', catalog)
+    monkeypatch.setattr(managed, 'script_call', generate)
+    assert client.post(url+'/probe').json()['models'] == [{'id': 'one', 'name': 'First'}]
+    assert client.post(url+'/trial', json={'id': 'missing'}).status_code == 422
+    assert client.post(url+'/trial', json={'id': 'm-1'}).json() == {'status': 'ok'}
+    assert client.post(url+'/trial', json={'id': 'm-1'}).json() == {'status': 'unknown'}
+    assert len(calls) == 2 and calls[0]['key'] == 'sk-secret' and calls[0]['base'] == base
+    assert profiles.selected('llm') is None
+
+
 def test_selected_writer_is_bound_to_its_destination():
     from vozonda_api.providers import project_writer
 

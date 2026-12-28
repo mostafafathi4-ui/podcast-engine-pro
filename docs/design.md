@@ -8,6 +8,10 @@
 
 ### Persian workspace
 
+Offer eight keyless writer shortcuts in approximate recognition order. They fill a draft, never select a service or contact it. Users can keep separately named profiles for different credentials. Model IDs are editable one per line. Explicitly confirm a short, potentially billed script trial for the chosen model. Show unknown outcomes separately. An explicit `/responses` suffix selects the Responses protocol; catalog discovery still uses the parent API. Native Anthropic is for episodes only.
+
+For ready-made speech adapters show server defaults as hints and never show keys. A panel voice is the default episode cast until the user chooses individual voices. Clearing a key restores the operator key; resetting restores all operator defaults. Disable keeps overrides, removal clears overrides and disables the adapter. Keep a restore control for disabled adapters. When disabling the selected adapter switch episode settings to Piper. Block disabled adapters in content selection and rendering too.
+
 The header offers system, dark and light appearance on every screen. Follow the system until the user chooses a preference, remember it per browser origin, and match the mark, controls and transcript to the active palette. History opens this installation's episode library, with a shortcut to Content and Book runs. Nostr is an optional social identity, never the account for stored episodes. Explain extension signing, paired phone signing and read-only public identity separately. Display external references and version numbers as text. Keep navigation, episode files and reports local.
 
 The speech selector chooses the engine for episodes. The manager edits credentials or selects a named profile. Distinguish missing cloud configuration from a missing local install and show the effective availability beside each credential source. Return to the active engine's speaker table after settings save, including plugin voices.

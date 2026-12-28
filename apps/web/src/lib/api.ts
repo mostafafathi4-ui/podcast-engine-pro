@@ -280,13 +280,21 @@ export async function probeLlmProfile(id: string): Promise<ManagedProbeResult> {
   return sendJson<ManagedProbeResult>(`${API_BASE}/managed/llm/${encodeURIComponent(id)}/probe`, 'POST', {})
 }
 
-export type Builtins = Record<string, { has_key: boolean; model: string }>
+export function trialWriter(profile: string, id: string) {
+  return sendJson<{ status: 'ok' | 'error' | 'unknown'; error?: string }>(
+    `${API_BASE}/managed/llm/${encodeURIComponent(profile)}/trial`, 'POST', { id }, 40000)
+}
+
+export type Builtins = Record<string, {
+  has_key: boolean; model: string; voice: string; server_model: string; server_voice: string; disabled: boolean
+}>
 export function fetchTtsKeys(): Promise<Builtins> {
   return get<Builtins>('/managed/builtin', 15000)
 }
 
-export function setTtsKey(engine: string, key: string, model: string): Promise<void> {
-  return sendJson<void>(`${API_BASE}/managed/builtin/${encodeURIComponent(engine)}`, 'PUT', { key, model })
+export function setTtsKey(engine: string, key: string, model: string, voice: string,
+  action: 'save' | 'disable' | 'enable' | 'clear' | 'remove'): Promise<void> {
+  return sendJson<void>(`${API_BASE}/managed/builtin/${encodeURIComponent(engine)}`, 'PUT', { key, model, voice, action })
 }
 
 export async function deleteTtsKey(engine: string): Promise<void> {

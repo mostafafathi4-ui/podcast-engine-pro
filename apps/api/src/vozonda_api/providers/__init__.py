@@ -283,9 +283,10 @@ async def _probe_uncached(name: str) -> bool:
             if writer.get("base") == OPENCODE_BASE:
                 return bool(opencode_bin())
             try:
-                headers = {"Authorization": f"Bearer {writer['key']}"} if writer.get("key") else {}
+                from .script import catalog_request
+                url, headers = catalog_request(writer['base'], writer.get('key') or '')
                 async with httpx.AsyncClient(timeout=3) as c:
-                    r = await c.get(f"{writer['base'].rstrip('/')}/models", headers=headers)
+                    r = await c.get(url, headers=headers)
                 if r.status_code == 200 and any(m.get("id") == writer["model"] for m in r.json().get("data", [])):
                     return True
             except Exception:
@@ -493,6 +494,10 @@ def billing_enabled() -> bool:
 
 def engine_blocked_reason(engine_id: str) -> str | None:
     """Why this engine may not be used right now (licence gate), else None."""
+    from ..provider_profiles import disabled_builtin
+
+    if disabled_builtin(engine_id):
+        return 'این موتور در مدیریت سرویس‌های صدا غیرفعال شده است'
     meta = tts_engines().get(engine_id)
     if meta and billing_enabled() and not meta.commercial_use:
         return f"{engine_id} is licensed for non-commercial use only ({meta.license}); billing is enabled"

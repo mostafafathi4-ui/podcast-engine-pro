@@ -151,6 +151,10 @@ def speakers_for(engine_id: str, enrich: bool = False) -> list[dict]:
             base = list(getattr(registry.get(engine_id), "SPEAKERS", []) or [])
         except Exception:
             base = []
+    from .provider_profiles import panel_voice
+    voice = panel_voice(engine_id)
+    if voice:
+        base = [{'id': voice, 'label': voice + ' (پنل)', 'native': ''}, *[s for s in base if s['id'] != voice]]
     if enrich:
         return [_enrich_speaker(s, engine_id) for s in base]
     return list(base)
@@ -238,7 +242,7 @@ def normalize_voice(v: dict | None) -> dict:
             if isinstance(val, str) and val in engine_ids():
                 out[key] = val
         elif key.endswith(".timbre"):
-            if isinstance(val, str) and val in VALID_TIMBRES:
+            if isinstance(val, str) and (val in VALID_TIMBRES or _known_cloud_voice(val)):
                 out[key] = val
         elif key in ("a.name", "b.name", "c.name", "solo.name"):
             if isinstance(val, str) and val.strip():
@@ -264,6 +268,11 @@ def normalize_voice(v: dict | None) -> dict:
     return out
 
 
+def _known_cloud_voice(value: str) -> bool:
+    from .provider_profiles import ENGINES
+    return any(s['id'] == value for engine in ENGINES for s in speakers_for(engine))
+
+
 def default_cast_for(engine: str) -> dict[str, dict[str, str]]:
     """Per-language default cast (a, b, c, solo) for a TTS engine.
 
@@ -277,6 +286,9 @@ def default_cast_for(engine: str) -> dict[str, dict[str, str]]:
     if engine in ("qwen_tts", ""):
         return DEFAULT_TIMBRE_FOR
     catalog = speakers_for(engine)
+    from .provider_profiles import panel_voice
+    if voice := panel_voice(engine):
+        return {lang: dict.fromkeys(('a', 'b', 'c', 'solo'), voice) for lang in (*DEFAULT_TIMBRE_FOR, *_LANG_NAMES)}
     speakers = [s for s in catalog if s.get("default", True)]
     if catalog and not speakers:
         # Audition-only catalogs must never inherit another engine's voice IDs.

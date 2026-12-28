@@ -1758,12 +1758,14 @@ async def _chat_completion(prov: dict, prompt: str, max_tokens: int = 4096) -> s
 
 async def _chat_completion_once(prov: dict, prompt: str, max_tokens: int) -> str:
     from .providers import OPENCODE_BASE
-    from .providers.script import opencode_run
+    from .providers.script import opencode_run, responses_call
 
     if prov.get("base") == OPENCODE_BASE:
         return await opencode_run(prov["model"], prompt)
     base = prov["base"].rstrip("/")
     key = prov.get("key") or ""
+    if base.endswith('/responses'):
+        return await responses_call(base, key, prov['model'], prompt, max_tokens, 600)
     is_anthropic = is_anthropic_base(base)
     if is_anthropic and base.endswith("/v1"):
         base = base[: -len("/v1")]  # the code appends /v1/messages itself
@@ -2119,8 +2121,11 @@ async def render_tts_config(
     same plugin lookup, subprocess tracking and cancellation as a core Job.
     Strict callers must never silently dispatch a different voice engine.
     """
+    from .provider_profiles import disabled_builtin
     from .providers import tts_engines
 
+    if disabled_builtin(engine):
+        raise ValueError('provider disabled in speech settings')
     cfg = json.loads(config_path.read_text(encoding="utf-8"))
     wav = Path(cfg["out"])
     here = Path(__file__).resolve().parent

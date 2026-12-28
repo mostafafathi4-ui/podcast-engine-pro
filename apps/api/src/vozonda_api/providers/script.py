@@ -39,6 +39,42 @@ def is_anthropic_base(base: str) -> bool:
     return (urlsplit(base).hostname or "").lower() == "api.anthropic.com"
 
 
+def catalog_request(base: str, key: str) -> tuple[str, dict[str, str]]:
+    base = base.rstrip('/').removesuffix('/responses').removesuffix('/models')
+    if is_anthropic_base(base):
+        return base + '/models', {'x-api-key': key, 'anthropic-version': '2023-06-01'}
+    return base + '/models', {'Authorization': f'Bearer {key}'} if key else {}
+
+
+def responses_body(model: str, prompt: str, max_tokens: int, system: str = '') -> dict:
+    messages = [{'role': 'user', 'content': prompt}]
+    if system:
+        messages.insert(0, {'role': 'system', 'content': system})
+    return {'model': model, 'input': messages, 'store': False, 'stream': True, 'max_output_tokens': max_tokens}
+
+
+def responses_text(response: httpx.Response) -> str:
+    """Read the SSE output text, never reasoning, error detail or tool calls."""
+    parts = []
+    for line in response.iter_lines():
+        if not line.startswith('data:') or line[5:].strip() == '[DONE]':
+            continue
+        event = json.loads(line[5:])
+        if not isinstance(event, dict) or event.get('type') in {'error', 'response.failed', 'response.incomplete'}:
+            raise ValueError('invalid writer response')
+        if event.get('type') == 'response.output_text.delta' and isinstance(event.get('delta'), str):
+            parts.append(event['delta'])
+    return ''.join(parts)
+
+
+async def responses_call(base: str, key: str, model: str, prompt: str, max_tokens: int, timeout: float) -> str:
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        response = await client.post(base, json=responses_body(model, prompt, max_tokens),
+                                     headers={'Authorization': f'Bearer {key}'} if key else {})
+        response.raise_for_status()
+        return responses_text(response)
+
+
 def _is_local_llm(base: str) -> bool:
     """True for an LLM on this machine (the vLLM qwen on :30001 and friends)."""
     host = re.sub(r"^[a-z]+://", "", base or "").split("/")[0].split(":")[0].lower()
@@ -206,6 +242,8 @@ async def script_call(
 
     if base == OPENCODE_BASE:
         return _parse_script_content(await opencode_run(model, prompt, timeout=timeout))
+    if base.endswith('/responses'):
+        return _parse_script_content(await responses_call(base, key, model, prompt, max_tokens, timeout))
 
     is_anthropic = is_anthropic_base(base)
     if is_anthropic and base.endswith("/v1"):
@@ -217,6 +255,7 @@ async def script_call(
             payload = {
                 "model": model,
                 "max_tokens": max_tokens,
+                "stream": True,
                 "messages": [{"role": "user", "content": prompt}],
             }
             headers = {"x-api-key": key, "anthropic-version": "2023-06-01"}
@@ -354,6 +393,8 @@ async def script_call_nonstreaming(
 
     Default max_tokens=16384 to reserve headroom for Qwen3.6 reasoning tokens.
     """
+    if base.endswith('/responses'):
+        return _parse_script_content(await responses_call(base, key, model, prompt, max_tokens, timeout))
     is_anthropic = is_anthropic_base(base)
     if is_anthropic and base.endswith("/v1"):
         base = base[: -len("/v1")]

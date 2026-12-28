@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- providers: add eight writer shortcuts, explicit script trials and Responses support. Manage built-in cloud voice defaults, disable or remove overrides and restore adapters from settings.
 - web: add persistent light, dark and system appearance, direct history access and optional Nostr guidance. Keep website references as plain text and clarify cloud voice readiness and speaker selection.
 - settings: search and refresh the local OpenCode CLI catalog across providers for primary and backup writers. The models API keeps its original scope unless requested with `all_providers=true`.
 - web: soften every corner with a 12px base radius and 6px compact radius across controls, cards and drawers.
