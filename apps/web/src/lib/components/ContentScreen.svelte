@@ -87,18 +87,29 @@
   let busy = $state(false)
   let loading = $state(true)
   let error = $state('')
-  let timer: ReturnType<typeof setInterval> | null = null
+  let listError = $state(false)
+  let listRequest = 0
   let selectionRequest = 0
+  let opening = $state(false)
 
-  const active = $derived(selected !== null && (selected.status === 'running' || selected.status === 'queued'))
+  function isActive(run: ContentRunSummary) {
+    return run.status === 'running' || run.status === 'queued'
+  }
+
+  const active = $derived(selected !== null && isActive(selected))
+  const tracking = $derived(active || runs.some(isActive))
 
   async function refreshRuns() {
+    const request = ++listRequest
     try {
-      runs = await listContentRuns()
-    } catch (err) {
-      error = err instanceof Error ? err.message : 'خواندن اجراها ناموفق بود'
+      const latest = await listContentRuns()
+      if (request !== listRequest) return
+      runs = latest
+      listError = false
+    } catch {
+      if (request === listRequest) listError = true
     } finally {
-      loading = false
+      if (request === listRequest) loading = false
     }
   }
 
@@ -114,15 +125,18 @@
     }
   }
 
-  async function openRun(id: string) {
+  async function openRun(id: string, background = false) {
     const request = ++selectionRequest
+    if (!background) opening = true
     try {
       const run = await getContentRun(id)
       if (request !== selectionRequest) return
       selected = run
-      error = ''
+      if (!background) error = ''
     } catch (err) {
-      if (request === selectionRequest) error = err instanceof Error ? err.message : 'خواندن این اجرا ناموفق بود'
+      if (request === selectionRequest && !background) error = err instanceof Error ? err.message : 'خواندن این اجرا ناموفق بود'
+    } finally {
+      if (request === selectionRequest) opening = false
     }
   }
 
@@ -152,7 +166,7 @@
   }
 
   async function resume() {
-    if (!selected || busy) return
+    if (!selected || busy || opening || active || selected.writer_unresolved) return
     busy = true
     error = ''
     const id = selected.id
@@ -167,29 +181,28 @@
     }
   }
 
-  function stopPoll() {
-    if (timer) clearInterval(timer)
-    timer = null
-  }
-
   $effect(() => {
     void refreshRuns()
     void refreshProfiles()
     return () => {
       selectionRequest += 1
-      stopPoll()
+      listRequest += 1
     }
   })
 
   $effect(() => {
-    stopPoll()
-    if (!active || !selected) return
-    const id = selected.id
-    timer = setInterval(() => {
-      void openRun(id)
-      void refreshRuns()
-    }, 3000)
-    return stopPoll
+    if (!tracking) return
+    let stopped = false
+    async function poll() {
+      const detail = active && selected && !opening && !busy ? openRun(selected.id, true) : undefined
+      await Promise.all([refreshRuns(), detail])
+      if (!stopped) timer = setTimeout(poll, 3000)
+    }
+    let timer = setTimeout(poll, 3000)
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
   })
 
   function stageRows(run: ContentRun): { name: string; status: string; detail: string }[] {
@@ -335,9 +348,15 @@
 
   <section class="card" aria-labelledby="runs-h">
     <h2 id="runs-h" class="mono card-h"><Icon name="history" size={18} /> اجراها</h2>
+    {#if listError}
+      <p class="mono err" role="alert">به‌روزرسانی اجراها ناموفق بود.</p>
+      <button type="button" class="quiet mono" onclick={() => void refreshRuns()}>تلاش دوباره برای اجراها</button>
+    {:else if tracking}
+      <p class="mono hint" role="status">وضعیت اجراها خودکار به‌روز می‌شود.</p>
+    {/if}
     {#if loading}
       <p class="mono hint">// در حال خواندن اجراها...</p>
-    {:else if runs.length === 0}
+    {:else if runs.length === 0 && !listError}
       <p class="mono hint">// هنوز اجرایی ثبت نشده.</p>
     {:else}
       <ul class="runs">
@@ -458,11 +477,14 @@
         {/each}
       </div>
 
-        <div class="actions">
-          <button type="button" class="primary mono" onclick={resume} disabled={busy || active}>
-            {busy ? 'در حال ادامه...' : 'ادامه اجرا'}
-          </button>
-        </div>
+      {#if !active && selected.writer_unresolved}
+        <p class="mono err" role="alert">نتیجهٔ درخواست نویسنده مشخص نیست. برای جلوگیری از ارسال تکراری، ادامهٔ اجرا تا بررسی نتیجه غیرفعال است.</p>
+      {/if}
+      <div class="actions">
+        <button type="button" class="primary mono" onclick={resume} disabled={busy || active || opening || selected.writer_unresolved}>
+          {busy ? 'در حال ادامه...' : 'ادامه اجرا'}
+        </button>
+      </div>
     </section>
   {/if}
 </div>

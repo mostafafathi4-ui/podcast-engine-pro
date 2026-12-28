@@ -1384,6 +1384,7 @@ export interface ContentManifest {
 }
 
 export interface ContentRun extends ContentRunSummary {
+  writer_unresolved?: boolean
   source_id: string
   source_hash: string
   created_at: number

@@ -82,6 +82,11 @@ CREATE TABLE IF NOT EXISTS content_provider_responses (
 """
 
 
+_UNRESOLVED_REQUEST = (
+    "SELECT 1 FROM content_provider_requests WHERE run_id=? AND status IN ('pending','UNKNOWN') LIMIT 1"
+)
+
+
 class ContentStore:
     def __init__(self, db_path: str | Path, output_dir: str | Path) -> None:
         self.db_path = Path(db_path)
@@ -134,6 +139,9 @@ class ContentStore:
                     raise ValueError(f"run {run_id} is already {row['status']}")
                 if row["mode"] != mode or row["source_hash"] != source_hash:
                     raise ValueError(f"run {run_id} holds a different source or mode; use another run id")
+                # A changed writer configuration could generate a different request id on resume.
+                if conn.execute(_UNRESOLVED_REQUEST, (run_id,)).fetchone():
+                    raise ValueError("نتیجهٔ درخواست نویسنده مشخص نیست. پیش از ادامه، وضعیت آن را بررسی کنید.")
             snapshot = self.run_dir(run_id) / "source.md"
             if row is None or not snapshot.is_file():
                 self._atomic_write(snapshot, source_text.encode("utf-8"))
@@ -180,9 +188,11 @@ class ContentStore:
     def get_run(self, run_id: str) -> dict:
         with self._conn() as conn:
             row = conn.execute("SELECT * FROM content_runs WHERE id = ?", (run_id,)).fetchone()
+            unresolved = conn.execute(_UNRESOLVED_REQUEST, (run_id,)).fetchone() is not None
         if row is None:
             raise KeyError(run_id)
         run = dict(row)
+        run["writer_unresolved"] = unresolved
         run["settings"] = json.loads(run["settings"] or "{}")
         run["manifest"] = json.loads(run["manifest"] or "{}")
         return run

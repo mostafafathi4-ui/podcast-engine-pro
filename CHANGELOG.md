@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- content: refresh active files when returning to the list and block requeueing runs with unresolved writer requests.
 - web: preserve failed source drafts, confirm destructive actions, recover failed saves and defer engine discovery until needed.
 - api: reserve prepaid usage before processing and distinguish missing waveform cache entries from missing media.
 - tests: run API checks offline on Windows and verify brand rendering without overwriting the site's images.

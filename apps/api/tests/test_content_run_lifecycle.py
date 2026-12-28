@@ -71,6 +71,30 @@ async def test_resume_preserves_profile_and_clears_old_failure(environment):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["pending", "UNKNOWN"])
+async def test_unresolved_writer_stops_duplicate_and_resume_before_dispatch(environment, status):
+    source = content.ContentRunIn(markdown=SOURCE)
+    created = await content.create_content_run(source, BackgroundTasks())
+    run_id = created["run_id"]
+    environment.set_run_status(run_id, "failed", stage="script")
+    environment.record_request("writer", run_id, "script", status)
+    before = await content.get_content_run(run_id)
+    assert before["writer_unresolved"] is True
+    for handler, arg in ((content.resume_content_run, run_id), (content.create_content_run, source)):
+        background = BackgroundTasks()
+        with pytest.raises(HTTPException) as error:
+            await handler(arg, background)
+        assert error.value.status_code == 409
+        assert "نویسنده" in error.value.detail
+        assert background.tasks == []
+        assert await content.get_content_run(run_id) == before
+        assert environment.request_status("writer") == status
+    environment.record_request("writer", run_id, "script", "failed")
+    assert (await content.get_content_run(run_id))["writer_unresolved"] is False
+    assert (await content.resume_content_run(run_id, BackgroundTasks()))["status"] == "queued"
+
+
+@pytest.mark.asyncio
 async def test_invalid_profile_is_rejected_before_queueing(environment):
     with pytest.raises(HTTPException) as error:
         await content.create_content_run(
