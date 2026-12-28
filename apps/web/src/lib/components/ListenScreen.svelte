@@ -3701,7 +3701,7 @@
     background: var(--line);
     color: var(--ink);
     padding: 1px 4px;
-    border-radius: 2px;
+    border-radius: var(--radius-sm);
     font-family: var(--font-mono);
     font-size: calc(var(--ui-size) * 0.72);
     border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);

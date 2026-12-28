@@ -121,7 +121,7 @@
   .progress {
     height: 4px;
     background: var(--line);
-    border-radius: 2px;
+    border-radius: var(--radius-sm);
     overflow: hidden;
     margin-bottom: var(--space-3);
   }

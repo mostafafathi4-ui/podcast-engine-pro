@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- web: soften every corner with a 12px base radius and 6px compact radius across controls, cards and drawers.
 - brand: use «پادکست سازیتو» and the Persian microphone mark in the app, install icons, social previews, shared pages and feed defaults.
 
 ### Added
@@ -19,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- web: keep voice choices available during slow provider discovery and offer an inline retry in Persian settings.
 - content: resolve relative file names from the input folder, flag conflicting sources and allow read-only recovery of stale run details.
 - content: refresh active files when returning to the list and block requeueing runs with unresolved writer requests.
 - web: preserve failed source drafts, confirm destructive actions, recover failed saves and defer engine discovery until needed.

@@ -287,7 +287,7 @@
     text-transform: uppercase;
     font-size: calc(var(--ui-size) * 0.7);
     padding: 1px 4px;
-    border-radius: 2px;
+    border-radius: var(--radius-sm);
     letter-spacing: 0.04em;
   }
 

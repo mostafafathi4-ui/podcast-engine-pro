@@ -90,6 +90,29 @@ async function main() {
       await page.locator('.save-note').filter({ hasText: 'ذخیره شد' }).waitFor()
       await page.reload({ waitUntil: 'networkidle' })
       check('persist latest write', await page.locator('#s-player-speed .sel').innerText() === '1.5x' && await page.evaluate(() => localStorage.getItem('vozonda_player_speed')) === '1.5')
+      if (width === 1280 && colorScheme === 'light') {
+        let reads = 0, writes = 0
+        await page.route('**/settings/tts.engine', r => { writes++; return r.abort() })
+        await page.route(base + '/providers', async r => {
+          if (++reads === 1) return r.fulfill({ status: 503, json: {} })
+          // Exercise the old four-second timeout with a delayed, local fixture.
+          await new Promise(resolve => setTimeout(resolve, 4500))
+          return r.fulfill({ json: { providers: [
+            { id: 'piper', label: 'Piper', installed: true, location: 'local' },
+            { id: 'speechify', label: 'Speechify', installed: true, location: 'cloud' }
+          ], active: ['piper', 'speechify'] } })
+        })
+        await page.reload()
+        const voice = page.locator('#sec-voice')
+        const retry = voice.getByRole('button', { name: 'تلاش دوباره برای دریافت صداها' })
+        await retry.waitFor()
+        check('failed discovery offers inline retry', await voice.locator('#s-engine').isDisabled())
+        await retry.press('Enter')
+        await voice.getByText(/در حال دریافت فهرست موتورهای صدا/).waitFor()
+        await voice.locator('option[value="speechify"]').waitFor({ state: 'attached' })
+        check('slow voice discovery recovers without changing selection', reads === 2 && writes === 0 &&
+          await voice.locator('#s-engine').isEnabled() && await voice.locator('#s-engine optgroup').count() === 2)
+      }
       await page.route('**/auth/session', r => r.request().method() === 'POST' ? r.fulfill({ status: 401, json: {} }) : r.fulfill({ json: { required: true, token_configured: true, authenticated: false } }))
       await page.reload()
       await page.locator('#gate-token').fill('invalid-fixture')
