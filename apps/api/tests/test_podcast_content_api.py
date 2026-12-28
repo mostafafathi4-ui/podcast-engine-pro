@@ -77,6 +77,22 @@ def test_content_run_reads_a_file_from_the_input_folder(api_client, content_env,
     assert refused.status_code == 403
 
 
+def test_relative_content_path_uses_configured_input_not_working_directory(api_client, content_env, tmp_path, monkeypatch):
+    source = tmp_path / "input" / "nested" / "book.md"
+    source.parent.mkdir()
+    source.write_text(SOURCE, encoding="utf-8")
+    elsewhere = tmp_path / "server"
+    elsewhere.mkdir()
+    (elsewhere / "book.md").write_text("wrong source", encoding="utf-8")
+    monkeypatch.chdir(elsewhere)
+    response = api_client.post("/content/runs", json={"source_path": "nested/book.md"})
+    assert response.status_code == 202
+    assert response.json()["source_path"] == str(source.resolve())
+    assert _wait_for_status(api_client, response.json()["run_id"])["status"] == "script_ready"
+    assert api_client.post("/content/runs", json={"source_path": "missing.md"}).status_code == 404
+    assert api_client.post("/content/runs", json={"source_path": "../server/book.md"}).status_code == 403
+
+
 def test_content_run_rejects_two_sources_and_unknown_mode(api_client, content_env):
     both = api_client.post(
         "/content/runs", json={"mode": "full", "markdown": SOURCE, "source_path": "x.md"}
