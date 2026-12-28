@@ -12,7 +12,7 @@
   import {
     getSettings,
     fetchProviders,
-    fetchProfiles, fetchTtsKeys, type ProfileKind, type ManagedProfile, type Builtins,
+    fetchProfiles, fetchTtsKeys, selectProfile, type ProfileKind, type ManagedProfile, type Builtins,
     getStorageStats,
     purgeStorage,
     saveSetting,
@@ -159,6 +159,41 @@
     }
     values['llm.profile_id'] = ''
     set('llm.engine', value)
+  }
+  let backupBusy = $state(false)
+  let backupError = $state('')
+  const backupChoice = $derived(values['llm.backup_engine'] === 'custom' && values['llm.backup_profile_id']
+    ? `profile:${values['llm.backup_profile_id']}:${values['llm.backup_model']}` : values['llm.backup_engine'] || 'none')
+  async function chooseBackup(select: HTMLSelectElement) {
+    const value = select.value
+    select.value = backupChoice
+    backupError = ''
+    if (value.startsWith('template:')) {
+      openProviderManager('llm', {template:value.slice(9)})
+      return
+    }
+    if (value.startsWith('edit:')) {
+      openProviderManager('llm', {profile:value.slice(5)})
+      return
+    }
+    backupBusy = true
+    const key = 'llm.backup_engine'
+    try {
+      await writes.get(key)
+      if (value.startsWith('profile:')) {
+        const [,id,...parts] = value.split(':')
+        const model = parts.join(':')
+        if (!id || !model) throw new Error('گزینهٔ جایگزین معتبر نیست')
+        await selectProfile('llm', id, model, true)
+        Object.assign(values, {[key]:'custom', 'llm.backup_profile_id':id, 'llm.backup_model':model})
+        confirmed[key] = 'custom'
+      } else {
+        set(key, value)
+        await writes.get(key)
+      }
+    } catch {
+      backupError = 'انتخاب جایگزین تأیید نشد. اتصال و وجود مدل در فهرست سرویس را بررسی کنید.'
+    } finally { backupBusy = false }
   }
   let musicStatus = $state<MusicStatus | null>(null)
   let musicImportUrl = $state('')
@@ -505,6 +540,10 @@
     savedFlash = false
     const write = (writes.get(key) ?? Promise.resolve()).then(() => saveSetting(key, value)).then(() => {
       confirmed[key] = value
+      if (key === 'llm.backup_engine') {
+        values['llm.backup_profile_id'] = ''
+        values['llm.backup_model'] = ''
+      }
       refused.delete(key)
       rememberPlayer(key, value)
       if (writes.get(key) !== write) return
@@ -1140,10 +1179,22 @@
           <select
             id="s-llm-backup"
             class="mono"
-            value={values['llm.backup_engine'] || 'none'}
-            onchange={(e) => set('llm.backup_engine', e.currentTarget.value)}
+            value={backupChoice} disabled={backupBusy}
+            onchange={(e) => void chooseBackup(e.currentTarget)}
           >
             <option value="none">هیچ‌کدام</option>
+            {#each directory.llm ?? [] as p (p.id)}
+              <optgroup label={p.name}>
+                {#each p.models as m}
+                  <option value={'profile:' + p.id + ':' + m.id} disabled={p.id === values['llm.profile_id'] && m.id === p.selected}>{p.name} · {m.id}</option>
+                {:else}
+                  <option value={'edit:' + p.id}>{p.name} · افزودن مدل</option>
+                {/each}
+              </optgroup>
+            {/each}
+            <optgroup label="افزودن سرویس برای جایگزین">
+              {#each templates as [label]}<option value={'template:' + label}>{label}</option>{/each}
+            </optgroup>
             <optgroup label="local · runs on this machine">
               <option value="local">مدل محلی</option>
             </optgroup>
@@ -1154,7 +1205,8 @@
               <option value="custom">سرویس سازگار با OpenAI</option>
             </optgroup>
           </select>
-          <p class="help">اگر نویسندهٔ اصلی شکست بخورد، جایگزین به کار می‌رود. انتخاب سرویس ابری به معنی ارسال متن به آن است.</p>
+          {#if backupError}<p role="alert">{backupError}</p>{/if}
+          <p class="help">اگر نویسندهٔ اصلی شکست بخورد، جایگزین به کار می‌رود. انتخاب سرویس ابری به معنی ارسال متن به آن است. برای سرویس تازه، ابتدا آن را ذخیره کنید و سپس مدل را همین‌جا برگزینید.</p>
         </div>
         {#if showLlmConfig}
           <div class="opt">

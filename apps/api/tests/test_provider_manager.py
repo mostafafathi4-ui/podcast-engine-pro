@@ -241,6 +241,45 @@ def test_native_catalog_and_trial_do_not_activate_or_echo(monkeypatch):
     assert profiles.selected('llm') is None
 
 
+def test_managed_backup_is_independent_and_fails_over(monkeypatch):
+    import asyncio
+
+    from vozonda_api import pipeline, providers
+
+    draft = _profile(models=[{'id':'one'}, {'id':'two'}])
+    a = '/managed/llm/' + client.post('/managed/llm', json=draft).json()['id']
+    b = '/managed/llm/' + client.post('/managed/llm', json=_profile(name='second',key='other')).json()['id']
+    assert client.post(a+'/select', json={'id':'one'}).is_success
+    assert client.post(a+'/select?backup=true', json={'id':'two'}).is_success
+    assert [p['model'] for p in providers.llm_chain()] == ['one','two']
+    assert client.put(a,json=_profile(models=[{'id':'one'}])).status_code == 422
+    assert client.post(b+'/select?backup=true', json={'id':'missing'}).status_code == 422
+    assert client.post(b+'/select?backup=true', json={'id':'m-1'}).is_success
+    assert providers.project_writer()['model'] == 'one'
+    calls = []
+
+    async def translate(prov, *args, **kwargs):
+        calls.append((prov['model'], prov['key']))
+        if len(calls) == 1:
+            raise ValueError('rejected')
+        return 'ترجمهٔ آزمایشی'
+
+    monkeypatch.setattr(pipeline, '_chat_completion', translate)
+    asyncio.run(pipeline._narration_script('test', 'fa', 'en', None, 'test'))
+    assert calls == [('one','sk-secret'), ('m-1','other')]
+    token = providers.LOCAL_ONLY.set(True)
+    try:
+        assert providers.llm_chain() == []
+    finally:
+        providers.LOCAL_ONLY.reset(token)
+    assert client.delete(a).is_success
+    assert providers.llm_chain()[0]['key'] == 'other'
+    with pytest.raises(ValueError):
+        providers.project_writer()
+    assert client.delete(b).is_success
+    assert client.get('/settings').json()['settings']['llm.backup_engine'] == 'none'
+
+
 def test_selected_writer_is_bound_to_its_destination():
     from vozonda_api.providers import project_writer
 

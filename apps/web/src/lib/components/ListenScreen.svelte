@@ -38,7 +38,7 @@
     jobAudio?: AudioFacts | null
     jobVoices?: string[]
     jobVoiceMap?: Record<string, string> | null
-    jobTuning?: { speed?: number; emotion?: string; gap_ms?: number; music_bed?: boolean } | null
+    jobTuning?: { speed?: number; emotion?: string; gap_ms?: number; music_bed?: boolean; music_status?: string } | null
     jobStages?: Array<{
       name: string
       status: string
@@ -822,12 +822,12 @@
 
   const audioLabel = $derived.by(() => {
     if (!jobAudio?.bytes) {
-      return jobTuning?.music_bed ? 'صدای MP3 همراه با موسیقی آغاز' : 'صدای MP3'
+      return `صدای MP3 · ${musicBedFact}`
     }
     const mb = (jobAudio.bytes / (1024 * 1024)).toFixed(1)
     const parts = [`${mb} MB`, `${jobAudio.kbps} kbps`]
     if (jobAudio.sample_rate) parts.push(`${(jobAudio.sample_rate / 1000).toFixed(1)} kHz`)
-    if (jobTuning?.music_bed) parts.push('موسیقی آغاز')
+    if (jobTuning?.music_status || jobTuning?.music_bed) parts.push(musicBedFact)
     return parts.join(' · ')
   })
 
@@ -844,7 +844,12 @@
     return engine ? String(engine) : voice?.detail?.match(/via\s+([a-zA-Z0-9_-]+)/i)?.[1] ?? 'ثبت نشده'
   })
 
-  const musicBedFact = $derived(jobTuning?.music_bed == null ? 'ثبت نشده' : jobTuning.music_bed ? 'فعال' : 'فقط گفتار')
+  const musicFacts: Record<string,string> = {
+    intro:'موسیقی آغاز', outro:'موسیقی پایان', both:'موسیقی آغاز و پایان', off:'موسیقی خاموش',
+    file_error:'فقط گفتار؛ خواندن یا ذخیرهٔ فایل موسیقی ممکن نشد. مسیر و دسترسی را بررسی کنید.',
+    mix_error:'فقط گفتار؛ ترکیب موسیقی ناموفق بود. قالب فایل و تنظیمات موسیقی را بررسی کنید.'
+  }
+  const musicBedFact = $derived(musicFacts[jobTuning?.music_status ?? ''] ?? (jobTuning?.music_bed == null ? 'موسیقی ثبت نشده' : jobTuning.music_bed ? 'موسیقی فعال' : 'فقط گفتار'))
   const mp3QualityFact = $derived(jobAudio?.kbps ? `MP3 · ${jobAudio.kbps} kbps` : 'ثبت نشده')
 
   const stageTimingsFact = $derived.by(() => {

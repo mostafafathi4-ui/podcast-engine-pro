@@ -2007,7 +2007,7 @@ def settings() -> dict:
 async def put_setting(key: str, body: dict) -> dict:
     from .settings_store import SECRET_SETTINGS
 
-    if key in ('llm.profile_id', 'tts.profile_id'):
+    if key in ('llm.profile_id', 'tts.profile_id', 'llm.backup_profile_id', 'llm.backup_model'):
         raise HTTPException(422, 'Use the profile selector')
     try:
         set_setting(key, str(body.get("value", "")))

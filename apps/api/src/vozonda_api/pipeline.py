@@ -511,6 +511,11 @@ _STOPWORDS: dict[str, set[str]] = {
 
 def detect_source_lang(text: str) -> str | None:
     """Best-effort language guess from stopwords; None when unclear."""
+    sample = text[:4000]
+    arabic_script = re.findall(r'[آ-غف-يپچژگکیۀ]', sample)
+    if (len(arabic_script) >= 4 and 2 * len(arabic_script) >= sum(c.isalpha() for c in sample)
+            and re.search(r'[پچژگکیۀ]|\b(?:از|در|است|این|را|به|با|ما|سلام|بود|شد|برای|ها|هم)\b', sample)):
+        return 'fa'
     words = re.findall(r"[a-zA-Z\u00c0-\u024f]+", text[:4000].lower())
     if len(words) < 40:
         return None
@@ -1952,7 +1957,9 @@ async def _voice_local(
     # detected language; without this the voices fell back to English, so a
     # German article got a German script read by English default voices.
     if not language or language == "auto":
-        language = _detected_source_lang(store, job_id) or "auto"
+        language = _detected_source_lang(store, job_id) or detect_source_lang(
+            ' '.join(str(line.get('text', '')) for line in lines[:40])
+        ) or 'auto'
 
     try:
         from .settings_store import get_setting
@@ -2040,8 +2047,8 @@ async def _voice_local(
         for ln in lines:
             spk = ln["speaker"]
             if spk not in assigned:
-                slot = idx % len(pool)
-                timbre = pool[idx] if idx < min(count, len(pool)) else pool[idx % len(pool)]
+                slot = idx % max(1, min(count, len(pool)))
+                timbre = pool[slot]
                 spk_emo = emo_pool[slot] or emotion
                 spk_instruct = (_EMOTION_INSTRUCT.get(spk_emo) or instruct) if instruct is not None else None
                 assigned[spk] = {"timbre": timbre, "instruct": spk_instruct}
@@ -2096,7 +2103,7 @@ async def _voice_local(
         logger.debug("renderer voice engine resolve failed for job %s", job_id, exc_info=True)
 
     try:
-        store.add_stage_meta(job_id, "voice", engine=engine)
+        store.add_stage_meta(job_id, "voice", engine=engine, language=cfg['language'])
     except Exception:
         logger.warning("voice engine meta write failed for job %s", job_id, exc_info=True)
 
@@ -2164,13 +2171,48 @@ async def render_tts_config(
     )
     _, stderr = await _communicate_tracked(job_id, proc)
     if proc.returncode != 0 or not wav.is_file() or wav.stat().st_size == 0:
-        if engine == 'speech_http':
-            raise SpeechOutcomeUnknown('Speech outcome UNKNOWN, do not retry automatically')
-        if strict:
-            detail = (stderr or b"").decode("utf-8", "replace")[-1000:]
-            raise RuntimeError(f"TTS engine {engine} failed (exit {proc.returncode}): {detail}")
-        raise RuntimeError("Text-to-speech generation failed. The voice engine returned an error.")
+        detail = (stderr or b'').decode('utf8', 'replace')[-2000:]
+        raise _voice_failure(engine, detail, proc.returncode)
     return wav
+
+
+def _voice_failure(engine: str, detail: str, code: int | None) -> RuntimeError:
+    """Only return known categories. Renderer output can contain private inputs."""
+    prefix = f'تولید صدا ({engine}): '
+    match = re.search(r'HTTP[ :]+([45]\d\d)\b', detail, re.IGNORECASE)
+    status = int(match[1]) if match else 0
+    if status:
+        prefix += f'HTTP {status}، '
+    if engine == 'speech_http' or 'UNKNOWN' in detail or status == 408 or status >= 500:
+        why = 'خطای سرور' if status >= 500 else 'پایان مهلت پاسخ' if status == 408 else 'پاسخ معتبر دریافت نشد'
+        return SpeechOutcomeUnknown(prefix + why + '؛ نتیجه نامشخص است (UNKNOWN). قبل از ارسال دوباره، سابقهٔ مصرف سرویس را بررسی کنید.')
+    reasons = {
+        400: 'درخواست رد شد. سازگاری مدل با صدا، زبان و تنظیمات را بررسی کنید.',
+        401: 'سرویس کلید را نپذیرفت. کلید API را بررسی کنید.',
+        402: 'پرداخت لازم است. اعتبار و طرح حساب را بررسی کنید.',
+        403: 'دسترسی مجاز نیست. مجوز کلید برای مدل و گوینده را بررسی کنید.',
+        404: 'منبع یافت نشد. نشانی سرویس و شناسهٔ مدل و گوینده را بررسی کنید.',
+        413: 'حجم متن بیش از حد مجاز است. بخش‌ها را کوتاه کنید.',
+        422: 'ورودی نامعتبر است. زبان، متن و شناسهٔ گوینده را بررسی کنید.',
+        429: 'محدودیت مصرف یا تعداد درخواست‌ها اعمال شده است. سهمیه و زمان مجاز را بررسی کنید.',
+    }
+    if 'prosody.speed' in detail:
+        reason = 'مدل از تنظیم سرعت پشتیبانی نمی‌کند. سرعت را روی حالت طبیعی بگذارید.'
+    elif 'API_KEY' in detail:
+        reason = 'کلید API در دسترس نیست. کلید سرویس را در تنظیمات صدا ثبت کنید.'
+    elif 'ALLOWED_MODELS' in detail:
+        reason = 'مدل در فهرست مجاز نیست. مدل و فهرست مجاز سرویس را بررسی کنید.'
+    elif 'No module named' in detail:
+        reason = 'یکی از وابستگی‌های موتور نصب نیست. نصب موتور را بررسی کنید.'
+    elif 'language' in detail.lower():
+        reason = 'کد زبان یا زبان انتخابی پشتیبانی نمی‌شود. زبان و مدل را بررسی کنید.'
+    elif 'voice' in detail.lower() and 'required' in detail.lower():
+        reason = 'شناسهٔ گوینده لازم است. صدای معتبر انتخاب کنید.'
+    elif not code:
+        reason = 'موتور فایل غیرخالی نساخت. مسیر خروجی و فضای دیسک را بررسی کنید.'
+    else:
+        reason = reasons.get(status, f'موتور با کد {code} متوقف شد. علت دقیق مشخص نیست؛ نصب و تنظیمات موتور را بررسی کنید.')
+    return RuntimeError(prefix + reason)
 
 
 async def _voice_cloud(
@@ -2247,15 +2289,10 @@ def _is_music_enabled(store: JobStore, job_id: str, job: dict[str, Any] | None =
     if "music" in vp:
         return bool(vp["music"] and vp["music"] not in ("none", "false", "0"))
     setting = get_setting_safe("music.enabled")
-    if setting is not None:
+    if setting not in (None, ''):
         return str(setting).lower() in ("true", "1", "yes", "on")
-    # Auto-detect if music assets exist in MEDIA_DIR
-    try:
-        from .music import find_music_assets
-        intro, outro = find_music_assets(MEDIA_DIR)
-        return bool(intro or outro)
-    except Exception:
-        return False
+    # Match /settings defaults. Missing tracks use the built-in jingle.
+    return True
 
 
 def _build_master_ffmpeg_args(
@@ -2298,7 +2335,10 @@ async def _master(
     intro_music: Path | str | None = None,
     outro_music: Path | str | None = None,
     turn_durations: list[float] | None = None,
+    mix_status: dict | None = None,
 ) -> Path:
+    status = mix_status if mix_status is not None else {}
+    status.update(music_bed=False, music_status='off')
     if music_bed:
         try:
             from .music import apply_music_beds_to_file, find_music_assets, style_to_jingle_preset
@@ -2335,16 +2375,16 @@ async def _master(
                     except Exception:
                         turn_durations = None
 
-            apply_music_beds_to_file(
-                wav_path=wav,
-                out_path=wav,
-                intro_path=intro_music,
-                outro_path=outro_music,
-                duck_db=custom_duck,
-                turn_durations=turn_durations,
-                jingle_palette=jingle_pal,
-            )
-        except Exception:
+            use_intro, use_outro = custom_intro != '0', custom_outro != '0'
+            if use_intro or use_outro:
+                apply_music_beds_to_file(
+                    wav_path=wav, out_path=wav, intro_path=intro_music, outro_path=outro_music,
+                    duck_db=custom_duck, turn_durations=turn_durations, jingle_palette=jingle_pal,
+                    use_intro=use_intro, use_outro=use_outro,
+                )
+                status.update(music_bed=True, music_status='both' if use_intro and use_outro else 'intro' if use_intro else 'outro')
+        except Exception as exc:
+            status.update(music_status='file_error' if isinstance(exc, OSError) else 'mix_error')
             logger.warning("music beds failed for job %s, continuing without music", job_id, exc_info=True)
 
     # AI disclosure metadata for ID3
@@ -2381,7 +2421,7 @@ async def _master(
     )
     _, _ = await _communicate_tracked(job_id, proc)
     if proc.returncode != 0 or not mp3.exists():
-        raise RuntimeError("Audio processing failed. The audio engine returned an error.")
+        raise RuntimeError(f'پردازش نهایی: ساخت MP3 با FFmpeg انجام نشد (کد {proc.returncode}). فایل صدا و فضای دیسک را بررسی کنید.')
     return mp3
 
 
@@ -2586,14 +2626,15 @@ async def _run_research_job(
     yield store.get(job_id)
     speed, pace_gap = _pacing(store, job_id, job.get("style"))
     music_enabled = _is_music_enabled(store, job_id, job)
-    await _master(wav, job_id, speed, music_bed=music_enabled)
+    mix: dict = {}
+    await _master(wav, job_id, speed, music_bed=music_enabled, mix_status=mix)
 
     try:
         store.add_stage_meta(job_id, "master", tuning={
             "speed": round(speed, 2),
             "emotion": get_setting_safe("voice.emotion") or "neutral",
             "gap_ms": pace_gap,
-            "music_bed": bool(music_enabled),
+            **mix,
         })
     except Exception:
         logger.warning("master tuning meta write failed for job %s", job_id, exc_info=True)
@@ -2942,13 +2983,14 @@ async def _run_digest_inner(
     yield store.get(job_id)
     speed, pace_gap = _pacing(store, job_id, job.get("style"))
     music_enabled = _is_music_enabled(store, job_id, job)
-    await _master(wav, job_id, speed, music_bed=music_enabled)
+    mix: dict = {}
+    await _master(wav, job_id, speed, music_bed=music_enabled, mix_status=mix)
     try:
         store.add_stage_meta(job_id, "master", tuning={
             "speed": round(speed, 2),
             "emotion": get_setting_safe("voice.emotion") or "neutral",
             "gap_ms": pace_gap,
-            "music_bed": bool(music_enabled),
+            **mix,
         })
     except Exception:
         logger.warning("digest master tuning meta write failed for job %s", job_id, exc_info=True)
@@ -3059,7 +3101,9 @@ async def _run_job_inner(store: JobStore, job_id: str, job: dict[str, Any]) -> A
 
     # -- digest branch (#122) ------------------------------------------------
     if job.get("digest") and job.get("digest_sources"):
-        async for update in _run_digest_job(store, job_id, job, job_budget):
+        # run_job already owns the privacy scope. A second suspended generator
+        # would reset its token in another task when the consumer stops early.
+        async for update in _run_digest_inner(store, job_id, job, job_budget):
             yield update
         return
     # -- research mode branch (#135) -----------------------------------------
@@ -3198,13 +3242,14 @@ async def _finish_from_script(
     yield store.get(job_id)
     speed, pace_gap = _pacing(store, job_id, job.get("style"))
     music_enabled = _is_music_enabled(store, job_id, job)
-    await _master(wav, job_id, speed, music_bed=music_enabled)
+    mix: dict = {}
+    await _master(wav, job_id, speed, music_bed=music_enabled, mix_status=mix)
     try:
         store.add_stage_meta(job_id, "master", tuning={
             "speed": round(speed, 2),
             "emotion": get_setting_safe("voice.emotion") or "neutral",
             "gap_ms": pace_gap,
-            "music_bed": bool(music_enabled),
+            **mix,
         })
     except Exception:
         logger.warning("finish master tuning meta write failed for job %s", job_id, exc_info=True)

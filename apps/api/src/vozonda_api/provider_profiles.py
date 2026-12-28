@@ -42,9 +42,14 @@ def get_llm_profile(profile_id: str) -> dict | None:
         return dict(row) if row else None
 
 
-def selected(kind: str) -> dict | None:
+def selected(kind: str, *, backup: bool = False) -> dict | None:
     """Resolve the entire tuple in one read, even during a concurrent switch."""
     with closing(_conn()) as c:
+        if backup:
+            row = c.execute("SELECT p.*, m.value AS backup_model FROM managed_profiles p "
+                            "JOIN settings s ON s.key='llm.backup_profile_id' AND s.value=p.id "
+                            "JOIN settings m ON m.key='llm.backup_model' WHERE p.kind='llm'").fetchone()
+            return {**dict(row), 'selected': row['backup_model']} if row and kind == 'llm' else None
         row = c.execute('SELECT p.* FROM settings s JOIN managed_profiles p ON s.value=p.id '
                         'WHERE s.key=? AND p.kind=?', (kind + '.profile_id', kind)).fetchone()
         return dict(row) if row else None
@@ -102,6 +107,10 @@ def save(kind: str, pid: str | None, data: dict) -> dict:
         key = _credential(data['key'].strip(), old, base, data['clear_key'])
         pid = pid or secrets.token_hex(12)
         model = old['selected'] if old else ''
+        backup = c.execute("SELECT m.value FROM settings s JOIN settings m ON m.key='llm.backup_model' "
+                           "WHERE s.key='llm.backup_profile_id' AND s.value=?", (pid,)).fetchone()
+        if backup and backup[0] not in {m['id'] for m in models}:
+            raise ValueError('پیش از حذف این مدل، نویسندهٔ جایگزین را تغییر دهید')
         if model and model not in {m['id'] for m in models}:
             model = models[0]['id'] if models else ''
             if not model and c.execute('SELECT 1 FROM settings WHERE key=? AND value=?', (kind+'.profile_id', pid)).fetchone():
@@ -111,7 +120,7 @@ def save(kind: str, pid: str | None, data: dict) -> dict:
         return _public(c.execute('SELECT * FROM managed_profiles WHERE id=?', (pid,)).fetchone())
 
 
-def activate(kind: str, pid: str, model: str) -> None:
+def activate(kind: str, pid: str, model: str, *, backup: bool = False) -> None:
     with closing(_conn()) as c, c:
         c.execute('BEGIN IMMEDIATE')
         row = c.execute('SELECT * FROM managed_profiles WHERE id=? AND kind=?', (pid, kind)).fetchone()
@@ -119,6 +128,11 @@ def activate(kind: str, pid: str, model: str) -> None:
             raise KeyError(pid)
         if model not in {m['id'] for m in json.loads(row['models'])}:
             raise ValueError('مدل را از فهرست این سرویس انتخاب کنید')
+        if backup:
+            if kind != 'llm':
+                raise ValueError('فقط نویسنده را می‌توان به عنوان جایگزین انتخاب کرد')
+            _write(c, **{'llm.backup_profile_id': pid, 'llm.backup_model': model, 'llm.backup_engine': 'custom'})
+            return
         c.execute('UPDATE managed_profiles SET selected=? WHERE id=?', (model, pid))
         _write(c, **{kind+'.profile_id': pid, kind+'.engine': 'custom' if kind == 'llm' else 'speech_http'})
 
@@ -127,9 +141,12 @@ def remove(kind: str, pid: str) -> None:
     with closing(_conn()) as c, c:
         if not c.execute('DELETE FROM managed_profiles WHERE id=? AND kind=?', (pid, kind)).rowcount:
             raise KeyError(pid)
+        if c.execute("DELETE FROM settings WHERE key='llm.backup_profile_id' AND value=?", (pid,)).rowcount:
+            c.execute("DELETE FROM settings WHERE key='llm.backup_model'")
+            _write(c, **{'llm.backup_engine': 'none'})
         if c.execute('DELETE FROM settings WHERE key=? AND value=?', (kind+'.profile_id', pid)).rowcount:
             if kind == 'llm':
-                c.execute("UPDATE settings SET value='none' WHERE key IN ('llm.engine','llm.backup_engine') AND value='custom'")
+                c.execute("UPDATE settings SET value='none' WHERE key='llm.engine' AND value='custom'")
             else:
                 c.execute("UPDATE settings SET value='piper' WHERE key='tts.engine' AND value='speech_http'")
 

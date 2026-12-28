@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Handle free-tier Fish speed restrictions and variable streaming WAV headers. Explain voice failures in Persian and stop fallback for uncertain outcomes.
+- Resolve Persian input in automatic mode, honor speaker choices and show actual intro and outro results. Align default music with settings.
+- Offer independent managed backup writers and Persian template previews alongside English. Persian clips use original text synthesized locally with Piper (Mana).
+
 ### Changed
 
 - settings: show saved writers, writer templates and cloud speech services inline, with direct links to each directory and expanded speech controls.

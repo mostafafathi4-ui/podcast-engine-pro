@@ -116,6 +116,29 @@
   let tray = $state<SourceTray>()
   let allowCloudForUploads = $state(false)
   let error = $state('')
+  function explainFailure(message: string, stage = '', engine = '') {
+    if (/^(تولید صدا \(|پردازش نهایی:)/.test(message)) return message
+    const stages: Record<string,string> = { fetch:'دریافت منبع', extract:'استخراج متن', script:'نگارش متن', voice:'تولید صدا', master:'پردازش نهایی', discover:'یافتن منابع', triage:'گزینش منابع', 'sub-fetch':'دریافت منابع' }
+    const label = `${stages[stage] ?? 'ساخت قسمت'}${engine ? ` (${engine})` : ''}: `
+    if (/UNKNOWN\b|timed? ?out|timeout/i.test(message)) return label+'نتیجه نامشخص است (UNKNOWN). پیش از تکرار، سابقه و مصرف سرویس را بررسی کنید.'
+    const status = message.match(/\b([45]\d\d)\b/)?.[1]
+    const tips: Record<string,string> = {
+      '400':'ورودی پذیرفته نشد. متن و تنظیمات سرویس را بررسی کنید.', '401':'کلید یا ورود پذیرفته نشد. اعتبار دسترسی را بررسی کنید.',
+      '402':'پرداخت لازم است. اعتبار حساب را بررسی کنید.', '403':'دسترسی مجاز نیست. مجوز سرویس یا منبع را بررسی کنید.',
+      '404':'منبع یا مدل پیدا نشد. نشانی و شناسه را بررسی کنید.', '413':'حجم ورودی زیاد است. متن را کوتاه کنید.',
+      '422':'دادهٔ ورودی معتبر نیست. قالب و گزینه‌های انتخابی را بررسی کنید.', '429':'محدودیت درخواست یا سهمیه اعمال شده است. وضعیت حساب را بررسی کنید.'
+    }
+    if (status) return label+`HTTP ${status}، `+(tips[status] ?? 'سرور درخواست را انجام نداد. وضعیت سرویس را بررسی کنید.')
+    if (/cancelled/i.test(message)) return label+'عملیات لغو شد.'
+    if (/local model|local.only/i.test(message)) return label+'مدل محلی در دسترس نیست. سرویس محلی را راه‌اندازی کنید.'
+    if (/connect|network|failed to fetch/i.test(message)) return label+'ارتباط برقرار نشد. شبکه و نشانی سرویس را بررسی کنید.'
+    if (/json|invalid script/i.test(message)) return label+'قالب پاسخ معتبر نیست. سازگاری مدل با خروجی ساختاریافته را بررسی کنید.'
+    if (/no such file|not found/i.test(message)) return label+'فایل یا برنامهٔ لازم پیدا نشد. مسیر و نصب را بررسی کنید.'
+    if (/too short|too little|too few/i.test(message)) return label+'محتوای قابل استفاده کافی نبود. متن یا منابع بیشتری وارد کنید.'
+    if (/writers failed/i.test(message)) return label+'هیچ نویسنده‌ای متن قابل استفاده برنگرداند. مدل و کلید را در تنظیمات نویسندگان آزمایش کنید.'
+    if (/^[آ-ی]/.test(message)) return message
+    return label+'علت دقیق در گزارش ثبت نشده است. اتصال و تنظیمات این مرحله را بررسی کنید.'
+  }
   let busy = $state(false)
   let job = $state<Job | null>(null)
   let recent = $state<JobSummary[]>([])
@@ -324,7 +347,9 @@
   })
   const styleDocs = $derived(buildStyleDocs(meta))
   let format = $state<'dialog' | 'narration'>('dialog')
-  let language = $state('auto')
+  let languageTouched = false
+  let castTouched = false
+  let templateChosen = false
   let v4v = $state<{
     address: string
     split: number
@@ -489,11 +514,19 @@
   // A show sets this episode only: style, hosts, format and, for the active
   // engine, voices plus pacing. It never switches the engine or writes settings
   // (the old template tiles silently did both, e.g. tts.engine=voxtral).
+  function changeHosts(n: number) {
+    castTouched = true
+    panelVals.hosts = n
+    panelVals.format = n === 1 ? 'narration' : 'dialog'
+  }
   function selectShow(show: Show) {
+    templateChosen = true
     selectedShowId = show.id
     panelVals.style = show.style
-    panelVals.format = show.format
-    panelVals.hosts = show.hosts
+    if (!castTouched) {
+      panelVals.format = show.format
+      panelVals.hosts = show.hosts
+    }
     panelVals.explicit = show.explicit
     const next: VoiceProfile = { ...jobVoice }
     for (const k of ['speed', 'gap_ms', 'a.emotion', 'b.emotion', 'c.emotion', 'solo.emotion']) delete next[k]
@@ -512,10 +545,12 @@
         panelVals.style = defaultStyle
         break
       case 'format':
-        panelVals.format = defaultFormat
+        changeHosts(defaultFormat === 'narration' ? 1 : Math.max(2, defaultHosts))
+        castTouched = false
         break
       case 'hosts':
-        panelVals.hosts = defaultHosts
+        changeHosts(defaultHosts)
+        castTouched = false
         break
       case 'reviewScript':
         reviewScript = defaultReviewScript
@@ -616,7 +651,13 @@
       probeAudio.onplay = () => (probeKey = key)
       probeAudio.onpause = () => (probeKey = '')
       probeAudio.onended = () => (probeKey = '')
-      probeAudio.play()
+      const player = probeAudio
+      player.play().catch(() => {
+        if (probeAudio === player) {
+          probeKey = ''
+          error = 'پخش نمونه ممکن نشد. موجود بودن فایل و مجوز پخش مرورگر را بررسی کنید.'
+        }
+      })
     }
   }
 
@@ -634,6 +675,15 @@
 
   const NAME_PLACEHOLDER = 'custom name'
 
+  function episodeVoice(): VoiceProfile {
+    const voice = cleanVoice({...jobVoice, count: panelVals.hosts})
+    if (panelVals.language === 'auto' && !voiceTouched) {
+      for (const k of ['a.timbre', 'b.timbre', 'c.timbre', 'solo.timbre'] as const) {
+        if (!settingsVoiceKeys.has(`voice.${k}`)) delete voice[k]
+      }
+    }
+    return voice
+  }
   function cleanVoice(v: VoiceProfile): VoiceProfile {
     const out: VoiceProfile = {}
     for (const [k, val] of Object.entries(v)) {
@@ -891,7 +941,7 @@
           reviewScript = s.settings['script.review_default'] === '1'
         }
         const lang = s.settings['language.default']
-        if (lang && lang !== 'auto') language = lang
+        if (lang && !languageTouched && !job) panelVals.language = lang
         const creatorAddress = (s.settings['feed.creator.address'] ?? '').trim()
         const sourceAddress = (s.settings['feed.source.address'] ?? '').trim()
         const appAddress = (s.settings['feed.app.address'] ?? '').trim()
@@ -926,7 +976,7 @@
         // so kokoro/dia2 jobs got qwen voice names.
         const df = meta?.default_timbre_for
         const cast = df?.[panelVals.language] ?? df?.['auto']
-        jobVoice = {
+        if (!voiceTouched && !templateChosen && !job) jobVoice = {
           'a.timbre': s.settings['voice.a.timbre'] ?? cast?.a,
           'b.timbre': s.settings['voice.b.timbre'] ?? cast?.b,
           'c.timbre': s.settings['voice.c.timbre'] ?? cast?.c,
@@ -943,7 +993,11 @@
         // Set effective defaults for the customize panel
         defaultStyle = s.settings['style.default'] ?? 'balanced'
         defaultFormat = (s.settings['format.default'] as 'dialog' | 'narration') ?? 'dialog'
-        defaultHosts = Number(s.settings['hosts.default'] ?? 2)
+        defaultHosts = defaultFormat === 'narration' ? 1 : Number(s.settings['hosts.default'] ?? count)
+        if (!castTouched && !templateChosen && !job && [1,2,3].includes(defaultHosts)) {
+          panelVals.hosts = defaultHosts
+          panelVals.format = defaultHosts === 1 ? 'narration' : 'dialog'
+        }
         defaultReviewScript = s.settings['script.review_default'] === '1'
       })
       .catch(() => {})
@@ -987,7 +1041,7 @@
         language: panelVals.language,
         hosts: panelVals.hosts,
         explicit: panelVals.explicit,
-        voice: cleanVoice(jobVoice),
+        voice: episodeVoice(),
         show_name: (panelVals.showName ?? '').trim() || undefined,
         focus: focus.trim() || undefined,
         review_script: reviewScript || undefined,
@@ -1006,7 +1060,7 @@
       screen = 'progress'
       watch(job.id)
     } catch (err) {
-      error = err instanceof Error ? err.message : 'سرور در دسترس نیست'
+      error = err instanceof Error ? explainFailure(err.message) : 'سرور در دسترس نیست'
     } finally {
       busy = false
     }
@@ -1048,7 +1102,7 @@
         language: panelVals.language,
         hosts: panelVals.hosts,
         explicit: panelVals.explicit,
-        voice: cleanVoice(jobVoice),
+        voice: episodeVoice(),
         show_name: (panelVals.showName ?? '').trim() || undefined,
         focus: focus.trim() || undefined,
         review_script: reviewScript || undefined,
@@ -1075,7 +1129,7 @@
       screen = 'progress'
       watch(job.id)
     } catch (err) {
-      error = err instanceof Error ? err.message : 'سرور در دسترس نیست'
+      error = err instanceof Error ? explainFailure(err.message) : 'سرور در دسترس نیست'
     } finally {
       busy = false
     }
@@ -1093,7 +1147,7 @@
         language: panelVals.language,
         hosts: panelVals.hosts,
         explicit: panelVals.explicit,
-        voice: cleanVoice(jobVoice),
+        voice: episodeVoice(),
         show_name: (panelVals.showName ?? '').trim() || undefined,
         focus: focus.trim() || undefined,
         ...lengthOpts()
@@ -1102,7 +1156,7 @@
       screen = 'progress'
       watch(job.id)
     } catch (err) {
-      error = err instanceof Error ? err.message : 'سرور در دسترس نیست'
+      error = err instanceof Error ? explainFailure(err.message) : 'سرور در دسترس نیست'
     } finally {
       busy = false
     }
@@ -1494,13 +1548,13 @@
         {/key}
       {/if}
       {#if job.error}
-        <p class="mono err" role="alert" aria-live="assertive">// {job.error}</p>
+        <p class="mono err" role="alert" aria-live="assertive">{explainFailure(job.error,job.current_stage,job.stages?.find(s => s.name === job?.current_stage)?.meta?.engine)}</p>
       {/if}
       {#if error}
         <p class="mono err" role="alert" aria-live="assertive">// {error}</p>
       {/if}
       <div class="progress-actions">
-        {#if job.state === 'failed'}
+        {#if job.state === 'failed' && !/UNKNOWN\b|timed? ?out|timeout/i.test(job.error ?? '')}
           <button class="quiet mono" onclick={() => void retryJob()}>تلاش دوباره</button>
         {/if}
         <button class="quiet mono" onclick={reset}>شروع دوباره</button>
@@ -1574,7 +1628,7 @@
           <input id="c-focus" class="focus-input mono" type="text" maxlength="300" bind:value={focus}
             placeholder="مثلاً بر حریم خصوصی تمرکز کن و از تاریخچه بگذر"
             aria-label="گویندگان بیشتر به چه موضوعی بپردازند؟" />
-          <select id="c-lang-top" class="lang-select mono" aria-label="زبان قسمت" bind:value={panelVals.language}>
+          <select id="c-lang-top" class="lang-select mono" aria-label="زبان قسمت" bind:value={panelVals.language} onchange={() => { languageTouched = true }}>
             <option value="auto">زبان: خودکار</option>
             {#each Object.entries(meta?.languages ?? {}) as [code, name] (code)}
               <option value={code}>زبان: {languageName(code, name)}</option>
@@ -1638,11 +1692,11 @@
             panelVals.style = style
           }}
           onFormatChange={(format: 'dialog' | 'narration') => {
-            panelVals.format = format
+            changeHosts(format === 'narration' ? 1 : Math.max(panelVals.hosts, 2))
           }}
           onLanguageChange={(language: string) => (panelVals.language = language)}
           onHostsChange={(hosts: number) => {
-            panelVals.hosts = hosts
+            changeHosts(hosts)
           }}
           onExplicitChange={(explicit: boolean) => (panelVals.explicit = explicit)}
           onVoiceTimbreChange={(key: string, timbre: string) => { voiceTouched = true; jobVoice[key as keyof VoiceProfile] = timbre }}

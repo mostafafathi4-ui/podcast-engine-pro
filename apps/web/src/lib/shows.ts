@@ -73,20 +73,20 @@ export const TEMPLATES: TemplateItem[] = [
     teaserDuration: '60s',
     icon: 'balanced',
     engineName: 'qwen',
-    summary: 'گفت‌وگوی دو نفرهٔ طبیعی',
-    details: '2 hosts (m/f · neutral + warm) · balanced · deep-page research · 1.00x · 380ms gap',
+    summary: 'گزارش با یک راوی',
+    details: 'یک راوی · سرعت طبیعی · مکث ۳۸۰ میلی‌ثانیه',
     values: {
       style: 'balanced',
-      format: 'dialog',
-      hosts: 2,
+      format: 'narration',
+      hosts: 1,
       explicit: false,
       advanced: { 'voice.speed': '1.0', 'voice.gap_ms': '380', 'tts.engine': 'qwen_tts', 'source.research_depth': 'deep-page' }
     },
     engineVoices: {
-      qwen_tts: { a: 'dylan', b: 'sohee', a_emotion: 'neutral', b_emotion: 'warm' },
-      voxtral: { a: 'oliver', b: 'emma', a_emotion: 'neutral', b_emotion: 'warm' },
-      piper: { a: 'ryan', b: 'amy', a_emotion: 'neutral', b_emotion: 'warm' },
-      kokoro: { a: 'af_bella', b: 'am_eric', a_emotion: 'neutral', b_emotion: 'warm' }
+      qwen_tts: { solo: 'dylan' },
+      voxtral: { solo: 'oliver' },
+      piper: { solo: 'ryan' },
+      kokoro: { solo: 'af_bella' }
     }
   },
   {
@@ -291,7 +291,7 @@ const CURATED_ORDER = [
 
 const CURATED_COPY: Record<string, { desc: string; category: ShowCategory }> = {
   morning_dispatch: { desc: 'خلاصهٔ روشن خبرها', category: 'learn' },
-  feature_story: { desc: 'روایتی فصل‌بندی‌شده با پایانی غیرمنتظره', category: 'drama' },
+  feature_story: { desc: 'خوانش متن با یک راوی', category: 'drama' },
   explainer_lab: { desc: 'پرسش‌های کنجکاوانه و پاسخ کارشناس', category: 'learn' },
   trio_roundtable: { desc: 'سه صدا با سه دیدگاه', category: 'play' },
   tech_roast: { desc: 'نقد شوخ‌طبعانه و تیزبینانه', category: 'play' },

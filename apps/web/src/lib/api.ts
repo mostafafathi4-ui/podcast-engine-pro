@@ -30,7 +30,7 @@ export interface StageStatus {
   meta?: {
     lint?: unknown
     audio?: AudioFacts
-    tuning?: { speed?: number; emotion?: string; gap_ms?: number; music_bed?: boolean }
+    tuning?: { speed?: number; emotion?: string; gap_ms?: number; music_bed?: boolean; music_status?: string }
     voices?: string[]
     voice_map?: Record<string, string>
     source_lang?: string
@@ -272,8 +272,8 @@ export function deleteProfile(kind: ProfileKind, id: string): Promise<void> {
   return sendJson<void>(`${API_BASE}/managed/${kind}/${encodeURIComponent(id)}`, 'DELETE')
 }
 
-export function selectProfile(kind: ProfileKind, id: string, model: string): Promise<void> {
-  return sendJson<void>(`${API_BASE}/managed/${kind}/${encodeURIComponent(id)}/select`, 'POST', { id: model })
+export function selectProfile(kind: ProfileKind, id: string, model: string, backup = false): Promise<void> {
+  return sendJson<void>(`${API_BASE}/managed/${kind}/${encodeURIComponent(id)}/select${backup ? '?backup=true' : ''}`, 'POST', { id: model })
 }
 
 export async function probeLlmProfile(id: string): Promise<ManagedProbeResult> {

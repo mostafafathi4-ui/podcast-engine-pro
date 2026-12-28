@@ -142,6 +142,23 @@ async function audit() {
       const inline = (speech ? voices : writers).locator('[data-saved]')
       await inline.filter({hasText:'فعال'}).waitFor()
       assert.ok((await inline.innerText()).includes(kind))
+      if (!speech) {
+        const backup = page.locator('#s-llm-backup')
+        assert.deepEqual(await backup.locator('option[value^="template:"]').allTextContents(),templates)
+        const prefix='profile:'+await inline.getAttribute('data-saved')+':'
+        assert.equal(await backup.locator(`option[value="${prefix}two"]`).isDisabled(),true)
+        const saved = page.waitForResponse('**/select?backup=true')
+        await backup.selectOption(prefix+'one')
+        assert.ok((await saved).ok())
+        await page.reload({waitUntil:'domcontentloaded'})
+        await inline.filter({hasText:'فعال'}).waitFor()
+        assert.equal(await backup.inputValue(),prefix+'one')
+        assert.equal(await writerMenu.inputValue(),'custom')
+        const cleared = page.waitForResponse(r => r.url().includes('/settings/llm.backup_engine') && r.request().method()==='PUT')
+        await backup.selectOption('none')
+        assert.ok((await cleared).ok())
+        assert.equal(await backup.inputValue(),'none')
+      }
       await inline.click()
       await item.locator('select').waitFor()
       await dialog.locator('[data-profile]:focus').waitFor()

@@ -159,10 +159,10 @@ def nim_api_key() -> str:
         return ""
 
 
-def managed_writer() -> dict | None:
+def managed_writer(*, backup: bool = False) -> dict | None:
     from ..provider_profiles import selected
 
-    row = selected('llm')
+    row = selected('llm', backup=backup)
     if not row:
         return None
     return {'name':'custom', 'base':row['base'], 'model':row['selected'], 'key':row['key']}
@@ -186,7 +186,9 @@ def project_writer() -> dict:
     """
     from .script import is_anthropic_base
 
-    chain = llm_chain()
+    chain = _engine_chain(_setting('llm.engine') or 'local')
+    if LOCAL_ONLY.get():
+        chain = [p for p in chain if is_local_provider(p)]
     if not chain:
         raise ValueError("project writer is unavailable or blocked by local-only privacy")
     writer = chain[0]
@@ -203,7 +205,7 @@ def project_writer() -> dict:
     return writer
 
 
-def _engine_chain(engine: str) -> list[dict]:
+def _engine_chain(engine: str, *, backup: bool = False) -> list[dict]:
     """Providers for one llm.engine value, in the order they are tried."""
     if engine in ("local", "qwen_vllm"):
         # 'qwen_vllm' is the pre-generic alias of 'local' (production still
@@ -226,7 +228,7 @@ def _engine_chain(engine: str) -> list[dict]:
         model = _setting("llm.custom_model") or "claude-3-7-sonnet-20250219"
         return [{"name": "claude", "base": "https://api.anthropic.com/v1", "model": model, "key": api_key}]
     if engine == "custom":
-        if profile := managed_writer():
+        if profile := managed_writer(backup=backup):
             return [profile]
         base = _setting("llm.custom_base") or LLM_BASE
         model = _setting("llm.custom_model") or LLM_MODEL
@@ -244,7 +246,13 @@ def llm_chain() -> list[dict]:
     engine = _setting("llm.engine") or "local"
     chain = _engine_chain(engine)
     backup = _setting("llm.backup_engine")
-    if backup and backup not in ("none", engine):
+    if backup == 'custom':
+        if profile := managed_writer(backup=True):
+            if profile not in chain:
+                chain.append(profile)
+        elif engine != 'custom':
+            chain.extend(_engine_chain(backup, backup=True))
+    elif backup and backup not in ("none", engine):
         chain += [p for p in _engine_chain(backup) if p not in chain]
     if LOCAL_ONLY.get():
         chain = [p for p in chain if is_local_provider(p)]

@@ -325,6 +325,15 @@ async def test_master_with_music_bed(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 
+def test_independent_music_ends():
+    sr = 24000
+    speech = np.zeros(12*sr,dtype=np.float32)
+    intro = mix_music_beds(speech, sr, use_outro=False)
+    outro = mix_music_beds(speech, sr, use_intro=False)
+    assert len(intro) == len(speech) and np.any(intro[:sr]) and not np.any(intro[-sr:])
+    assert len(outro) > len(speech) and not np.any(outro[:sr]) and np.any(outro[-sr:])
+
+
 def test_music_settings_roundtrip():
     set_setting("music.enabled", "true")
     assert get_setting("music.enabled") == "true"

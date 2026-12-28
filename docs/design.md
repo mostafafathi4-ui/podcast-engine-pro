@@ -8,6 +8,10 @@
 
 ### Persian workspace
 
+In compose, show the actual speaker count before launch. A manual cast takes priority over a template. Feature story uses a single narrator. Keep Persian and English previews independent of output language and label the bundled demonstration voice. The listen screen distinguishes intro, outro, both, off and mix failures. Failure notices identify the affected step in Persian, include known service status and recovery advice, and never show raw renderer diagnostics.
+
+Group backup options by saved writer, with one choice per model. Disable the exact active choice. Template entries open configuration without changing either writer. A backup belongs to the script chain only, not the book writer.
+
 Offer eight keyless writer shortcuts in approximate recognition order. They fill a draft, never select a service or contact it. Users can keep separately named profiles for different credentials. Model IDs are editable one per line. Explicitly confirm a short, potentially billed script trial for the chosen model. Show unknown outcomes separately. An explicit `/responses` suffix selects the Responses protocol; catalog discovery still uses the parent API. Native Anthropic is for episodes only.
 
 For ready-made speech adapters show server defaults as hints and never show keys. A panel voice is the default episode cast until the user chooses individual voices. Clearing a key restores the operator key; resetting restores all operator defaults. Disable keeps overrides, removal clears overrides and disables the adapter. Keep a restore control for disabled adapters. When disabling the selected adapter switch episode settings to Piper. Block disabled adapters in content selection and rendering too.

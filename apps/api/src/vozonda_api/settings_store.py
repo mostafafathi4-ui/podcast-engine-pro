@@ -318,6 +318,8 @@ def set_setting(key: str, value: str) -> str:
     with _conn() as c:
         if norm_key == 'llm.engine' and cleaned != 'custom':
             c.execute("DELETE FROM settings WHERE key='llm.profile_id'")
+        if norm_key == 'llm.backup_engine':
+            c.execute("DELETE FROM settings WHERE key IN ('llm.backup_profile_id','llm.backup_model')")
         c.execute(
             "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             (norm_key, cleaned),

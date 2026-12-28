@@ -105,9 +105,9 @@ def remove(kind: Kind, pid: str) -> dict:
 
 
 @router.post('/{kind}/{pid}/select')
-def select(kind: Kind, pid: str, body: Model) -> dict:
+def select(kind: Kind, pid: str, body: Model, backup: bool = False) -> dict:
     with errors():
-        store.activate(kind, pid, body.id)
+        store.activate(kind, pid, body.id, backup=backup)
     return {'selected': pid}
 
 

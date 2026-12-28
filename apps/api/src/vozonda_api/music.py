@@ -309,6 +309,8 @@ def mix_music_beds(
     outro_tail_s: float = DEFAULT_OUTRO_TAIL_S,
     turn_durations: list[float] | None = None,
     jingle_palette: str = "jazz_calm",
+    use_intro: bool = True,
+    use_outro: bool = True,
 ) -> np.ndarray:
     """Mix optional intro and outro musical jingle beds into speech audio.
 
@@ -335,7 +337,7 @@ def mix_music_beds(
 
     duck_gain = float(10.0 ** (duck_db / 20.0))  # -12 dB = ~0.2512
 
-    outro_tail_samples = int(outro_tail_s * sr)
+    outro_tail_samples = int(outro_tail_s * sr) if use_outro else 0
     total_samples = n_speech + outro_tail_samples
     mixed = np.zeros(total_samples, dtype=np.float32)
     mixed[:n_speech] += speech
@@ -344,7 +346,9 @@ def mix_music_beds(
     t_intro_total = 0.4 + 0.6 + intro_duck_s + 1.5
     intro_samples = int(t_intro_total * sr)
 
-    if intro_music is not None:
+    if not use_intro:
+        intro_bed = np.empty(0, dtype=np.float32)
+    elif intro_music is not None:
         intro_bed = load_audio_track(intro_music, target_sr=sr)
         if len(intro_bed) < intro_samples:
             reps = int(np.ceil(intro_samples / len(intro_bed)))
@@ -374,7 +378,9 @@ def mix_music_beds(
     outro_dur_samples = total_samples - outro_start_idx
     t_outro_total = outro_dur_samples / sr
 
-    if outro_music is not None:
+    if not use_outro:
+        outro_bed = np.empty(0, dtype=np.float32)
+    elif outro_music is not None:
         outro_bed = load_audio_track(outro_music, target_sr=sr)
         if len(outro_bed) < outro_dur_samples:
             reps = int(np.ceil(outro_dur_samples / len(outro_bed)))
@@ -418,6 +424,8 @@ def apply_music_beds_to_file(
     outro_tail_s: float = DEFAULT_OUTRO_TAIL_S,
     turn_durations: list[float] | None = None,
     jingle_palette: str = "jazz_calm",
+    use_intro: bool = True,
+    use_outro: bool = True,
 ) -> Path:
     """Apply music beds to an existing WAV audio file on disk."""
     wav_path = Path(wav_path)
@@ -436,9 +444,16 @@ def apply_music_beds_to_file(
         outro_tail_s=outro_tail_s,
         turn_durations=turn_durations,
         jingle_palette=jingle_palette,
+        use_intro=use_intro,
+        use_outro=use_outro,
     )
 
     target_out = Path(out_path) if out_path else wav_path
     target_out.parent.mkdir(parents=True, exist_ok=True)
-    sf.write(str(target_out), mixed, sr)
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory(dir=target_out.parent) as folder:
+        staged = Path(folder) / target_out.name
+        sf.write(str(staged), mixed, sr)
+        staged.replace(target_out)
     return target_out
