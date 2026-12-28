@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- windows: build and restore a private offline kit with frozen dependencies and a Persian speech check.
+
 ### Changed
 
 - brand: use «پادکست سازیتو» and the Persian microphone mark in the app, install icons, social previews, shared pages and feed defaults.
