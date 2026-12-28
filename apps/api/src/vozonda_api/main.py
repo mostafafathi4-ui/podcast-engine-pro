@@ -744,16 +744,19 @@ async def put_llm_engine(body: dict) -> dict:
 
 
 @app.get("/llm/models")
-async def list_llm_models(engine: str) -> dict:
+async def list_llm_models(engine: str, all_providers: bool = False) -> dict:
     """Model ids an engine offers right now, for the settings pickers.
 
     Asked live (opencode CLI, NIM /models) so a new or retired model shows up
-    without a code change.
+    without a code change. OpenCode defaults to its own namespace unless
+    the caller requests all providers visible to the local CLI.
     """
     from .providers import NIM_BASE, nim_api_key, opencode_bin
 
     models: list[str] = []
     if engine == "opencode":
+        from .settings_store import _is_model_id
+
         exe = opencode_bin()
         if exe:
             proc = await asyncio.create_subprocess_exec(
@@ -762,9 +765,12 @@ async def list_llm_models(engine: str) -> dict:
                 out, _ = await asyncio.wait_for(proc.communicate(), timeout=30)
             except TimeoutError:
                 proc.kill()
+                await proc.wait()
                 out = b""
-            models = sorted({ln.strip() for ln in out.decode(errors="ignore").splitlines()
-                             if ln.strip().startswith("opencode/")})
+            if proc.returncode == 0:
+                ids = (line.strip() for line in out.decode(errors="replace").splitlines())
+                models = sorted({mid for mid in ids if _is_model_id(mid)
+                                 and (all_providers or mid.startswith("opencode/"))})
     elif engine == "kimi_nim":
         key = nim_api_key()
         if key:
@@ -987,12 +993,8 @@ async def _probe_llm(
             "label": "OpenCode",
             "model_id": ", ".join(models),
             "provider": "OpenCode via the local opencode CLI (cloud)",
-            "summary": "Models offered by OpenCode, through your opencode CLI, tried in the listed order. "
-                       "In the 2026-09-28 script bench big-pickle and mimo-v2.6-flash-free were the free "
-                       "models that wrote full scripts in German and English.",
-            "best_for": "A free cloud writer from public sources. The source text is sent to OpenCode and the "
-                        "model providers; most free models may use it to improve their models and are offered "
-                        "for a limited time. A script takes minutes.",
+            "summary": "Models selected through your local OpenCode CLI are tried in the listed order.",
+            "best_for": "The selected providers receive the source text. Charges and data policies vary by provider.",
             "note": ("Missing " + " and ".join(missing) + ".") if missing else "opencode CLI and models set.",
         }
     elif target_engine == "claude":

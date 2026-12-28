@@ -191,7 +191,8 @@ export async function probeLlm(params?: {
 
 /** Model ids a cloud writer offers right now (asked live, never a built-in list). */
 export async function fetchLlmModels(engine: 'opencode' | 'kimi_nim'): Promise<string[]> {
-  const res = await get<{ models: string[] }>(`/llm/models?engine=${engine}`, 35000)
+  const scope = engine === 'opencode' ? '&all_providers=true' : ''
+  const res = await get<{ models: string[] }>(`/llm/models?engine=${engine}${scope}`, 35000)
   return res.models ?? []
 }
 

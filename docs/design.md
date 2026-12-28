@@ -14,6 +14,8 @@ Use natural casing for Persian category labels. Wrap long code examples without 
 
 Place a provider manager beside each of the writer and speech selectors. Load it on demand in a native RTL dialog with LTR technical fields, a persistent close control and explicit selection. Highlight the active profile. Saving and importing are separate from activation. Import valid writer entries independently and report skipped IDs, including duplicates identified by trimmed name and base URL. Never prefill an existing credential. Confirm removals and distinguish catalog discovery from paid generation. Custom speech is a single voice for the episode editor. Content and Book retains its own capability checks and voice settings.
 
+For the OpenCode writer and backup, show full LTR provider/model IDs from the server's CLI. Search across all providers, reveal matches in groups of 20 and let users refresh without changing their saved order. Adding the same ID twice has no effect. A listed model may cost money and has not necessarily been tested.
+
 Defer provider discovery until customization or settings opens. Point from the writer selector to voice settings. Allow for a slow first probe, show progress beside the voice selector, and offer a read-only retry if discovery fails or returns no voice engines. Preserve unsubmitted text and unprocessed links on errors. Only explicit confirmation can omit failed sources. Both start buttons use the same checks. Stop requests use `POST /jobs/{id}/cancel` and never delete an episode, even if its render completed before the request arrived.
 
 ### Content source dictation

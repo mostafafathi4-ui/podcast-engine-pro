@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- settings: search and refresh the local OpenCode CLI catalog across providers for primary and backup writers. The models API keeps its original scope unless requested with `all_providers=true`.
 - web: soften every corner with a 12px base radius and 6px compact radius across controls, cards and drawers.
 - brand: use «پادکست سازیتو» and the Persian microphone mark in the app, install icons, social previews, shared pages and feed defaults.
 

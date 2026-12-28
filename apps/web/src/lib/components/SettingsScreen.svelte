@@ -79,13 +79,25 @@
   let llmProbe = $state<LlmProbeResult | null>(null)
   // model ids the cloud writers offer right now (asked live; no built-in list)
   let llmModels = $state<Record<string, string[]>>({})
+  let loadingModels = $state<Record<string, boolean>>({})
+  let modelSearch = $state('')
+  const modelPageSize = 20
+  let modelLimit = $state(modelPageSize)
+  const matches = $derived.by(() => {
+    const query = modelSearch.trim().toLowerCase()
+    return (llmModels.opencode ?? []).filter(id => id.toLowerCase().includes(query))
+  })
 
-  async function loadLlmModels(engine: string) {
-    if ((engine !== 'opencode' && engine !== 'kimi_nim') || llmModels[engine]) return
+  async function loadLlmModels(engine: string, refresh = false) {
+    if (engine !== 'opencode' && engine !== 'kimi_nim') return
+    if (loadingModels[engine] || (!refresh && llmModels[engine])) return
+    loadingModels[engine] = true
     try {
-      llmModels = { ...llmModels, [engine]: await fetchLlmModels(engine) }
+      llmModels[engine] = await fetchLlmModels(engine)
     } catch {
-      llmModels = { ...llmModels, [engine]: [] }
+      llmModels[engine] = []
+    } finally {
+      loadingModels[engine] = false
     }
   }
 
@@ -1128,20 +1140,30 @@
             <input
               id="s-llm-opencode-models"
               class="mono text-in"
+              dir="ltr"
               type="text"
               placeholder="opencode/model-a, opencode/model-b"
               value={values['llm.opencode_models'] ?? ''}
               onchange={(e) => set('llm.opencode_models', e.currentTarget.value)}
             />
-            <p class="help">مدل‌ها به‌ترتیب فهرست امتحان می‌شوند.</p>
-            {#if (llmModels['opencode'] ?? []).length}
-              <div class="model-chips">
-                {#each llmModels['opencode'] as m (m)}
-                  <button type="button" class="mono model-chip" onclick={() => addOpencodeModel(m)}>+ {m.replace(/^opencode\//, '')}</button>
+            <p class="help">مدل‌ها به‌ترتیب فهرست امتحان می‌شوند. نمایش مدل به معنی موفقیت تولید نیست. استفاده از بعضی مدل‌ها هزینه دارد.</p>
+            <button class="link" type="button" disabled={loadingModels.opencode} onclick={() => loadLlmModels('opencode', true)}>دریافت دوبارهٔ فهرست مدل‌ها</button>
+            {#if loadingModels.opencode}
+              <p class="help" role="status">در حال دریافت مدل‌ها…</p>
+            {:else if llmModels.opencode?.length}
+              <label class="lab" for="s-opencode-search">جست‌وجوی سرویس یا مدل</label>
+              <input id="s-opencode-search" class="mono text-in" type="search" dir="ltr" bind:value={modelSearch} oninput={() => modelLimit = modelPageSize} />
+              <p class="help" role="status">{matches.length ? `${Math.min(matches.length, modelLimit)} از ${matches.length} مدل` : 'مدلی پیدا نشد.'}</p>
+              <div class="model-chips" dir="ltr">
+                {#each matches.slice(0, modelLimit) as m (m)}
+                  <button type="button" class="mono model-chip" onclick={() => addOpencodeModel(m)}>+ {m}</button>
                 {/each}
               </div>
-            {:else}
-              <p class="help">فهرست خالی است؛ نصب ابزار خط فرمان را بررسی کنید.</p>
+              {#if matches.length > modelLimit}
+                <button type="button" class="link" onclick={() => modelLimit += modelPageSize}>نمایش مدل‌های بیشتر</button>
+              {/if}
+            {:else if llmModels.opencode}
+              <p class="help" role="status">فهرستی دریافت نشد. نصب و تنظیمات ابزار خط فرمان OpenCode را روی سرور بررسی کنید.</p>
             {/if}
           </div>
         {/if}
@@ -1186,9 +1208,9 @@
             <p class="detail-body">{llmProbe?.summary ?? 'A chat model on the NVIDIA NIM API.'}</p>
             <p class="detail-body note">{llmProbe?.note ?? 'Add an NVIDIA NIM key and a model below.'}</p>
           {:else if llmEngine === 'opencode'}
-            <div class="detail-badge"><span class="badge-tag">ابری</span> · {llmProbe?.badge ?? 'OpenCode'}</div>
-            <p class="detail-body">{llmProbe?.summary ?? 'Models offered by OpenCode, through your opencode CLI.'}</p>
-            <p class="detail-body note">{llmProbe?.note ?? 'Install the opencode CLI and pick models below.'}</p>
+            <div class="detail-badge"><span class="badge-tag">ابری</span> · OpenCode</div>
+            <p class="detail-body">ابزار خط فرمان OpenCode متن منابع را برای سرویس‌های انتخابی می‌فرستد.</p>
+            <p class="detail-body note">{llmStatus === 'ok' ? 'ابزار و فهرست مدل‌ها تنظیم شده‌اند.' : llmStatus === 'checking' ? 'در حال بررسی تنظیمات…' : 'نصب ابزار و انتخاب مدل را بررسی کنید.'}</p>
           {:else if llmEngine === 'claude'}
             <div class="detail-badge"><span class="badge-tag">رابط آنتروپیک</span> · کلود</div>
             <p class="detail-body">
@@ -3347,7 +3369,11 @@
     gap: 6px;
   }
   .model-chip {
-    font-size: 12px;
+    font-size: var(--ui-size);
+    border-radius: var(--radius-sm);
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
     padding: 3px 8px;
     border: 1px solid var(--line);
     background: transparent;

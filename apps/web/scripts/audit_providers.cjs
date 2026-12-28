@@ -101,6 +101,42 @@ async function audit() {
       await close()
       console.log('PASS',kind,'CRUD, select second model, reload, rotate key, axe and mobile layout')
     }
+    const target = 'router/vendor/writer:fast'
+    const catalog = ['opencode/alpha', 'other/'+'x'.repeat(220), ...Array.from({length:100}, (_,i)=>`other/test-${i}`), target]
+    let requests = 0
+    await page.route(base+'/llm/models?engine=opencode&all_providers=true', route =>
+      route.fulfill({json:{engine:'opencode',models:++requests === 1 ? [] : catalog}}))
+    await page.selectOption('#s-llm-backup','opencode')
+    await page.getByText('فهرستی دریافت نشد.',{exact:false}).waitFor()
+    await button(page,'دریافت دوبارهٔ فهرست مدل‌ها').click()
+    const search = page.locator('#s-opencode-search')
+    const chips = page.locator('.model-chip')
+    const ordered = page.locator('#s-llm-opencode-models')
+    await search.waitFor()
+    assert.equal(await chips.count(),20)
+    assert.ok(await chips.evaluateAll(nodes => nodes.every(n => n.scrollWidth <= n.clientWidth && n.getBoundingClientRect().right <= innerWidth)))
+    await button(page,'نمایش مدل‌های بیشتر').click()
+    assert.equal(await chips.count(),40)
+    await search.fill('missing-model')
+    await page.getByText('مدلی پیدا نشد.',{exact:true}).waitFor()
+    await search.fill('ROUTER/vendor')
+    assert.equal(await chips.count(),1)
+    const add = async () => {
+      const saved = page.waitForResponse(r=>r.url().endsWith('/settings/llm.opencode_models') && r.request().method()==='PUT')
+      await chips.first().press('Enter')
+      assert.ok((await saved).ok())
+    }
+    await add()
+    await chips.first().click()
+    assert.equal(await ordered.inputValue(),target)
+    await search.fill('opencode/')
+    await add()
+    assert.equal(requests,2)
+    await page.reload({waitUntil:'domcontentloaded'})
+    await search.waitFor()
+    assert.equal(await ordered.inputValue(),target+', opencode/alpha')
+    assert.equal(await page.inputValue('#s-llm-backup'),'opencode')
+    console.log('PASS OpenCode backup catalog, retry, mobile, search, keyboard selection, deduplication and saved order')
     assert.deepEqual(errors,[])
     console.log('PASS JSON import, builtin override, discovery, zero page errors')
   } finally { await browser.close() }

@@ -22,14 +22,22 @@ from vozonda_api import providers as providers_mod
 from vozonda_api import settings_store as ss
 from vozonda_api.providers import script as script_mod
 
-FAKE = '''import sys
+FAKE = '''import os, sys
 # fake opencode: "models" or: run -m MODEL --agent plan MESSAGE -f FILE
 sys.stdout.reconfigure(encoding="utf-8")
 if len(sys.argv) > 1 and sys.argv[1] == "models":
     print("opencode/alpha-free")
     print("opencode/beta")
     print("other/gamma")
-    raise SystemExit(0)
+    print("  other/gamma  ")
+    print("router/vendor/writer:fast")
+    print("opencode/not a model")
+    print("unqualified")
+    print("other/" + "x" * 256)
+    print("provider//model")
+    print("https://example.test/models")
+    print("/local/file")
+    raise SystemExit(int(os.getenv("FAKE_CATALOG_EXIT", "0")))
 model = sys.argv[3] if len(sys.argv) > 3 else ""
 if "broken" in model:
     sys.stderr.write("boom" + chr(10))
@@ -116,6 +124,28 @@ def test_models_endpoint_lists_what_opencode_offers(tmp_path, monkeypatch):
     _fake_bin(tmp_path, monkeypatch)
     body = TestClient(main.app).get("/llm/models", params={"engine": "opencode"}).json()
     assert body["models"] == ["opencode/alpha-free", "opencode/beta"]
+
+
+def test_settings_can_discover_and_run_other_cli_providers(tmp_path, monkeypatch):
+    _fake_bin(tmp_path, monkeypatch)
+    client = TestClient(main.app)
+    params = {"engine": "opencode", "all_providers": "true"}
+    catalog = client.get("/llm/models", params=params).json()["models"]
+    assert catalog == ["opencode/alpha-free", "opencode/beta", "other/gamma", "router/vendor/writer:fast"]
+    ss.set_setting("llm.engine", "opencode")
+    ss.set_setting("llm.backup_engine", "none")
+    ss.set_setting("llm.opencode_models", f"{catalog[-1]}, {catalog[0]}")
+    chain = providers_mod.llm_chain()
+    assert [p["model"] for p in chain] == [catalog[-1], catalog[0]]
+    text = asyncio.run(pipeline._chat_completion(chain[0], "title please"))
+    assert "Hi from router/vendor/writer:fast" in text
+
+
+def test_failed_cli_does_not_offer_partial_results(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_CATALOG_EXIT", "1")
+    _fake_bin(tmp_path, monkeypatch)
+    params = {"engine": "opencode", "all_providers": "true"}
+    assert TestClient(main.app).get("/llm/models", params=params).json()["models"] == []
 
 
 def test_script_call_runs_the_cli_and_parses_its_output(tmp_path, monkeypatch):
