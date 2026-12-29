@@ -77,6 +77,27 @@ def test_model_typo_rejected_before_request(monkeypatch, tmp_path):
         renderer.render_segment('hello', 'voice-a', tmp_path / 'bad.wav', model='typo')
 
 
+def test_free_speed_and_safe_rejection(monkeypatch, tmp_path):
+    calls = []
+
+    def reject(request, **kwargs):
+        calls.append(json.loads(request.data))
+        raise urllib.error.HTTPError(request.full_url, 400, 'bad', {}, io.BytesIO(b'prosody.speed private'))
+
+    monkeypatch.setattr(renderer.urllib.request, 'urlopen', reject)
+    monkeypatch.setenv('FISH_SPEED', '.97')
+    monkeypatch.setenv('FISH_ALLOWED_MODELS', 'test-free')
+    with pytest.raises(renderer.SynthesisRejected, match='prosody.speed') as err:
+        renderer.render_segment('hello', 'voice-a', tmp_path / 'audio.wav', model='test-free')
+    assert len(calls) == 1 and 'prosody' not in calls[0] and 'private' not in str(err.value)
+
+
+def test_normal_speed_omits_restricted_parameters():
+    body = renderer.payload('آزمایش', 'test', 'wav', {'speed': 1.0}, 'Persian')
+    assert 'prosody' not in body and body['language'] == 'fa'
+    assert renderer.payload('one', 'test', 'wav', {'volume': -2}, 'English')['prosody'] == {'volume': -2}
+
+
 def test_controls_and_real_wav(monkeypatch, tmp_path):
     captured = []
     def respond(request, **kwargs):
@@ -120,6 +141,18 @@ def test_sse_latest_alignment_and_offsets(monkeypatch, tmp_path):
     timeline = json.loads(out.with_suffix('.wav.metadata.json').read_text(encoding='utf-8'))['timeline']
     assert [row['text'] for row in timeline] == ['final', 'second']
     assert timeline[1]['start'] == 2
+
+
+def test_variable_streaming_header():
+    data = bytearray(wav_bytes())
+    data[36:36] = b'fshw' + (94).to_bytes(4, 'little') + bytes(94)
+    data[4:8] = (0xffffff00 + 138).to_bytes(4, 'little')
+    data[142:146] = (0xffffff00).to_bytes(4, 'little')
+    fixed = renderer.finalized_wav(bytes(data), 44100)
+    assert fixed[146:] == wav_bytes()[44:]
+    assert int.from_bytes(fixed[4:8], 'little') == len(data) - 8
+    with pytest.raises(ValueError):
+        renderer.finalized_wav(bytes(data[:-1]), 44100)
 
 
 def test_streaming_wav_sentinel():

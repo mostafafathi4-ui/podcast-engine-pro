@@ -9,6 +9,8 @@
   // details = precise technical specs in active footnote
 
   let picked = $state('')
+  let sampleLanguage = $state('fa')
+  let failed = $state(false)
   let activeTemplate = $state<TemplateItem | null>(null)
   let playingTeaser = $state<string | null>(null)
   let audioEl: HTMLAudioElement | null = null
@@ -30,16 +32,22 @@
     }
     stopTeaser()
     playingTeaser = t.id
-    audioEl = new Audio(`/media/samples/templates/${t.id}.mp3`)
+    failed = false
+    const player = new Audio(`/media/samples/templates/${sampleLanguage === 'fa' ? 'fa/' : ''}${t.id}.mp3`)
+    audioEl = player
     audioEl.onended = () => {
       playingTeaser = null
       audioEl = null
     }
     audioEl.onerror = () => {
+      if (audioEl !== player) return
+      failed = true
       playingTeaser = null
       audioEl = null
     }
     audioEl.play().catch(() => {
+      if (audioEl !== player) return
+      failed = true
       playingTeaser = null
       audioEl = null
     })
@@ -62,6 +70,12 @@
   }
 </script>
 
+<label>زبان نمونه با صدای نمایشی
+  <select bind:value={sampleLanguage} onchange={() => { stopTeaser(); failed = false }}>
+    <option value="fa">فارسی</option><option value="en">انگلیسی</option>
+  </select>
+</label>
+{#if failed}<p role="alert">فایل نمونه در دسترس نیست یا مرورگر اجازهٔ پخش ندارد.</p>{/if}
 <div class="template-tiles" role="group" aria-label="الگوها">
   {#each TEMPLATES as t (t.label)}
     <div
@@ -86,7 +100,7 @@
           onclick={(e) => toggleTeaser(e, t)}
           aria-label="پخش نمونهٔ {t.label}">
           <Icon name={playingTeaser === t.id ? 'pausebars' : 'playtri'} size={12} />
-          <span>{playingTeaser === t.id ? 'stop' : t.teaserTitle}</span>
+          <span>{playingTeaser === t.id ? 'توقف' : sampleLanguage === 'fa' ? 'نمونهٔ فارسی' : t.teaserTitle}</span>
         </button>
       </div>
     </div>

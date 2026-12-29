@@ -85,7 +85,14 @@ def payload(text: str, voice: str | list[str], output_format: str, config: dict,
             if config[name] not in choices or isinstance(config[name], bool):
                 raise ValueError(f"invalid {name}")
             body[name] = config[name]
+    # Some plans reject the mere presence of default prosody controls.
+    for field, default in (("speed", 1), ("volume", 0)):
+        if body["prosody"][field] == default:
+            del body["prosody"][field]
+    if not body["prosody"]:
+        del body["prosody"]
     if language and language != "auto":
+        language = {"persian": "fa", "english": "en", "farsi": "fa"}.get(language.lower(), language)
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,35}", language):
             raise ValueError("invalid language tag")
         body["language"] = language
@@ -171,16 +178,19 @@ def finalized_wav(audio: bytes, rate: int) -> bytes:
     data = bytearray(audio)
     if data[:4] != b"RIFF" or data[8:12] != b"WAVE":
         raise ValueError("not a WAV")
-    # Fish also uses the RIFF pair 0xffffff24 / data 0xffffff00 for
-    # unknown streaming length. Finalize only these known sentinels.
-    fish_sentinel = int.from_bytes(data[4:8], "little") == 0xffffff24
-    if data[4:8] == b"\xff" * 4 or fish_sentinel:
+    # A variable-length fshw chunk shifts the data header. The RIFF size
+    # is the streaming data sentinel plus the offset of that header.
+    riff_size = int.from_bytes(data[4:8], "little")
+    if riff_size == 0xffffffff:
         data[4:8] = (len(data) - 8).to_bytes(4, "little")
     at = 12
     while at + 8 <= len(data):
         size = int.from_bytes(data[at + 4:at + 8], "little")
         if data[at:at + 4] == b"data":
-            if size == 0xffffffff or (fish_sentinel and size == 0xffffff00):
+            if size == 0xffffffff or (size == 0xffffff00 and riff_size == size + at):
+                if (len(data) - at - 8) % 2:
+                    raise ValueError('incomplete Fish audio frame')
+                data[4:8] = (len(data) - 8).to_bytes(4, 'little')
                 data[at + 4:at + 8] = (len(data) - at - 8).to_bytes(4, "little")
             break
         at += 8 + size + size % 2
@@ -211,6 +221,12 @@ def render_segment(text: str, voice_id: str | list[str], out_path: Path, *, api_
     if mode not in ("speech", "timestamps"):
         raise ValueError("Fish mode must be speech or timestamps")
     body = payload(text, voice_id or option("VOICE"), fmt, config, language or option("LANGUAGE"))
+    # Free variants reject speed overrides, including inherited environment
+    # defaults. Episode pacing still runs in the local mastering stage.
+    if model.endswith('-free') and 'prosody' in body:
+        body['prosody'].pop('speed', None)
+        if not body['prosody']:
+            del body['prosody']
     request = urllib.request.Request(BASE + ("/v1/tts/stream/with-timestamp" if mode == "timestamps" else "/v1/tts"),
         data=json.dumps(body, ensure_ascii=False).encode("utf-8"), method="POST",
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json", "model": model})
@@ -228,6 +244,13 @@ def render_segment(text: str, voice_id: str | list[str], out_path: Path, *, api_
     except urllib.error.HTTPError as exc:
         if exc.code >= 500 or exc.code == 408:
             raise SynthesisUnknown(f"Fish HTTP {exc.code}; outcome UNKNOWN, do not retry") from None
+        if exc.code == 400 and exc.fp is not None:
+            try:
+                reason = exc.read(4096).lower()
+            except OSError:
+                reason = b''
+            if b'prosody.speed' in reason:
+                raise SynthesisRejected('Fish HTTP 400: prosody.speed unsupported') from None
         raise SynthesisRejected(f"Fish request rejected: HTTP {exc.code}") from None
     except Exception as exc:
         raise SynthesisUnknown("Fish outcome UNKNOWN; do not retry automatically") from exc

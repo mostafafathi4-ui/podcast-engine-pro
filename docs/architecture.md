@@ -4,6 +4,8 @@
 
 ## Data flow
 
+`POST /jobs` with `verbatim: true` requires plain text and auto language. It skips the writer probe and takes a separate branch after billing and voice checks. Literal segments go directly to the shared voice and mastering stages. The validated `studio` object is stored beside the verbatim flag in the per-job voice profile. All three mastering paths use the same score mixer. Library metadata and source bytes live beside the database, outside published media. Preview and upload use the operator access policy. See [audio studio](audio-studio.md).
+
 ```
 web (Svelte 5)                api (FastAPI)                      backends
 ─────────────                 ──────────────                     ────────

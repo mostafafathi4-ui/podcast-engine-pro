@@ -159,8 +159,17 @@ def nim_api_key() -> str:
         return ""
 
 
+def managed_writer(*, backup: bool = False) -> dict | None:
+    from ..provider_profiles import selected
+
+    row = selected('llm', backup=backup)
+    if not row:
+        return None
+    return {'name':'custom', 'base':row['base'], 'model':row['selected'], 'key':row['key']}
+
+
 def custom_api_key() -> str:
-    """Resolve a configured server-side credential without copying it to settings."""
+    """Only for the legacy destination. Managed keys never leave their tuple."""
     key_env = _setting("llm.api_key_env") or env("LLM_API_KEY_ENV", "").strip()
     # An explicitly named but missing credential must not silently use another.
     if key_env:
@@ -177,7 +186,9 @@ def project_writer() -> dict:
     """
     from .script import is_anthropic_base
 
-    chain = llm_chain()
+    chain = _engine_chain(_setting('llm.engine') or 'local')
+    if LOCAL_ONLY.get():
+        chain = [p for p in chain if is_local_provider(p)]
     if not chain:
         raise ValueError("project writer is unavailable or blocked by local-only privacy")
     writer = chain[0]
@@ -187,13 +198,14 @@ def project_writer() -> dict:
     if not writer.get("model"):
         raise ValueError("project writer model is not configured")
     if (writer.get("name") == "custom"
+            and not _setting('llm.profile_id')
             and (_setting("llm.api_key_env") or env("LLM_API_KEY_ENV", "").strip())
             and not writer.get("key")):
         raise ValueError("project writer credential environment variable is empty")
     return writer
 
 
-def _engine_chain(engine: str) -> list[dict]:
+def _engine_chain(engine: str, *, backup: bool = False) -> list[dict]:
     """Providers for one llm.engine value, in the order they are tried."""
     if engine in ("local", "qwen_vllm"):
         # 'qwen_vllm' is the pre-generic alias of 'local' (production still
@@ -216,6 +228,8 @@ def _engine_chain(engine: str) -> list[dict]:
         model = _setting("llm.custom_model") or "claude-3-7-sonnet-20250219"
         return [{"name": "claude", "base": "https://api.anthropic.com/v1", "model": model, "key": api_key}]
     if engine == "custom":
+        if profile := managed_writer(backup=backup):
+            return [profile]
         base = _setting("llm.custom_base") or LLM_BASE
         model = _setting("llm.custom_model") or LLM_MODEL
         return [{"name": "custom", "base": base, "model": model, "key": custom_api_key()}]
@@ -232,7 +246,13 @@ def llm_chain() -> list[dict]:
     engine = _setting("llm.engine") or "local"
     chain = _engine_chain(engine)
     backup = _setting("llm.backup_engine")
-    if backup and backup not in ("none", engine):
+    if backup == 'custom':
+        if profile := managed_writer(backup=True):
+            if profile not in chain:
+                chain.append(profile)
+        elif engine != 'custom':
+            chain.extend(_engine_chain(backup, backup=True))
+    elif backup and backup not in ("none", engine):
         chain += [p for p in _engine_chain(backup) if p not in chain]
     if LOCAL_ONLY.get():
         chain = [p for p in chain if is_local_provider(p)]
@@ -271,9 +291,10 @@ async def _probe_uncached(name: str) -> bool:
             if writer.get("base") == OPENCODE_BASE:
                 return bool(opencode_bin())
             try:
-                headers = {"Authorization": f"Bearer {writer['key']}"} if writer.get("key") else {}
+                from .script import catalog_request
+                url, headers = catalog_request(writer['base'], writer.get('key') or '')
                 async with httpx.AsyncClient(timeout=3) as c:
-                    r = await c.get(f"{writer['base'].rstrip('/')}/models", headers=headers)
+                    r = await c.get(url, headers=headers)
                 if r.status_code == 200 and any(m.get("id") == writer["model"] for m in r.json().get("data", [])):
                     return True
             except Exception:
@@ -481,6 +502,10 @@ def billing_enabled() -> bool:
 
 def engine_blocked_reason(engine_id: str) -> str | None:
     """Why this engine may not be used right now (licence gate), else None."""
+    from ..provider_profiles import disabled_builtin
+
+    if disabled_builtin(engine_id):
+        return 'این موتور در مدیریت سرویس‌های صدا غیرفعال شده است'
     meta = tts_engines().get(engine_id)
     if meta and billing_enabled() and not meta.commercial_use:
         return f"{engine_id} is licensed for non-commercial use only ({meta.license}); billing is enabled"

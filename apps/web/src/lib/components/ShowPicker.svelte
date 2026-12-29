@@ -68,11 +68,14 @@
   const sampleOtherVoices = $derived(!!selected?.sample && selected.sample.engine !== engine)
 
   let playing = $state(false)
+  let sampleLanguage = $state('fa')
+  let failed = $state(false)
   let audioEl: HTMLAudioElement | null = null
 
   function stopSample() {
     if (audioEl) {
       audioEl.pause()
+      audioEl.onerror = audioEl.onended = null
       audioEl = null
     }
     playing = false
@@ -83,16 +86,20 @@
       stopSample()
       return
     }
-    const url = selected?.sample?.url
+    const url = sampleLanguage === 'fa' ? `/media/samples/templates/fa/${selectedId}.mp3` : selected?.sample?.url
     if (!url) return
-    audioEl = new Audio(url)
-    audioEl.onended = stopSample
-    audioEl.onerror = stopSample
+    failed = false
+    const player = new Audio(url)
+    audioEl = player
+    player.onended = stopSample
+    const fail = () => { if (audioEl === player) { failed = true; stopSample() } }
+    player.onerror = fail
     playing = true
-    audioEl.play().catch(stopSample)
+    player.play().catch(fail)
   }
 
   function pick(s: Show) {
+    failed = false
     stopSample()
     onSelect(s)
   }
@@ -129,6 +136,7 @@
     <p class="sum-line">
       <span class="sum-ic"><Icon name="voices" size={16} /></span>
       <span>
+        {names.length === 1 ? 'تک‌راوی' : `گفت‌وگوی ${names.length} نفره`} ·
         <b class="va">{who.lead}</b>{#each who.rest as n, i (i)}{i === who.rest.length - 1 ? ' و ' : '، '}<b class={i === 0 ? 'vb' : 'vc'}>{n}</b>{/each}
         {who.verb}
         <span class="dot">·</span> {paceWord(speed)}
@@ -140,11 +148,15 @@
     </p>
     <div class="actions">
       {#if selected?.sample}
+        <select class="mono" aria-label="زبان نمونهٔ قالب" bind:value={sampleLanguage} onchange={() => { stopSample(); failed = false }}>
+          <option value="fa">فارسی</option><option value="en">انگلیسی</option>
+        </select>
         <button type="button" class="sample-btn mono" class:playing onclick={toggleSample}
           aria-label={playing ? `توقف نمونهٔ ${selected.label}` : `شنیدن نمونهٔ ${selected.label}`}>
           <Icon name={playing ? 'pausebars' : 'playtri'} size={14} />
-          <span>{playing ? 'توقف نمونهٔ' : 'شنیدن نمونهٔ'} <b>{selected.label}</b>{#if sampleOtherVoices}<span class="other">، صداهای دیگر</span>{/if}</span>
+          <span>{playing ? 'توقف نمونهٔ' : 'شنیدن نمونهٔ'} <b>{selected.label}</b>{#if sampleLanguage === 'fa' || sampleOtherVoices}<span class="other">، صدای نمایشی</span>{/if}</span>
         </button>
+        {#if failed}<span role="alert">فایل نمونه پخش نشد. اتصال و اجازهٔ پخش مرورگر را بررسی کنید.</span>{/if}
       {/if}
       <button type="button" class="link mono customize-link" onclick={onCustomize}>
         <Icon name="sliders" size={14} /> مدت، سبک، صدا و متن این قسمت

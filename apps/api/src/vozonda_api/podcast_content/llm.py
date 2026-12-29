@@ -173,6 +173,11 @@ class LLMClient:
             body["reasoning"] = {"effort": self.settings.llm_reasoning_effort}
         attempts = 1 if retry_invalid else max(1, self.settings.llm_retries + 1)
         url = f"{base.rstrip('/')}/chat/completions"
+        responses = base.rstrip('/').endswith('/responses')
+        if responses:
+            from ..providers.script import responses_body, responses_text
+            url = base.rstrip('/')
+            body = responses_body(model, prompt, self.settings.llm_max_tokens, system)
 
         async with httpx.AsyncClient(
             timeout=self.settings.llm_timeout_s, transport=self._transport
@@ -197,8 +202,10 @@ class LLMClient:
                     continue
                 if response.status_code == 200:
                     try:
-                        data = response.json()
-                        content = data["choices"][0]["message"]["content"]
+                        if responses:
+                            content = responses_text(response)
+                        else:
+                            content = response.json()["choices"][0]["message"]["content"]
                         if not isinstance(content, str) or not content.strip():
                             raise ValueError("missing textual content")
                     except (KeyError, IndexError, TypeError, ValueError) as exc:

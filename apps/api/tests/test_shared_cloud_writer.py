@@ -75,6 +75,34 @@ def shared_writer(tmp_path, monkeypatch):
     monkeypatch.setattr(providers, "is_local_provider", lambda p: p.get("base", "").startswith("http://127.0.0.1"))
 
 
+@pytest.mark.asyncio
+async def test_explicit_responses_destination_for_episode_and_content(monkeypatch):
+    from vozonda_api.providers.script import catalog_request
+
+    endpoint = 'https://writer.example/v1/responses'
+    ss.set_setting('llm.custom_base', endpoint)
+    assert catalog_request(endpoint, '')[0] == 'https://writer.example/v1/models'
+    writer = providers.project_writer()
+    text = '[{"speaker":"A","text":"سلام"}]'
+
+    def respond(req):
+        assert str(req.url) == endpoint
+        assert req.headers['Authorization'] == 'Bearer fake-server-only-key'
+        data = json.loads(req.content)
+        assert data['input'][-1]['content'] == 'test' and data['store'] is False and data['stream'] is True
+        assert data['max_output_tokens'] > 0 and data['model'] == writer['model']
+        event = json.dumps({'type': 'response.output_text.delta', 'delta': text})
+        return httpx.Response(200, text=f'event: response.output_text.delta\ndata: {event}\n\ndata: [DONE]\n')
+
+    transport = httpx.MockTransport(respond)
+    assert await LLMClient(load_settings(), transport=transport)._request('task', 'test', 'example') == text
+    factory = httpx.AsyncClient
+    monkeypatch.setattr(httpx, 'AsyncClient', lambda **kw: factory(transport=transport, **kw))
+    assert await pipeline._chat_completion_once(writer, 'test', 160) == text
+    turns, _ = await script_call(prompt='test', **{k: writer[k] for k in ('base', 'key', 'model')})
+    assert turns == json.loads(text)
+
+
 def test_single_source_overrides_stale_content_configuration(monkeypatch):
     monkeypatch.setenv("VOZONDA_CONTENT_LLM_BASE", "http://stale.invalid/v1")
     monkeypatch.setenv("VOZONDA_CONTENT_LLM_MODEL", "stale-model")
@@ -250,7 +278,11 @@ def test_invalid_source_and_non_http_project_writer_fail_closed(monkeypatch):
     with pytest.raises(ValidationError, match="source"):
         load_settings()
     monkeypatch.setenv("VOZONDA_CONTENT_LLM_SOURCE", "project")
-    monkeypatch.setattr(providers, "llm_chain", lambda: [{"base": "opencode:", "model": "vendor/model"}])
+    # project_writer resolves the primary engine chain directly, so the chain
+    # itself is what has to fail closed on a non-HTTP writer
+    monkeypatch.setattr(
+        providers, "_engine_chain", lambda engine, backup=False: [{"base": "opencode:", "model": "vendor/model"}]
+    )
     with pytest.raises(ValidationError, match="OpenAI-compatible"):
         load_settings()
 

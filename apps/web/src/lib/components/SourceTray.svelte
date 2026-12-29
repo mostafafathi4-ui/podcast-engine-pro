@@ -159,7 +159,7 @@
     syncStorage()
   }
 
-  async function handleAddNote(text: string) {
+  async function addTextNote(text: string) {
     if (sources.length >= maxSources) throw new RangeError()
     const src = await addSource({ text })
     sources = [...sources, { ...src, role: 'main' }]
@@ -176,7 +176,7 @@
     syncStorage()
   }
 
-  async function handleRemove(id: string) {
+  async function removeSource(id: string) {
     sources = sources.filter((s) => s.id !== id)
     syncStorage()
     void deleteSource(id).catch(() => {})
@@ -294,7 +294,7 @@
   <SourceInput
     bind:this={sourceInputComp}
     onAddUrl={handleAddUrl}
-    onAddNote={handleAddNote}
+    onAddNote={addTextNote}
     onUploadFile={handleUploadFile}
     onSubmitReady={() => void triggerSubmit()}
     canSubmit={canSubmit}
@@ -349,7 +349,7 @@
               <button
                 type="button"
                 class="remove-btn mono"
-                onclick={() => void handleRemove(s.id)}
+                onclick={() => void removeSource(s.id)}
                 aria-label={`حذف منبع ${s.title || kindNames[s.kind] || s.kind}`}
                 disabled={busy}
               >
@@ -395,15 +395,7 @@
             {/if}
 
             {#if s.origin_url}
-              <a
-                href={s.origin_url}
-                target="_blank"
-                rel="noreferrer"
-                class="mono origin-link"
-                title={s.origin_url}
-              >
-                {s.origin_url}
-              </a>
+              <span class="mono origin-link" dir="ltr" title={s.origin_url}>{s.origin_url}</span>
             {/if}
 
             {#if s.status === 'reading'}
@@ -701,10 +693,6 @@
     opacity: 0.85;
   }
 
-  .origin-link:hover {
-    text-decoration: underline;
-    color: var(--ink);
-  }
 
   .status-reading {
     font-size: calc(var(--ui-size) * 0.9);

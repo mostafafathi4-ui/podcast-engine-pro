@@ -8,9 +8,33 @@
 
 ### Persian workspace
 
+Source mode is a two-button group. The default AI writer treats pasted text as source material for a new script. Explain this above the input. Settings > Sources > Direct limits article research to the original page; it does not turn off the writer. Point to the verbatim option on Compose from that setting.
+
+Direct reading keeps the source tray draft but exposes only the literal manuscript, its length, and a single-narrator action. The manuscript does not supply a source link. Episode music opens on demand. Its editor shares the same role selector, waveform and cut controls as Settings. Applying an episode override is distinct from saving global defaults. Simple titles retain access to previously imported audio. List actual cue times or a reason for missing music in the listening facts. See [the studio guide](audio-studio.md).
+
+In compose, show the actual speaker count before launch. A manual cast takes priority over a template. Feature story uses a single narrator. Keep Persian and English previews independent of output language and label the bundled demonstration voice. The listen screen distinguishes intro, outro, both, off and mix failures. Failure notices identify the affected step in Persian, include known service status and recovery advice, and never show raw renderer diagnostics.
+
+Group backup options by saved writer, with one choice per model. Disable the exact active choice. Template entries open configuration without changing either writer. A backup belongs to the script chain only, not the book writer.
+
+Offer eight keyless writer shortcuts in approximate recognition order. They fill a draft, never select a service or contact it. Users can keep separately named profiles for different credentials. Model IDs are editable one per line. Explicitly confirm a short, potentially billed script trial for the chosen model. Show unknown outcomes separately. An explicit `/responses` suffix selects the Responses protocol; catalog discovery still uses the parent API. Native Anthropic is for episodes only.
+
+For ready-made speech adapters show server defaults as hints and never show keys. A panel voice is the default episode cast until the user chooses individual voices. Clearing a key restores the operator key; resetting restores all operator defaults. Disable keeps overrides, removal clears overrides and disables the adapter. Keep a restore control for disabled adapters. When disabling the selected adapter switch episode settings to Piper. Block disabled adapters in content selection and rendering too.
+
+The header offers system, dark and light appearance on every screen. Follow the system until the user chooses a preference, remember it per browser origin, and match the mark, controls and transcript to the active palette. History opens this installation's episode library, with a shortcut to Content and Book runs. Nostr is an optional social identity, never the account for stored episodes. Explain extension signing, paired phone signing and read-only public identity separately. Display external references and version numbers as text. Keep navigation, episode files and reports local.
+
+The speech selector chooses the engine for episodes. The manager edits credentials or selects a named profile. Distinguish missing cloud configuration from a missing local install and show the effective availability beside each credential source. Return to the active engine's speaker table after settings save, including plugin voices.
+
 All routes, dialogs and the installed application start in Persian (`lang=fa`, `dir=rtl`). Use the Persian system font stack, normal letter spacing and generous heading line height. Keep technical addresses, code, numeric fields and media timelines left-to-right and isolated. Translate display labels rather than API values, saved prompts, voices or user content. Preserve the current route when moving keyboard focus to the main region.
 
 Use natural casing for Persian category labels. Wrap long code examples without hiding text. The footer and the compose shortcut both lead to settings. Keep queue messages as plain text, and confirm stopping a voice render. In the library, confirm deletions and keep failed deletions visible. The failed-job cleanup never includes active or review-pending episodes.
+
+Link `#settings/writers` and `#settings/voices` from the top of settings. Show saved profiles, writer templates and cloud voice adapters inline beside the relevant selector, with separate empty and retry states. Include saved writers and keyless shortcuts in the writer menu. Opening a shortcut focuses its card or form and keeps the current selection. Show speech controls expanded on entry.
+
+Use a built-in adapter's confirmed update to refresh its card immediately, preserving drafts in other adapter cards. If a profile change succeeds but reading the new list fails, distinguish the two outcomes. Refresh only the list, never replay the change. Keep managed API data out of the service worker's asset cache.
+
+Load the editor on demand in a native RTL dialog with LTR technical fields, a persistent close control and explicit selection. Highlight the active profile. Saving and importing are separate from activation. Import valid writer entries independently and report skipped IDs, including duplicates identified by trimmed name and base URL. Never prefill an existing credential. Confirm removals and distinguish catalog discovery from paid generation. Custom speech is a single voice for the episode editor. Content and Book retains its own capability checks and voice settings.
+
+For the OpenCode writer and backup, show full LTR provider/model IDs from the server's CLI. Search across all providers, reveal matches in groups of 20 and let users refresh without changing their saved order. Adding the same ID twice has no effect. A listed model may cost money and has not necessarily been tested.
 
 Defer provider discovery until customization or settings opens. Point from the writer selector to voice settings. Allow for a slow first probe, show progress beside the voice selector, and offer a read-only retry if discovery fails or returns no voice engines. Preserve unsubmitted text and unprocessed links on errors. Only explicit confirmation can omit failed sources. Both start buttons use the same checks. Stop requests use `POST /jobs/{id}/cancel` and never delete an episode, even if its render completed before the request arrived.
 

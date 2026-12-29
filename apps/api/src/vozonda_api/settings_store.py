@@ -52,6 +52,8 @@ SETTING_KEYS = {
     "llm.backup_engine",
     "llm.custom_base",
     "llm.custom_model",
+    "llm.profile_id",
+    "tts.profile_id",
     "watchlist.render_mode",
     "source.research_depth",
     "source.max_chars",
@@ -61,6 +63,7 @@ SETTING_KEYS = {
     "music.outro",
     "music.duck_db",
     "music.style",
+    "music.studio",
     "script.use_names",
     "script.intro_hook",
     "script.review_default",
@@ -125,6 +128,9 @@ def ensure_table() -> None:
         c.execute(
             "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
         )
+        c.execute("CREATE TABLE IF NOT EXISTS managed_profiles (id TEXT PRIMARY KEY, kind TEXT NOT NULL, "
+                  "name TEXT DEFAULT '', base TEXT DEFAULT '', key TEXT NOT NULL, models TEXT DEFAULT '[]', "
+                  "voice TEXT DEFAULT '', selected TEXT DEFAULT '')")
 
 
 init_db()
@@ -260,6 +266,13 @@ SECRET_MASK = "********"
 def public_settings() -> dict[str, str]:
     """all_settings() with credential values replaced by SECRET_MASK."""
     res = all_settings()
+    for kind in ('llm', 'tts'):
+        if res.get(kind+'.profile_id'):
+            from .provider_profiles import selected
+
+            profile = selected(kind)
+            if profile:
+                res[kind+'.profile_label'] = profile['name'] + ' · ' + profile['selected']
     for k in SECRET_SETTINGS:
         if res.get(k):
             res[k] = SECRET_MASK
@@ -304,6 +317,10 @@ def set_setting(key: str, value: str) -> str:
         return get_node_v4v_address() or ""
     cleaned = _validate(norm_key, value)
     with _conn() as c:
+        if norm_key == 'llm.engine' and cleaned != 'custom':
+            c.execute("DELETE FROM settings WHERE key='llm.profile_id'")
+        if norm_key == 'llm.backup_engine':
+            c.execute("DELETE FROM settings WHERE key IN ('llm.backup_profile_id','llm.backup_model')")
         c.execute(
             "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             (norm_key, cleaned),
@@ -382,6 +399,14 @@ def _is_plain_email(v: str) -> bool:
 
 
 def _validate(key: str, value: str) -> str:
+    if key == 'music.studio':
+        from .studio import validate_plan
+
+        try:
+            plan = json.loads(value)
+        except ValueError as exc:
+            raise ValueError('تنظیمات موسیقی خوانا نیست. دوباره ذخیره کنید.') from exc
+        return json.dumps(validate_plan(plan))
     if key == "llm.api_key_env":
         v = value.strip()
         if v and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", v):

@@ -410,15 +410,7 @@
       <div>
         <dt>دریافت کلید عمومی</dt>
         <dd>
-          با یک امضاکنندهٔ معتبر هویت بسازید.
-          <br />
-          راهنمای شروع: <a href="https://nostr.how" target="_blank" rel="noreferrer" class="link">nostr.how</a>
-          <br />
-          امضاکننده‌های مرورگر: <a href="https://getalby.com" target="_blank" rel="noreferrer" class="link">Alby</a> یا <a href="https://github.com/nostr-protocol/nos2x" target="_blank" rel="noreferrer" class="link">nos2x</a>
-          <br />
-          کلاینت‌های وب: <a href="https://primal.net" target="_blank" rel="noreferrer" class="link">Primal</a> و <a href="https://coracle.social" target="_blank" rel="noreferrer" class="link">Coracle</a>
-          <br />
-          برنامه‌های گوشی: <a href="https://damus.io" target="_blank" rel="noreferrer" class="link">Damus (iOS)</a> و <a href="https://amethyst.social" target="_blank" rel="noreferrer" class="link">Amethyst (Android)</a>
+          کلید عمومی را از برنامهٔ نوستر خود کپی کنید. برای ذخیره و مشاهدهٔ سابقهٔ پادکست‌ها روی همین سرور نیازی به نوستر ندارید.
         </dd>
       </div>
       <div>
@@ -458,12 +450,6 @@
           خوراک پادکست می‌تواند شامل مشخصات <code>&lt;podcast:value&gt;</code> تقسیم مبلغ میان سازنده، منبع و برنامه باشد.
         </dd>
       </div>
-      <div>
-        <dt>بیشتر بدانید</dt>
-        <dd>
-          راهنمای این روش در <a href="https://value4value.info" target="_blank" rel="noreferrer" class="link">value4value.info</a> و استانداردهای پادکست در <a href="https://podcasting20.com" target="_blank" rel="noreferrer" class="link">podcasting20.com</a>.
-        </dd>
-      </div>
     </dl>
   </section>
 
@@ -493,12 +479,6 @@
         <dt>پرداخت‌های کوچک</dt>
         <dd>
           لایه‌ای برای پرداخت سریع با بیت‌کوین
-        </dd>
-      </div>
-      <div>
-        <dt>مطالعهٔ بیشتر</dt>
-        <dd>
-          متن اصلی در <a href="https://bitcoin.org" target="_blank" rel="noreferrer" class="link">bitcoin.org</a>، مجموعهٔ مقاله‌ها در <a href="https://dergigi.com/21-lessons/" target="_blank" rel="noreferrer" class="link">dergigi.com/21-lessons</a>و مطالب اقتصادی در <a href="https://nakamotoinstitute.org" target="_blank" rel="noreferrer" class="link">nakamotoinstitute.org</a>.
         </dd>
       </div>
     </dl>
@@ -542,7 +522,7 @@
     <section id="version-data">
       <h2>نسخه و داده‌ها</h2>
       <dl class="mono facts">
-        <div><dt>پادکست سازیتو</dt><dd><a href="https://vozonda.com/changelog/" target="_blank" rel="noopener" class="dev-link">v{info.version}</a> · نسخهٔ کد {info.git_rev}</dd></div>
+        <div><dt>پادکست سازیتو</dt><dd>v{info.version} · نسخهٔ کد {info.git_rev}</dd></div>
         <div><dt>داده‌ها</dt><dd>کارها، تنظیمات و صداها روی میزبان ذخیره می‌شوند.</dd></div>
       </dl>
     </section>

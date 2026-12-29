@@ -38,7 +38,7 @@
     jobAudio?: AudioFacts | null
     jobVoices?: string[]
     jobVoiceMap?: Record<string, string> | null
-    jobTuning?: { speed?: number; emotion?: string; gap_ms?: number; music_bed?: boolean } | null
+    jobTuning?: import('../api').MasterTuning | null
     jobStages?: Array<{
       name: string
       status: string
@@ -539,12 +539,6 @@
     }
   }
 
-  function fmtCount(n: number, singular: string, plural: string): string {
-    if (n === 1) return `1 ${singular}`
-    if (n >= 1000) return `${(n / 1000).toFixed(1)}k ${plural}`
-    return `${n} ${plural}`
-  }
-
   $effect(() => {
     void jobId
     imageFailed = false
@@ -822,12 +816,12 @@
 
   const audioLabel = $derived.by(() => {
     if (!jobAudio?.bytes) {
-      return jobTuning?.music_bed ? 'صدای MP3 همراه با موسیقی آغاز' : 'صدای MP3'
+      return `صدای MP3 · ${musicBedFact}`
     }
     const mb = (jobAudio.bytes / (1024 * 1024)).toFixed(1)
     const parts = [`${mb} MB`, `${jobAudio.kbps} kbps`]
     if (jobAudio.sample_rate) parts.push(`${(jobAudio.sample_rate / 1000).toFixed(1)} kHz`)
-    if (jobTuning?.music_bed) parts.push('موسیقی آغاز')
+    if (jobTuning?.music_status || jobTuning?.music_bed) parts.push(musicBedFact)
     return parts.join(' · ')
   })
 
@@ -844,7 +838,12 @@
     return engine ? String(engine) : voice?.detail?.match(/via\s+([a-zA-Z0-9_-]+)/i)?.[1] ?? 'ثبت نشده'
   })
 
-  const musicBedFact = $derived(jobTuning?.music_bed == null ? 'ثبت نشده' : jobTuning.music_bed ? 'فعال' : 'فقط گفتار')
+  const musicFacts: Record<string,string> = {
+    intro:'موسیقی آغاز', outro:'موسیقی پایان', both:'موسیقی آغاز و پایان', off:'موسیقی خاموش', studio:'میکس استودیو',
+    file_error:'فقط گفتار؛ خواندن یا ذخیرهٔ فایل موسیقی ممکن نشد. مسیر و دسترسی را بررسی کنید.',
+    mix_error:'فقط گفتار؛ ترکیب موسیقی ناموفق بود. قالب فایل و تنظیمات موسیقی را بررسی کنید.'
+  }
+  const musicBedFact = $derived(musicFacts[jobTuning?.music_status ?? ''] ?? (jobTuning?.music_bed == null ? 'موسیقی ثبت نشده' : jobTuning.music_bed ? 'موسیقی فعال' : 'فقط گفتار'))
   const mp3QualityFact = $derived(jobAudio?.kbps ? `MP3 · ${jobAudio.kbps} kbps` : 'ثبت نشده')
 
   const stageTimingsFact = $derived.by(() => {
@@ -2758,12 +2757,6 @@
         </button>
       {/if}
 
-      {#if /^https?:\/\//i.test(sourceUrl ?? '')}
-        <a href={sourceUrl} target="_blank" rel="noopener noreferrer" class="facts-action-pill" title="باز کردن منبع در زبانهٔ تازه">
-          <Icon name="link" size={13} />
-          <span class="action-text">متن‌باز</span>
-        </a>
-      {/if}
     </div>
 
     <dl class="mono facts">
@@ -2797,9 +2790,7 @@
       </dd></div>
       <div class="fact-row"><dt>منبع</dt><dd>
         {#if /^https?:\/\//i.test(sourceUrl ?? '')}
-          <a href={sourceUrl} target="_blank" rel="noopener noreferrer" class="fact-link" title={sourceUrl}>
-            <Icon name="link" size={11} /> <span>{sourceLabel.slice(0, 72)}{sourceLabel.length > 72 ? '…' : ''}</span>
-          </a>
+          <bdi title={sourceUrl}>{sourceLabel.slice(0, 72)}{sourceLabel.length > 72 ? '…' : ''}</bdi>
         {:else if sourceLabel && jobId}
           <a href={`/source/${jobId}`} class="fact-link" title="مشاهدهٔ متن منبع">
             <Icon name="file-text" size={11} /> <span>{sourceLabel}</span>
@@ -2823,6 +2814,12 @@
       <div class="fact-row"><dt>نویسنده</dt><dd>{llmFact}</dd></div>
       <div class="fact-row"><dt>موتور گفتار</dt><dd>{ttsFact}</dd></div>
       <div class="fact-row"><dt>موسیقی زمینه</dt><dd>{musicBedFact}</dd></div>
+      {#each jobTuning?.cues ?? [] as cue}
+        <div class="fact-row"><dt>{cue.title}</dt><dd>{cue.from} تا {cue.until} ثانیه</dd></div>
+      {/each}
+      {#if jobTuning?.skipped?.length}
+        <div class="fact-row"><dt>بدون جای مناسب</dt><dd>{jobTuning.skipped.join('، ')}؛ مرز بخش یا زمان کافی نبود. زمان دستی تنظیم کنید.</dd></div>
+      {/if}
       {#if mp3QualityFact}<div class="fact-row"><dt>مشخصات MP3</dt><dd>{mp3QualityFact}</dd></div>{/if}
       {#if tuningLabel}<div class="fact-row"><dt>تنظیم</dt><dd>{tuningLabel}</dd></div>{/if}
       {#if jobDurationMs}<div class="fact-row"><dt>ساخت</dt><dd>{Math.round(jobDurationMs / 1000)}ثانیه زمان ساخت{#if stageTimingsFact} ({stageTimingsFact}){/if}</dd></div>{/if}

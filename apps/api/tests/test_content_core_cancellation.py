@@ -70,10 +70,18 @@ async def test_strict_core_rejects_failed_or_unusable_output_without_retry(
     terminate = AsyncMock()
     monkeypatch.setattr(pipeline, "_terminate_process", terminate)
 
-    with pytest.raises(RuntimeError, match=f"test-engine failed \\(exit {returncode}\\)") as error:
+    # The renderer failure is reported as a Persian cause with the engine and
+    # exit code; the raw stderr is never copied into the message (it can carry
+    # private inputs, see pipeline._voice_failure).
+    expected = (
+        rf"تولید صدا \(test-engine\): موتور با کد {returncode} متوقف شد"
+        if returncode
+        else r"تولید صدا \(test-engine\): موتور فایل غیرخالی نساخت"
+    )
+    with pytest.raises(RuntimeError, match=expected) as error:
         await pipeline.render_tts_config("test-engine", config, job_id="content-failed", strict=True)
 
-    assert "specific renderer diagnostic" in str(error.value)
+    assert "specific renderer diagnostic" not in str(error.value)
     spawn.assert_awaited_once()
     assert spawn.await_args.args[1] == str(script)
     assert spawn.await_args.kwargs["start_new_session"] is True
@@ -269,8 +277,15 @@ async def test_episode_core_failure_is_audio_error_without_cache_or_fallback(mon
     spawn = AsyncMock(return_value=proc)
     monkeypatch.setattr(pipeline.asyncio, "create_subprocess_exec", spawn)
 
-    with pytest.raises(AudioError, match=f"piper failed \\(exit {returncode}\\): voice failed") as error:
+    expected = (
+        rf"تولید صدا \(piper\): موتور با کد {returncode} متوقف شد"
+        if returncode
+        else r"تولید صدا \(piper\): موتور فایل غیرخالی نساخت"
+    )
+    with pytest.raises(AudioError, match=expected) as error:
         await audio.render_episode_async(**kwargs)
+
+    assert "voice failed" not in str(error.value)
 
     assert isinstance(error.value.__cause__, RuntimeError)
     spawn.assert_awaited_once()

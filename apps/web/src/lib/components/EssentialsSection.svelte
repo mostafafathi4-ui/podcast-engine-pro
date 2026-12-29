@@ -273,6 +273,9 @@
     {/if}
     {/if}
 
+    <button type="button" class="fa-preview mono" onclick={() => onProbePlay('/media/samples/templates/fa/voice.mp3', 'fa')}>
+      {probeKey === 'fa' ? 'توقف' : 'شنیدن'} نمونهٔ فارسی با صدای نمایشی
+    </button>
     {#if values.format === 'narration'}
       <div class="voice-head mono" aria-hidden="true">
         <span class="vh-play">شنیدن نمونه</span>
@@ -709,6 +712,15 @@
     gap: var(--space-2);
     align-items: center;
     min-width: 0;
+  }
+
+  .fa-preview {
+    background: var(--paper);
+    color: var(--ink);
+    border: 1px solid var(--ink-soft);
+    border-radius: var(--radius);
+    padding: var(--space-2);
+    cursor: pointer;
   }
 
   .play-btn {

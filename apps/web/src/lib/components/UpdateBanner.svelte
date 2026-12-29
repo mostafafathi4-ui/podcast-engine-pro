@@ -78,7 +78,6 @@
       <button type="button" onclick={copy}>{copied ? 'copied' : 'copy'}</button>
     </div>
     <p class="links">
-      {#if info.url}<a href={info.url} target="_blank" rel="noopener noreferrer">تغییرات</a> · {/if}
       <button type="button" class="link" onclick={dismiss}>پنهان تا نسخهٔ بعدی</button> ·
       <button type="button" class="link" onclick={stopChecking}>توقف بررسی</button>
     </p>
@@ -111,5 +110,4 @@
     font: inherit; color: inherit; background: none; border: 0; padding: 0; text-decoration: underline;
     cursor: pointer;
   }
-  a { color: inherit; }
 </style>

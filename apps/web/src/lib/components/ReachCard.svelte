@@ -138,7 +138,7 @@
       <li class:ok={address.scope === 'internet'}>{address.scope === 'internet' ? '✓' : '✗'} نشانی اینترنتی</li>
       <li class:ok={address.answers === true}>{address.answers === true ? '✓' : address.answers === false ? '✗' : '·'} پاسخ‌گو</li>
       <li>· جلد مربعی، ایمیل مالک و رده‌بندی:
-        <a href="https://github.com/Vozonda/vozonda/issues/58" target="_blank" rel="noopener noreferrer">هنوز پشتیبانی نمی‌شود</a></li>
+        هنوز پشتیبانی نمی‌شود</li>
     </ul>
   {/if}
 </div>

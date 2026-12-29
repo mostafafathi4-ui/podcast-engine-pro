@@ -67,7 +67,8 @@ class TTSProvider:
         return (language or "").strip().lower().split("-")[0] in self.languages
 
     def installed(self, settings: ContentSettings) -> bool:
-        if self.provider_id in settings.disabled_tts_providers:
+        from ..provider_profiles import disabled_builtin
+        if disabled_builtin(self.provider_id) or self.provider_id in settings.disabled_tts_providers:
             return False
         probe = _INSTALLED.get(self.provider_id)
         return not self.unavailable_reason and probe is not None and probe(self, settings)
@@ -522,6 +523,9 @@ class KokoroRenderer:
 
 def create_renderer(provider: TTSProvider, settings: ContentSettings):
     """Build the renderer of an already validated provider."""
+    from ..provider_profiles import disabled_builtin
+    if disabled_builtin(provider.provider_id):
+        raise ProviderError('provider disabled in speech settings')
     registered = PROVIDERS.get(provider.provider_id)
     if registered is None:
         raise ProviderError(f"unknown TTS provider {provider.provider_id!r}")

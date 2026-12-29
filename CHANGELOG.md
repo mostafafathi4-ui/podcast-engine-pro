@@ -7,12 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Link a job to its numbered show even when an earlier show number was deleted, so the later show's Nostr opt-in is found.
+- Handle free-tier Fish speed restrictions and variable streaming WAV headers. Explain voice failures in Persian and stop fallback for uncertain outcomes.
+- Resolve Persian input in automatic mode, honor speaker choices and show actual intro and outro results. Align default music with settings.
+- Offer independent managed backup writers and Persian template previews alongside English. Persian clips use original text synthesized locally with Piper (Mana).
+
 ### Changed
 
+- settings: show saved writers, writer templates and cloud speech services inline, with direct links to each directory and expanded speech controls.
+- providers: add eight writer shortcuts, explicit script trials and Responses support. Manage built-in cloud voice defaults, disable or remove overrides and restore adapters from settings.
+- web: add persistent light, dark and system appearance, direct history access and optional Nostr guidance. Keep website references as plain text and clarify cloud voice readiness and speaker selection.
+- settings: search and refresh the local OpenCode CLI catalog across providers for primary and backup writers. The models API keeps its original scope unless requested with `all_providers=true`.
 - web: soften every corner with a 12px base radius and 6px compact radius across controls, cards and drawers.
 - brand: use «پادکست سازیتو» and the Persian microphone mark in the app, install icons, social previews, shared pages and feed defaults.
 
 ### Added
+
+- api: expand the local music studio library to 30 themes and 210 ready-made tracks across 27 styles, with rhythm and tempo variety per theme.
+- settings: manage named OpenAI-compatible writers and single-voice speech destinations, import writer JSON, refresh models, and rotate built-in speech keys without exposing stored credentials.
 
 - web: Persian right-to-left creation, review, player, management, settings and help screens with keyboard and browser audits.
 - api: independent cloud speech adapters, source dictation, bookmark ingestion, and a stop-only job action that preserves completed episodes.
@@ -20,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- settings: skip malformed writer entries without interrupting JSON import and ignore duplicate names with the same normalized endpoint.
 - web: keep voice choices available during slow provider discovery and offer an inline retry in Persian settings.
 - content: resolve relative file names from the input folder, flag conflicting sources and allow read-only recovery of stale run details.
 - content: refresh active files when returning to the list and block requeueing runs with unresolved writer requests.

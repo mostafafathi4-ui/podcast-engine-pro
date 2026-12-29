@@ -201,7 +201,7 @@ def _tts_renderable() -> tuple[bool, str]:
     return False, hint
 
 
-def run_doctor() -> dict:
+def run_doctor(*, require_writer: bool = True) -> dict:
     from .providers import _probe_installed_engines
 
     checks = []
@@ -213,6 +213,8 @@ def run_doctor() -> dict:
         ("media_dir", _media_writable),
         ("model_cache", _model_cache_hint),
     ]:
+        if name == 'script_llm' and not require_writer:
+            continue
         ok, hint = fn()
         checks.append({"id": name, "ok": ok, "hint": hint})
 
@@ -232,8 +234,8 @@ def run_doctor() -> dict:
     return {"ok": all(c["ok"] for c in checks if not c.get("optional")), "checks": checks}
 
 
-def blocking_problem() -> str | None:
-    result = run_doctor()
+def blocking_problem(*, require_writer: bool = True) -> str | None:
+    result = run_doctor() if require_writer else run_doctor(require_writer=False)
     # engine_* checks are informational (installed or not): a missing
     # optional engine must never block a job. voice_engine already
     # covers the real blocking case (no tts at all).

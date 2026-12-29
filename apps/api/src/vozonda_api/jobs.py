@@ -351,6 +351,10 @@ class JobStore:
         local_only: bool = False,
         idempotency_key: str | None = None,
     ) -> dict[str, Any]:
+        if fmt == 'narration' or hosts == 1:
+            fmt, hosts = 'narration', 1
+        if voice and 'count' in voice:
+            voice = {**voice, 'count': hosts}
         now = time.time()
         with _conn() as c:
             if idempotency_key:

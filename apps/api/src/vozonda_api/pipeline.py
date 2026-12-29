@@ -511,6 +511,11 @@ _STOPWORDS: dict[str, set[str]] = {
 
 def detect_source_lang(text: str) -> str | None:
     """Best-effort language guess from stopwords; None when unclear."""
+    sample = text[:4000]
+    arabic_script = re.findall(r'[آ-غف-يپچژگکیۀ]', sample)
+    if (len(arabic_script) >= 4 and 2 * len(arabic_script) >= sum(c.isalpha() for c in sample)
+            and re.search(r'[پچژگکیۀ]|\b(?:از|در|است|این|را|به|با|ما|سلام|بود|شد|برای|ها|هم)\b', sample)):
+        return 'fa'
     words = re.findall(r"[a-zA-Z\u00c0-\u024f]+", text[:4000].lower())
     if len(words) < 40:
         return None
@@ -760,6 +765,33 @@ def _voice_profile(store, job_id: str) -> dict[str, Any]:
         return vp if isinstance(vp, dict) else {}
     except Exception:
         return {}
+
+
+def _verbatim_lines(body: str) -> list[dict[str, str]]:
+    """Retain every character, including separators. Avoid sending silent turns."""
+    lines: list[dict[str, str]] = []
+    start = 0
+    for match in re.finditer(r'(?:\r?\n[ \t]*){2,}|\Z', body):
+        end = match.end()
+        if not body[start:end].strip():
+            continue
+        while end - start > 900:
+            cut = max(body.rfind(c, start + 450, start + 900) for c in ' \t\n.؟!') + 1
+            cut = cut or start + 900
+            if not body[cut:end].strip():
+                break
+            if body[start:cut].strip():
+                lines.append({'speaker': 'Narrator', 'text': body[start:cut]})
+            elif lines:
+                lines[-1]['text'] += body[start:cut]
+            else:
+                break
+            start = cut
+        lines.append({'speaker': 'Narrator', 'text': body[start:end]})
+        start = end
+    if start < len(body) and lines:
+        lines[-1]['text'] += body[start:]
+    return lines
 
 
 def _split_paragraphs(body: str) -> list[dict[str, str]]:
@@ -1758,12 +1790,14 @@ async def _chat_completion(prov: dict, prompt: str, max_tokens: int = 4096) -> s
 
 async def _chat_completion_once(prov: dict, prompt: str, max_tokens: int) -> str:
     from .providers import OPENCODE_BASE
-    from .providers.script import opencode_run
+    from .providers.script import opencode_run, responses_call
 
     if prov.get("base") == OPENCODE_BASE:
         return await opencode_run(prov["model"], prompt)
     base = prov["base"].rstrip("/")
     key = prov.get("key") or ""
+    if base.endswith('/responses'):
+        return await responses_call(base, key, prov['model'], prompt, max_tokens, 600)
     is_anthropic = is_anthropic_base(base)
     if is_anthropic and base.endswith("/v1"):
         base = base[: -len("/v1")]  # the code appends /v1/messages itself
@@ -1857,9 +1891,11 @@ async def _voice(
         from .routers.feeds import _job_show_num
         from .settings_store import get_setting as _gs
 
-        show_num = _job_show_num(store.get(job_id) or {})
-        pronunciations = entries_from_global_and_show(_gs, show_num=show_num)
-        lines = apply_pronunciations_segments(lines, pronunciations)
+        job = store.get(job_id) or {}
+        if not (job.get('voice_profile') or {}).get('verbatim'):
+            show_num = _job_show_num(job)
+            pronunciations = entries_from_global_and_show(_gs, show_num=show_num)
+            lines = apply_pronunciations_segments(lines, pronunciations)
     except Exception:
         logger.debug("pronunciation lookup failed, using raw text", exc_info=True)
 
@@ -1867,7 +1903,11 @@ async def _voice(
         return await _voice_local(
             store, job_id, lines, workdir, fmt=fmt, language=language, style=style
         )
+    except SpeechOutcomeUnknown:
+        raise
     except Exception as local_err:
+        if LOCAL_ONLY.get():
+            raise
         fallbacks = tts_fallbacks()
         if not fallbacks:
             raise
@@ -1946,7 +1986,9 @@ async def _voice_local(
     # detected language; without this the voices fell back to English, so a
     # German article got a German script read by English default voices.
     if not language or language == "auto":
-        language = _detected_source_lang(store, job_id) or "auto"
+        language = _detected_source_lang(store, job_id) or detect_source_lang(
+            ' '.join(str(line.get('text', '')) for line in lines[:40])
+        ) or 'auto'
 
     try:
         from .settings_store import get_setting
@@ -2034,8 +2076,8 @@ async def _voice_local(
         for ln in lines:
             spk = ln["speaker"]
             if spk not in assigned:
-                slot = idx % len(pool)
-                timbre = pool[idx] if idx < min(count, len(pool)) else pool[idx % len(pool)]
+                slot = idx % max(1, min(count, len(pool)))
+                timbre = pool[slot]
                 spk_emo = emo_pool[slot] or emotion
                 spk_instruct = (_EMOTION_INSTRUCT.get(spk_emo) or instruct) if instruct is not None else None
                 assigned[spk] = {"timbre": timbre, "instruct": spk_instruct}
@@ -2090,11 +2132,15 @@ async def _voice_local(
         logger.debug("renderer voice engine resolve failed for job %s", job_id, exc_info=True)
 
     try:
-        store.add_stage_meta(job_id, "voice", engine=engine)
+        store.add_stage_meta(job_id, "voice", engine=engine, language=cfg['language'])
     except Exception:
         logger.warning("voice engine meta write failed for job %s", job_id, exc_info=True)
 
     return await render_tts_config(engine, cfg_path, job_id=job_id)
+
+
+class SpeechOutcomeUnknown(RuntimeError):
+    """A billable submission may have succeeded. Never dispatch a fallback."""
 
 
 async def render_tts_config(
@@ -2111,8 +2157,11 @@ async def render_tts_config(
     same plugin lookup, subprocess tracking and cancellation as a core Job.
     Strict callers must never silently dispatch a different voice engine.
     """
+    from .provider_profiles import disabled_builtin
     from .providers import tts_engines
 
+    if disabled_builtin(engine):
+        raise ValueError('provider disabled in speech settings')
     cfg = json.loads(config_path.read_text(encoding="utf-8"))
     wav = Path(cfg["out"])
     here = Path(__file__).resolve().parent
@@ -2131,6 +2180,14 @@ async def render_tts_config(
     except Exception:
         logger.debug("renderer interpreter lookup failed for engine %s", engine, exc_info=True)
 
+    child_env = {**os.environ, "HF_HOME": HF_HOME}
+    if engine == 'speech_http':
+        if LOCAL_ONLY.get():
+            raise ValueError('HTTP speech is not available in local-only mode')
+        prepare = getattr(registry.get(engine), 'renderer_env', None)
+        if not prepare:
+            raise RuntimeError('Missing speech profile adapter')
+        child_env.update(prepare())
     proc = await asyncio.create_subprocess_exec(
         python or render_py,
         str(renderer),
@@ -2138,16 +2195,53 @@ async def render_tts_config(
         str(config_path),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
-        env={**os.environ, "HF_HOME": HF_HOME},
+        env=child_env,
         start_new_session=True,
     )
     _, stderr = await _communicate_tracked(job_id, proc)
     if proc.returncode != 0 or not wav.is_file() or wav.stat().st_size == 0:
-        if strict:
-            detail = (stderr or b"").decode("utf-8", "replace")[-1000:]
-            raise RuntimeError(f"TTS engine {engine} failed (exit {proc.returncode}): {detail}")
-        raise RuntimeError("Text-to-speech generation failed. The voice engine returned an error.")
+        detail = (stderr or b'').decode('utf8', 'replace')[-2000:]
+        raise _voice_failure(engine, detail, proc.returncode)
     return wav
+
+
+def _voice_failure(engine: str, detail: str, code: int | None) -> RuntimeError:
+    """Only return known categories. Renderer output can contain private inputs."""
+    prefix = f'تولید صدا ({engine}): '
+    match = re.search(r'HTTP[ :]+([45]\d\d)\b', detail, re.IGNORECASE)
+    status = int(match[1]) if match else 0
+    if status:
+        prefix += f'HTTP {status}، '
+    if engine == 'speech_http' or 'UNKNOWN' in detail or status == 408 or status >= 500:
+        why = 'خطای سرور' if status >= 500 else 'پایان مهلت پاسخ' if status == 408 else 'پاسخ معتبر دریافت نشد'
+        return SpeechOutcomeUnknown(prefix + why + '؛ نتیجه نامشخص است (UNKNOWN). قبل از ارسال دوباره، سابقهٔ مصرف سرویس را بررسی کنید.')
+    reasons = {
+        400: 'درخواست رد شد. سازگاری مدل با صدا، زبان و تنظیمات را بررسی کنید.',
+        401: 'سرویس کلید را نپذیرفت. کلید API را بررسی کنید.',
+        402: 'پرداخت لازم است. اعتبار و طرح حساب را بررسی کنید.',
+        403: 'دسترسی مجاز نیست. مجوز کلید برای مدل و گوینده را بررسی کنید.',
+        404: 'منبع یافت نشد. نشانی سرویس و شناسهٔ مدل و گوینده را بررسی کنید.',
+        413: 'حجم متن بیش از حد مجاز است. بخش‌ها را کوتاه کنید.',
+        422: 'ورودی نامعتبر است. زبان، متن و شناسهٔ گوینده را بررسی کنید.',
+        429: 'محدودیت مصرف یا تعداد درخواست‌ها اعمال شده است. سهمیه و زمان مجاز را بررسی کنید.',
+    }
+    if 'prosody.speed' in detail:
+        reason = 'مدل از تنظیم سرعت پشتیبانی نمی‌کند. سرعت را روی حالت طبیعی بگذارید.'
+    elif 'API_KEY' in detail:
+        reason = 'کلید API در دسترس نیست. کلید سرویس را در تنظیمات صدا ثبت کنید.'
+    elif 'ALLOWED_MODELS' in detail:
+        reason = 'مدل در فهرست مجاز نیست. مدل و فهرست مجاز سرویس را بررسی کنید.'
+    elif 'No module named' in detail:
+        reason = 'یکی از وابستگی‌های موتور نصب نیست. نصب موتور را بررسی کنید.'
+    elif 'language' in detail.lower():
+        reason = 'کد زبان یا زبان انتخابی پشتیبانی نمی‌شود. زبان و مدل را بررسی کنید.'
+    elif 'voice' in detail.lower() and 'required' in detail.lower():
+        reason = 'شناسهٔ گوینده لازم است. صدای معتبر انتخاب کنید.'
+    elif not code:
+        reason = 'موتور فایل غیرخالی نساخت. مسیر خروجی و فضای دیسک را بررسی کنید.'
+    else:
+        reason = reasons.get(status, f'موتور با کد {code} متوقف شد. علت دقیق مشخص نیست؛ نصب و تنظیمات موتور را بررسی کنید.')
+    return RuntimeError(prefix + reason)
 
 
 async def _voice_cloud(
@@ -2219,20 +2313,17 @@ def _is_music_enabled(store: JobStore, job_id: str, job: dict[str, Any] | None =
         if job.get("music") is not None:
             return bool(job["music"] and job["music"] not in ("none", "false", "0"))
     vp = _voice_profile(store, job_id)
+    if 'studio' in vp and vp['studio'].get('mode') != 'legacy':
+        return vp['studio'].get('mode') != 'off'
     if "music_bed" in vp:
         return bool(vp["music_bed"])
     if "music" in vp:
         return bool(vp["music"] and vp["music"] not in ("none", "false", "0"))
     setting = get_setting_safe("music.enabled")
-    if setting is not None:
+    if setting not in (None, ''):
         return str(setting).lower() in ("true", "1", "yes", "on")
-    # Auto-detect if music assets exist in MEDIA_DIR
-    try:
-        from .music import find_music_assets
-        intro, outro = find_music_assets(MEDIA_DIR)
-        return bool(intro or outro)
-    except Exception:
-        return False
+    # Match /settings defaults. Missing tracks use the built-in jingle.
+    return True
 
 
 def _build_master_ffmpeg_args(
@@ -2275,8 +2366,33 @@ async def _master(
     intro_music: Path | str | None = None,
     outro_music: Path | str | None = None,
     turn_durations: list[float] | None = None,
+    mix_status: dict | None = None,
+    episode: dict | None = None,
 ) -> Path:
-    if music_bed:
+    status = mix_status if mix_status is not None else {}
+    status.update(music_bed=False, music_status='off')
+    plan = ((episode or {}).get('voice_profile') or {}).get('studio')
+    if music_bed and episode and plan is None and not get_setting_safe('music.style'):
+        from .music import find_music_assets
+
+        if not any(find_music_assets(MEDIA_DIR)) and all(get_setting_safe(k) is None for k in ('music.intro', 'music.outro', 'music.duck_db')):
+            plan = {'mode': 'auto'}
+    if music_bed and plan is not None and plan.get('mode') != 'legacy':
+        try:
+            from .studio import Plan, mix
+
+            timing = wav.with_suffix('.timing.json')
+            if turn_durations is None and timing.exists():
+                try:
+                    turn_durations = json.loads(timing.read_text())
+                except (OSError, ValueError):
+                    turn_durations = None
+            if plan.get('mode') != 'off':
+                status.update(await asyncio.to_thread(mix, wav, Plan.model_validate(plan), episode or {}, turn_durations, speed))
+        except Exception as exc:
+            status.update(music_status='file_error' if isinstance(exc, OSError) else 'mix_error')
+            logger.warning('studio mix failed for job %s; retaining speech', job_id, exc_info=True)
+    elif music_bed:
         try:
             from .music import apply_music_beds_to_file, find_music_assets, style_to_jingle_preset
 
@@ -2312,16 +2428,16 @@ async def _master(
                     except Exception:
                         turn_durations = None
 
-            apply_music_beds_to_file(
-                wav_path=wav,
-                out_path=wav,
-                intro_path=intro_music,
-                outro_path=outro_music,
-                duck_db=custom_duck,
-                turn_durations=turn_durations,
-                jingle_palette=jingle_pal,
-            )
-        except Exception:
+            use_intro, use_outro = custom_intro != '0', custom_outro != '0'
+            if use_intro or use_outro:
+                apply_music_beds_to_file(
+                    wav_path=wav, out_path=wav, intro_path=intro_music, outro_path=outro_music,
+                    duck_db=custom_duck, turn_durations=turn_durations, jingle_palette=jingle_pal,
+                    use_intro=use_intro, use_outro=use_outro,
+                )
+                status.update(music_bed=True, music_status='both' if use_intro and use_outro else 'intro' if use_intro else 'outro')
+        except Exception as exc:
+            status.update(music_status='file_error' if isinstance(exc, OSError) else 'mix_error')
             logger.warning("music beds failed for job %s, continuing without music", job_id, exc_info=True)
 
     # AI disclosure metadata for ID3
@@ -2358,7 +2474,7 @@ async def _master(
     )
     _, _ = await _communicate_tracked(job_id, proc)
     if proc.returncode != 0 or not mp3.exists():
-        raise RuntimeError("Audio processing failed. The audio engine returned an error.")
+        raise RuntimeError(f'پردازش نهایی: ساخت MP3 با FFmpeg انجام نشد (کد {proc.returncode}). فایل صدا و فضای دیسک را بررسی کنید.')
     return mp3
 
 
@@ -2563,14 +2679,15 @@ async def _run_research_job(
     yield store.get(job_id)
     speed, pace_gap = _pacing(store, job_id, job.get("style"))
     music_enabled = _is_music_enabled(store, job_id, job)
-    await _master(wav, job_id, speed, music_bed=music_enabled)
+    mix: dict = {}
+    await _master(wav, job_id, speed, music_bed=music_enabled, mix_status=mix, episode=store.get(job_id))
 
     try:
         store.add_stage_meta(job_id, "master", tuning={
             "speed": round(speed, 2),
             "emotion": get_setting_safe("voice.emotion") or "neutral",
             "gap_ms": pace_gap,
-            "music_bed": bool(music_enabled),
+            **mix,
         })
     except Exception:
         logger.warning("master tuning meta write failed for job %s", job_id, exc_info=True)
@@ -2919,13 +3036,14 @@ async def _run_digest_inner(
     yield store.get(job_id)
     speed, pace_gap = _pacing(store, job_id, job.get("style"))
     music_enabled = _is_music_enabled(store, job_id, job)
-    await _master(wav, job_id, speed, music_bed=music_enabled)
+    mix: dict = {}
+    await _master(wav, job_id, speed, music_bed=music_enabled, mix_status=mix, episode=store.get(job_id))
     try:
         store.add_stage_meta(job_id, "master", tuning={
             "speed": round(speed, 2),
             "emotion": get_setting_safe("voice.emotion") or "neutral",
             "gap_ms": pace_gap,
-            "music_bed": bool(music_enabled),
+            **mix,
         })
     except Exception:
         logger.warning("digest master tuning meta write failed for job %s", job_id, exc_info=True)
@@ -3009,7 +3127,7 @@ async def run_job(store: JobStore, job_id: str) -> AsyncIterator[dict[str, Any]]
     job = store.get(job_id)
     token = LOCAL_ONLY.set(bool(job.get("local_only")))
     try:
-        if job.get("local_only") and not llm_chain():
+        if job.get("local_only") and not (job.get('voice_profile') or {}).get('verbatim') and not llm_chain():
             yield store.fail(job_id, "fetch", NO_LOCAL_MODEL_MSG)
             return
         async for update in _run_job_inner(store, job_id, job):
@@ -3029,14 +3147,36 @@ async def _run_job_inner(store: JobStore, job_id: str, job: dict[str, Any]) -> A
         yield store.fail(job_id, "fetch", "billing reservation missing")
         return
 
-    problem = await asyncio.to_thread(blocking_problem)
+    direct = (job.get('voice_profile') or {}).get('verbatim')
+    problem = await asyncio.to_thread(blocking_problem, require_writer=False) if direct else await asyncio.to_thread(blocking_problem)
     if problem:
         yield store.fail(job_id, "fetch", problem)
         return
 
+    if direct:
+        body = job['url']
+        store.set_stage_running(job_id, 'fetch', detail='متن مستقیم')
+        store.set_stage_done(job_id, 'fetch')
+        store.set_stage_running(job_id, 'extract')
+        language = detect_source_lang(body)
+        store.add_stage_meta(job_id, 'extract', source_lang=language)
+        store.update(job_id, title=body.strip().splitlines()[0][:120])
+        store.set_stage_done(job_id, 'extract')
+        store.set_stage_running(job_id, 'script', detail='خوانش عین متن، بدون نویسنده')
+        lines = _verbatim_lines(body)
+        store.update(job_id, script=lines)
+        store.add_stage_meta(job_id, 'script', verbatim=True, llm_provider='user', chars=len(body))
+        store.set_stage_done(job_id, 'script')
+        yield store.get(job_id)
+        async for updated in _finish_from_script(store, job_id, job, lines, 'narration', None, {}, language):
+            yield updated
+        return
+
     # -- digest branch (#122) ------------------------------------------------
     if job.get("digest") and job.get("digest_sources"):
-        async for update in _run_digest_job(store, job_id, job, job_budget):
+        # run_job already owns the privacy scope. A second suspended generator
+        # would reset its token in another task when the consumer stops early.
+        async for update in _run_digest_inner(store, job_id, job, job_budget):
             yield update
         return
     # -- research mode branch (#135) -----------------------------------------
@@ -3175,13 +3315,14 @@ async def _finish_from_script(
     yield store.get(job_id)
     speed, pace_gap = _pacing(store, job_id, job.get("style"))
     music_enabled = _is_music_enabled(store, job_id, job)
-    await _master(wav, job_id, speed, music_bed=music_enabled)
+    mix: dict = {}
+    await _master(wav, job_id, speed, music_bed=music_enabled, mix_status=mix, episode=store.get(job_id))
     try:
         store.add_stage_meta(job_id, "master", tuning={
             "speed": round(speed, 2),
             "emotion": get_setting_safe("voice.emotion") or "neutral",
             "gap_ms": pace_gap,
-            "music_bed": bool(music_enabled),
+            **mix,
         })
     except Exception:
         logger.warning("finish master tuning meta write failed for job %s", job_id, exc_info=True)

@@ -1,5 +1,5 @@
-/* پادکست سازیتو service worker v4 - shell and offline audio caching */
-const SHELL_CACHE = 'vozonda-shell-v4'
+/* پادکست سازیتو service worker v5 - shell and offline audio caching */
+const SHELL_CACHE = 'vozonda-shell-v5'
 const AUDIO_CACHE = 'vozonda-audio-v2'
 const OFFLINE_URL = '/offline.html'
 const SHELL_URLS = [OFFLINE_URL, '/', '/favicon.svg', '/sazito-mark.svg', '/sazito-mark-dark.svg']
@@ -30,7 +30,7 @@ self.addEventListener('message', (event) => {
 // "not signed in" after a sign-in (GHSA-crq5-73gf-fv2h), and other JSON could go stale the same way.
 const API_PREFIXES = ['/jobs', '/providers', '/meta', '/settings', '/watchlist', '/feed.xml', '/doctor',
   '/health', '/e/', '/auth', '/shows', '/sources', '/source/', '/styles', '/plugins', '/storage', '/clips',
-  '/vtt/', '/srt/', '/llm', '/distribution', '/billing', '/tts', '/update-check', '/content']
+  '/vtt/', '/srt/', '/llm', '/managed', '/distribution', '/billing', '/tts', '/update-check', '/content']
 
 function isApiRequest(url) {
   return API_PREFIXES.some((p) => url.pathname.startsWith(p)) || url.pathname.endsWith('/feed.xml')

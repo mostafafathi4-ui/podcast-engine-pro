@@ -15,6 +15,8 @@ async function main() {
     for (const width of [1280, 360]) for (const colorScheme of ['light', 'dark']) {
       const page = await browser.newPage({ viewport: { width, height: 820 }, colorScheme, locale: 'fa-IR', reducedMotion: 'reduce', serviceWorkers: 'block' })
       page.setDefaultTimeout(12000)
+      // Provider discovery may run for 15s. Allow it to settle on networkidle reloads.
+      page.setDefaultNavigationTimeout(30000)
       page.on('pageerror', err => errors.push(err.message))
       await page.route('**/*', r => new URL(r.request().url()).origin === base ? r.continue() : r.abort())
       await page.routeWebSocket(/.*/, ws => ws.close())
@@ -43,6 +45,7 @@ async function main() {
             return {
               rtl: root.lang === 'fa' && getComputedStyle(document.querySelector('main')).direction === 'rtl',
               overflow: root.scrollWidth - root.clientWidth,
+              external: [...document.links].filter(a => ['http:', 'https:'].includes(a.protocol) && a.origin !== location.origin).length,
               outside: [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().left < -1 && e.getBoundingClientRect().width > 0).slice(0, 8).map(e => e.tagName + '.' + e.className),
               headings: document.querySelectorAll('h1').length,
               violations: violations.map(v => [v.id, v.nodes.map(n => n.target.join(' ')), v.nodes[0].failureSummary]),
@@ -51,6 +54,7 @@ async function main() {
           })
           const id = `${width}/${route}/${colorScheme}`
           scans.push({ id, ...data })
+          check(id + ' local navigation', !data.external)
           check(id, data.rtl && !data.overflow && !data.violations.length && data.headings === 1 && (await page.title()).startsWith(brand))
       }
       await scan('compose')
@@ -90,6 +94,26 @@ async function main() {
       await page.locator('.save-note').filter({ hasText: 'ذخیره شد' }).waitFor()
       await page.reload({ waitUntil: 'networkidle' })
       check('persist latest write', await page.locator('#s-player-speed .sel').innerText() === '1.5x' && await page.evaluate(() => localStorage.getItem('vozonda_player_speed')) === '1.5')
+      const opposite = colorScheme === 'light' ? 'dark' : 'light'
+      const scheme = () => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)
+      await page.selectOption('#appearance', opposite)
+      check('override system theme', await scheme() === opposite)
+      await page.reload({waitUntil:'networkidle'})
+      check('saved appearance and logo', await scheme() === opposite && await page.inputValue('#appearance') === opposite &&
+        await page.locator('.brand-mark').getAttribute('src') === `/sazito-mark${opposite === 'dark' ? '-dark' : ''}.svg`)
+      await page.selectOption('#appearance', 'system')
+      check('restore system theme', await scheme() === colorScheme)
+      await page.getByRole('button',{name:'نوستر (اختیاری)'}).click()
+      const dialog = page.getByRole('dialog',{name:'اتصال اختیاری به نوستر'})
+      for (const name of ['افزونه','امبر','npub']) {
+        const tab = dialog.getByRole('tab',{name,exact:true})
+        await tab.click()
+        check('optional Nostr '+name, await tab.getAttribute('aria-selected') === 'true' && await dialog.evaluate(el => el.scrollWidth <= el.clientWidth))
+      }
+      await dialog.getByRole('button',{name:'بستن'}).click()
+      await page.getByRole('button',{name:'سابقه',exact:true}).click()
+      await page.locator('.library-screen:not(.loading-screen)').waitFor()
+      check('history without Nostr', page.url().endsWith('#library'))
       if (width === 1280 && colorScheme === 'light') {
         let reads = 0, writes = 0
         await page.route('**/settings/tts.engine', r => { writes++; return r.abort() })
@@ -102,7 +126,9 @@ async function main() {
             { id: 'speechify', label: 'Speechify', installed: true, location: 'cloud' }
           ], active: ['piper', 'speechify'] } })
         })
-        await page.reload()
+        // Install the fixture before entering settings, avoiding two competing
+        // provider requests from a hash change immediately followed by reload.
+        await page.locator('.foot-nav').getByText('تنظیمات', {exact:true}).click()
         const voice = page.locator('#sec-voice')
         const retry = voice.getByRole('button', { name: 'تلاش دوباره برای دریافت صداها' })
         await retry.waitFor()

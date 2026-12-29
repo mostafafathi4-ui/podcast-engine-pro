@@ -26,6 +26,12 @@ Thanks for your interest! Vozonda is self-hosted, privacy-first, and built for p
    ```
 
 3. **Verify before committing**
+
+   Both CI and `scripts/verify.sh` require `redis-server` and `redis-cli` on PATH
+   (`redis-server redis-tools` on Ubuntu). Run `python3 scripts/test_redis.py`
+   to check Redis separately. It starts a temporary instance, checks a Persian
+   text round trip, conditional writes and expiry, and stops it. The application
+   itself does not require a Redis service.
    ```bash
    ./scripts/verify.sh --full
    ```

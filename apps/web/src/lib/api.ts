@@ -30,7 +30,7 @@ export interface StageStatus {
   meta?: {
     lint?: unknown
     audio?: AudioFacts
-    tuning?: { speed?: number; emotion?: string; gap_ms?: number; music_bed?: boolean }
+    tuning?: MasterTuning
     voices?: string[]
     voice_map?: Record<string, string>
     source_lang?: string
@@ -101,7 +101,7 @@ export interface Job {
   factuality_score?: number | null
 }
 
-const API_BASE = import.meta.env.VITE_API_BASE ?? ''
+export const API_BASE = import.meta.env.VITE_API_BASE ?? ''
 
 async function get<T>(path: string, timeoutMs = 4000): Promise<T> {
   const ctrl = new AbortController()
@@ -135,9 +135,15 @@ export interface ProviderStatus {
 }
 
 let discovery: Promise<ProviderStatus> | undefined
-export function fetchProviders(): Promise<ProviderStatus> {
+export function fetchProviders(refresh = false): Promise<ProviderStatus> {
   // Discovery includes a writer probe and OS certificate setup on a cold Windows start.
-  return discovery ??= get<ProviderStatus>('/providers', 15000).finally(() => { discovery = undefined })
+  if (refresh || !discovery) {
+    const request = get<ProviderStatus>('/providers', 15000).finally(() => {
+      if (discovery === request) discovery = undefined
+    })
+    discovery = request
+  }
+  return discovery
 }
 
 export interface LlmProbeResult {
@@ -185,11 +191,129 @@ export async function probeLlm(params?: {
 
 /** Model ids a cloud writer offers right now (asked live, never a built-in list). */
 export async function fetchLlmModels(engine: 'opencode' | 'kimi_nim'): Promise<string[]> {
-  const res = await get<{ models: string[] }>(`/llm/models?engine=${engine}`, 35000)
+  const scope = engine === 'opencode' ? '&all_providers=true' : ''
+  const res = await get<{ models: string[] }>(`/llm/models?engine=${engine}${scope}`, 35000)
   return res.models ?? []
 }
 
+// ---------------------------------------------------------------------------
+// Managed provider panel (named LLM writers and cloud TTS keys). Keys travel
+// in request bodies, never in URLs, and come back masked by the server.
+// ---------------------------------------------------------------------------
+
+export interface ManagedModel {
+  id: string
+  name: string
+}
+
+export type ProfileKind = 'llm' | 'tts'
+export interface ManagedProfile {
+  id: string
+  name: string
+  base: string
+  key: string
+  has_key: boolean
+  models: ManagedModel[]
+  voice: string
+  selected: string
+}
+
+export interface ProfileDraft {
+  name: string
+  base: string
+  key: string
+  models: ManagedModel[]
+  voice: string
+  clear_key: boolean
+}
+
+export interface ManagedProbeResult {
+  status: 'ok' | 'error'
+  models?: ManagedModel[]
+  error?: string
+}
+
+async function sendJson<T>(url: string, method: string, body?: unknown, timeoutMs = 20000): Promise<T> {
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs)
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: ctrl.signal,
+    })
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`
+      try {
+        const b = (await res.json()) as { detail?: unknown }
+        if (b?.detail) detail = String(b.detail)
+      } catch { void detail }
+      throw new Error(detail)
+    }
+    if (res.status === 204) return undefined as T
+    return (await res.json()) as T
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+export async function fetchProfiles(kind: ProfileKind): Promise<ManagedProfile[]> {
+  const res = await get<{ profiles: ManagedProfile[] }>(`/managed/${kind}`, 15000)
+  return res.profiles
+}
+
+export function saveProfile(kind: ProfileKind, id: string, draft: ProfileDraft): Promise<ManagedProfile> {
+  const url = `${API_BASE}/managed/${kind}` + (id ? `/${encodeURIComponent(id)}` : '')
+  return sendJson<ManagedProfile>(url, id ? 'PUT' : 'POST', draft)
+}
+
+export function deleteProfile(kind: ProfileKind, id: string): Promise<void> {
+  return sendJson<void>(`${API_BASE}/managed/${kind}/${encodeURIComponent(id)}`, 'DELETE')
+}
+
+export function selectProfile(kind: ProfileKind, id: string, model: string, backup = false): Promise<void> {
+  return sendJson<void>(`${API_BASE}/managed/${kind}/${encodeURIComponent(id)}/select${backup ? '?backup=true' : ''}`, 'POST', { id: model })
+}
+
+export async function probeLlmProfile(id: string): Promise<ManagedProbeResult> {
+  return sendJson<ManagedProbeResult>(`${API_BASE}/managed/llm/${encodeURIComponent(id)}/probe`, 'POST', {})
+}
+
+export function trialWriter(profile: string, id: string) {
+  return sendJson<{ status: 'ok' | 'error' | 'unknown'; error?: string }>(
+    `${API_BASE}/managed/llm/${encodeURIComponent(profile)}/trial`, 'POST', { id }, 40000)
+}
+
+export type Builtins = Record<string, {
+  has_key: boolean; model: string; voice: string; server_model: string; server_voice: string; disabled: boolean
+}>
+export function fetchTtsKeys(): Promise<Builtins> {
+  return get<Builtins>('/managed/builtin', 15000)
+}
+
+export function setTtsKey(engine: string, key: string, model: string, voice: string,
+  action: 'save' | 'disable' | 'enable' | 'clear' | 'remove'): Promise<Builtins[string]> {
+  return sendJson<Builtins[string]>(`${API_BASE}/managed/builtin/${encodeURIComponent(engine)}`, 'PUT', { key, model, voice, action })
+}
+
+export async function deleteTtsKey(engine: string): Promise<void> {
+  await sendJson<void>(`${API_BASE}/managed/builtin/${encodeURIComponent(engine)}`, 'DELETE')
+}
+
+export interface MasterTuning {
+  speed?: number; emotion?: string; gap_ms?: number; music_bed?: boolean; music_status?: string
+  cues?: {title:string; from:number; until:number; role:string}[]; skipped?: string[]
+}
+export interface Cue {
+  track: string; start: number; end: number; gain: number; length: number; fade: number; at?: number | null
+}
+export interface MusicPlan {
+  mode: 'legacy'|'auto'|'off'|'custom'; theme: string; duck: number; cues: Record<string, Cue>
+}
 export interface VoiceProfile {
+  verbatim?: boolean
+  studio?: MusicPlan
   'a.timbre'?: string
   'b.timbre'?: string
   'c.timbre'?: string
@@ -206,10 +330,12 @@ export interface VoiceProfile {
   emotion?: string
   speed?: number
   gap_ms?: number
-  [key: string]: string | number | undefined
+  [key: string]: string | number | boolean | MusicPlan | undefined
 }
 
 export interface JobOptions {
+  verbatim?: boolean
+  studio?: MusicPlan
   style?: string
   format?: 'dialog' | 'narration'
   tone?: string
@@ -463,7 +589,8 @@ export interface Meta {
 }
 
 export async function fetchMeta(): Promise<Meta> {
-  return get<Meta>('/meta')
+  // Speaker tables can require the same cold provider discovery as /providers.
+  return get<Meta>('/meta', 15000)
 }
 
 export async function getSettings(): Promise<{

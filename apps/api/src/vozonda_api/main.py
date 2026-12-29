@@ -304,6 +304,8 @@ class JobIn(BaseModel):
         default=None,
         description="Raw text content to convert (used when url is not provided)",
     )
+    verbatim: bool = Field(False, description="Read plain text as supplied, without a script writer")
+    studio: dict | None = Field(None, description='Episode music override')
     style: str = Field(
         default="balanced",
         description="Narrative style: balanced, analytical, entertaining, concise, story",
@@ -744,16 +746,19 @@ async def put_llm_engine(body: dict) -> dict:
 
 
 @app.get("/llm/models")
-async def list_llm_models(engine: str) -> dict:
+async def list_llm_models(engine: str, all_providers: bool = False) -> dict:
     """Model ids an engine offers right now, for the settings pickers.
 
     Asked live (opencode CLI, NIM /models) so a new or retired model shows up
-    without a code change.
+    without a code change. OpenCode defaults to its own namespace unless
+    the caller requests all providers visible to the local CLI.
     """
     from .providers import NIM_BASE, nim_api_key, opencode_bin
 
     models: list[str] = []
     if engine == "opencode":
+        from .settings_store import _is_model_id
+
         exe = opencode_bin()
         if exe:
             proc = await asyncio.create_subprocess_exec(
@@ -762,9 +767,12 @@ async def list_llm_models(engine: str) -> dict:
                 out, _ = await asyncio.wait_for(proc.communicate(), timeout=30)
             except TimeoutError:
                 proc.kill()
+                await proc.wait()
                 out = b""
-            models = sorted({ln.strip() for ln in out.decode(errors="ignore").splitlines()
-                             if ln.strip().startswith("opencode/")})
+            if proc.returncode == 0:
+                ids = (line.strip() for line in out.decode(errors="replace").splitlines())
+                models = sorted({mid for mid in ids if _is_model_id(mid)
+                                 and (all_providers or mid.startswith("opencode/"))})
     elif engine == "kimi_nim":
         key = nim_api_key()
         if key:
@@ -776,12 +784,13 @@ async def list_llm_models(engine: str) -> dict:
                 models = []
     elif engine in ("local", "custom"):
         from .providers import _engine_chain
+        from .providers.script import catalog_request
 
         writer = _engine_chain(engine)[0]
-        headers = {"Authorization": f"Bearer {writer['key']}"} if writer.get("key") else {}
+        url, headers = catalog_request(writer['base'], writer.get('key') or '')
         try:
             async with httpx.AsyncClient(timeout=15) as c:
-                r = await c.get(f"{writer['base'].rstrip('/')}/models", headers=headers)
+                r = await c.get(url, headers=headers)
             r.raise_for_status()
             models = sorted(m["id"] for m in r.json().get("data", []) if m.get("id"))
         except Exception:
@@ -855,11 +864,13 @@ async def _probe_llm(
         }
 
     if target_engine in ("local", "custom"):
-        from .providers import LLM_BASE, LLM_MODEL, custom_api_key, is_local_provider
+        from .providers import LLM_BASE, LLM_MODEL, custom_api_key, is_local_provider, managed_writer
 
         if target_engine == "local":
             base = LLM_BASE
             expected_model = LLM_MODEL
+        elif profile := managed_writer():
+            base, expected_model, api_key = profile['base'], profile['model'], profile['key']
         else:
             base = custom_base or get_setting("llm.custom_base") or LLM_BASE
             expected_model = custom_model or get_setting("llm.custom_model") or LLM_MODEL
@@ -875,22 +886,21 @@ async def _probe_llm(
         # reports what the endpoint lists at /v1/models and makes no
         # hardware, quantization or speed claims: this is the user's setup,
         # not the operator's machine.
-        models_url = f"{base.rstrip('/')}/models" if not base.endswith("/models") else base
+        from .providers.script import catalog_request
+        models_url, headers = catalog_request(base, api_key or '')
         try:
-            headers = {}
-            if api_key:
-                headers["Authorization"] = f"Bearer {api_key}"
             async with httpx.AsyncClient(timeout=3.0) as c:
                 r = await c.get(models_url, headers=headers)
                 if r.status_code == 200:
                     data = r.json()
-                    models_list = data.get("data", [])
+                    models_list = [m for m in data.get('data', []) if isinstance(m, dict)
+                                   and isinstance(m.get('id'), str) and (not api_key or api_key not in m['id'])]
                     active_model = None
                     for m in models_list:
                         if m.get("id") == expected_model or not active_model:
                             active_model = m
                     model_id = active_model.get("id") if active_model else expected_model
-                    model_ids = [m.get("id") for m in models_list if m.get("id")]
+                    model_ids = [m['id'] for m in models_list if m['id']]
                     found = expected_model in model_ids
                     if target_engine == "custom" and not found:
                         return {
@@ -938,7 +948,7 @@ async def _probe_llm(
                 "location": location,
                 "badge": f"{location.title()} model · Offline",
                 "label": endpoint_label,
-                "error": str(exc),
+                "error": type(exc).__name__,
                 "base": base,
                 "summary": f"Your endpoint at {base} is unreachable. Is it running?",
                 "best_for": best_for,
@@ -984,12 +994,8 @@ async def _probe_llm(
             "label": "OpenCode",
             "model_id": ", ".join(models),
             "provider": "OpenCode via the local opencode CLI (cloud)",
-            "summary": "Models offered by OpenCode, through your opencode CLI, tried in the listed order. "
-                       "In the 2026-09-28 script bench big-pickle and mimo-v2.6-flash-free were the free "
-                       "models that wrote full scripts in German and English.",
-            "best_for": "A free cloud writer from public sources. The source text is sent to OpenCode and the "
-                        "model providers; most free models may use it to improve their models and are offered "
-                        "for a limited time. A script takes minutes.",
+            "summary": "Models selected through your local OpenCode CLI are tried in the listed order.",
+            "best_for": "The selected providers receive the source text. Charges and data policies vary by provider.",
             "note": ("Missing " + " and ".join(missing) + ".") if missing else "opencode CLI and models set.",
         }
     elif target_engine == "claude":
@@ -1096,6 +1102,25 @@ async def create_job(
     # image) and keeps a copy in job_sources for variants and citations
     tray: list[dict] | None = None
     local_only = False
+    profile = _clean_voice(body.voice)
+    if body.studio is not None:
+        from .studio import validate_plan
+
+        try:
+            profile['studio'] = validate_plan(body.studio)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+    elif saved_studio := get_setting('music.studio'):
+        profile['studio'] = json.loads(saved_studio)
+    if body.verbatim:
+        if (body.sources is not None or body.url or body.digest or body.digest_sources or body.combine
+                or body.research_mode or body.review_script or body.focus or body.length
+                or body.target_minutes is not None or body.language != 'auto'):
+            raise HTTPException(422, 'خوانش مستقیم فقط با متن خام و زبان خودکار کار می‌کند. منبع، مدت و تنظیمات نگارش را بردارید.')
+        if not body.text or not body.text.strip() or len(body.text) > 100_000 or '\x00' in body.text:
+            raise HTTPException(422, 'برای خوانش مستقیم، متن غیرخالی تا ۱۰۰٬۰۰۰ نویسه و بدون نویسهٔ تهی وارد کنید.')
+        body.hosts, body.format = 1, 'narration'
+        profile.update(verbatim=True, count=1)
     if body.sources is not None:
         from .sources import TrayError, resolve_for_job
 
@@ -1172,7 +1197,7 @@ async def create_job(
         try:
             job = store.create(
                 job_id, source, body.style, body.format, body.tone, body.language,
-                hosts=int(body.hosts), explicit=bool(body.explicit), voice=_clean_voice(body.voice) or None,
+                hosts=int(body.hosts), explicit=bool(body.explicit), voice=profile or None,
                 digest=digest_sources is not None, digest_sources=digest_sources,
                 combine=bool(digest_sources and body.combine), research_mode=bool(body.research_mode),
                 user_id=user_id, access_token_id=token_info["token_id"] if token_info else None,
@@ -1253,6 +1278,8 @@ async def create_job(
         return enqueue(job_id, digest_url, clean_sources)
 
     # Single-source path (url only or text only)
+    if body.verbatim and body.text:
+        return enqueue(f'pasted-{uuid.uuid4().hex[:12]}', body.text)
     source: str | None = None
     if body.text and body.text.strip():
         txt = body.text.strip()
@@ -2001,13 +2028,17 @@ def settings() -> dict:
 
 @app.put("/settings/{key}", dependencies=[Depends(require_write_auth)])
 async def put_setting(key: str, body: dict) -> dict:
+    from .settings_store import SECRET_SETTINGS
+
+    if key in ('llm.profile_id', 'tts.profile_id', 'llm.backup_profile_id', 'llm.backup_model'):
+        raise HTTPException(422, 'Use the profile selector')
     try:
         set_setting(key, str(body.get("value", "")))
     except KeyError as exc:
         raise HTTPException(404, "unknown setting key") from exc
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    return {"key": key, "value": get_setting(key)}
+    return {"key": key, "value": public_settings().get(key) if key in SECRET_SETTINGS else get_setting(key)}
 
 
 # ---------------------------------------------------------------------------
@@ -2135,12 +2166,14 @@ def _show_index_for(show_name: str | None) -> str | None:
     name = (show_name or "").strip().casefold()
     if not name:
         return None
+    from .settings_store import show_numbers
+
     settings_now = all_settings()
-    i = 1
-    while settings_now.get(f"show.{i}.name"):
+    # gaps included, like every other show lookup: a deleted show 1 must not
+    # stop a later show from linking its jobs (its Nostr opt-in would be lost)
+    for i in show_numbers():
         if str(settings_now[f"show.{i}.name"]).strip().casefold() == name:
             return str(i)
-        i += 1
     return None
 
 
@@ -3779,6 +3812,53 @@ async def purge_storage(request: Request) -> dict:
     return purge_old_media(days=days)
 
 
+@app.get('/music/library', dependencies=[Depends(require_write_auth)])
+def studio_catalog() -> dict:
+    from .music import find_music_assets
+    from .music_library import library
+    from .score import ROLES, THEMES
+
+    saved = get_setting('music.studio')
+    simple = get_setting('music.enabled') == '0' or any(find_music_assets(MEDIA_DIR)) or any(
+        get_setting(k) is not None for k in ('music.intro', 'music.outro', 'music.style', 'music.duck_db')
+    )
+    return {'tracks': list(library().values()), 'roles': ROLES, 'themes': {k: v[0] for k, v in THEMES.items()},
+            'plan': json.loads(saved) if saved else {'mode': 'legacy' if simple else 'auto'}}
+
+
+@app.post('/music/upload', dependencies=[Depends(require_write_auth)])
+async def studio_upload(request: Request, title: str = '') -> dict:
+    from .music_library import MAX_BYTES, ingest
+
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > MAX_BYTES:
+            raise HTTPException(413, 'فایل موسیقی بزرگ است. فایل تا ۳۲ مگابایت انتخاب کنید.')
+        data.extend(chunk)
+    try:
+        return await asyncio.to_thread(ingest, bytes(data), title)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(500, 'ذخیرهٔ موسیقی انجام نشد. فضای دیسک و دسترسی پوشهٔ داده را بررسی کنید.') from exc
+
+
+@app.get('/music/preview/{key}', dependencies=[Depends(require_write_auth)])
+def studio_preview(key: str, start: float = 0, end: float = 0) -> Response:
+    import io
+
+    import soundfile as sf  # type: ignore[import-untyped]
+
+    from .music_library import RATE, clip
+
+    try:
+        buf = io.BytesIO()
+        sf.write(buf, clip(key, start, end), RATE, format='WAV')
+        return Response(buf.getvalue(), media_type='audio/wav', headers={'Cache-Control': 'private, no-store'})
+    except (ValueError, OSError, RuntimeError, OverflowError) as exc:
+        raise HTTPException(422, 'پیش‌شنوی ممکن نیست. وجود قطعه و بازهٔ برش را بررسی کنید.') from exc
+
+
 @app.get("/music/status")
 async def music_status() -> dict:
     """Return status of intro and outro music tracks (custom vs procedural)."""
@@ -4186,6 +4266,10 @@ app.include_router(content_router)
 from .routers.speech import router as speech_router
 
 app.include_router(speech_router)
+
+from .routers.managed import router as managed_router
+
+app.include_router(managed_router, dependencies=[Depends(require_write_auth)])
 
 
 def serve(argv: list[str] | None = None) -> None:

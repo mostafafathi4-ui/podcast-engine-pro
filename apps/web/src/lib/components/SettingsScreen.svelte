@@ -1,8 +1,11 @@
 <script lang="ts">
+  import MusicStudio from './MusicStudio.svelte'
+  let simpleMusic = $state(false)
   import { onMount, tick } from 'svelte'
   import { writerLabel } from '../timbreHelp'
   import Icon from './Icon.svelte'
   import ProviderStrip from './ProviderStrip.svelte'
+  import ProviderDirectory, { templates, type Target } from './ProviderDirectory.svelte'
   import PluginsDrawer from './PluginsDrawer.svelte'
   import CustomStyleEditor from './CustomStyleEditor.svelte'
   import AddressCard from './AddressCard.svelte'
@@ -11,6 +14,7 @@
   import {
     getSettings,
     fetchProviders,
+    fetchProfiles, fetchTtsKeys, selectProfile, type ProfileKind, type ManagedProfile, type Builtins,
     getStorageStats,
     purgeStorage,
     saveSetting,
@@ -51,12 +55,16 @@
 
   let providers = $state<ProviderStatus>({ providers: [], active: [] })
   let discoveryFailed = $state(false)
-  async function discover() {
+  let discoveryVersion = 0
+  async function discover(force: boolean | MouseEvent = false) {
+    const version = ++discoveryVersion
     discoveryFailed = false
     try {
-      providers = await fetchProviders()
+      const result = await fetchProviders(force === true)
+      if (version !== discoveryVersion) return
+      providers = result
       discoveryFailed = !ttsOptions.length
-    } catch { discoveryFailed = true }
+    } catch { if (version === discoveryVersion) discoveryFailed = true }
   }
   onMount(() => { void discover() })
 
@@ -75,13 +83,25 @@
   let llmProbe = $state<LlmProbeResult | null>(null)
   // model ids the cloud writers offer right now (asked live; no built-in list)
   let llmModels = $state<Record<string, string[]>>({})
+  let loadingModels = $state<Record<string, boolean>>({})
+  let modelSearch = $state('')
+  const modelPageSize = 20
+  let modelLimit = $state(modelPageSize)
+  const matches = $derived.by(() => {
+    const query = modelSearch.trim().toLowerCase()
+    return (llmModels.opencode ?? []).filter(id => id.toLowerCase().includes(query))
+  })
 
-  async function loadLlmModels(engine: string) {
-    if ((engine !== 'opencode' && engine !== 'kimi_nim') || llmModels[engine]) return
+  async function loadLlmModels(engine: string, refresh = false) {
+    if (engine !== 'opencode' && engine !== 'kimi_nim') return
+    if (loadingModels[engine] || (!refresh && llmModels[engine])) return
+    loadingModels[engine] = true
     try {
-      llmModels = { ...llmModels, [engine]: await fetchLlmModels(engine) }
+      llmModels[engine] = await fetchLlmModels(engine)
     } catch {
-      llmModels = { ...llmModels, [engine]: [] }
+      llmModels[engine] = []
+    } finally {
+      loadingModels[engine] = false
     }
   }
 
@@ -90,6 +110,93 @@
     if (!list.includes(id)) set('llm.opencode_models', [...list, id].join(', '))
   }
   let pluginsOpen = $state(false)
+  let providerManagerOpen = $state(false)
+  let providerManagerTab = $state<ProfileKind>('llm')
+  let providerTarget = $state<Target>('all')
+  let directory = $state<Partial<Record<ProfileKind, ManagedProfile[] | null>>>({})
+  let builtin = $state<Builtins | null>()
+  const requests = { llm: 0, tts: 0 }
+  function loadDirectory(kind: ProfileKind) {
+    const version = ++requests[kind]
+    void fetchProfiles(kind).catch(() => null).then(list => {
+      if (requests[kind] === version) directory[kind] = list
+    })
+    if (kind === 'tts') void fetchTtsKeys().catch(() => null).then(list => {
+      if (requests.tts === version) builtin = list
+    })
+  }
+  onMount(() => { loadDirectory('llm'); loadDirectory('tts') })
+  let refreshing = false
+  let refreshAgain = false
+  async function refreshSpeech() {
+    // A discovery may still be probing while the user edits the next card.
+    if (refreshing) { refreshAgain = true; return }
+    refreshing = true
+    do {
+      refreshAgain = false
+      await discover(true)
+    } while (refreshAgain)
+    refreshing = false
+  }
+  function providerChanged(kind: ProfileKind, list: ManagedProfile[] | null, adapters: Builtins) {
+    ++requests[kind]
+    directory[kind] = list
+    if (kind === 'tts') {
+      builtin = list ? adapters : null
+      void refreshSpeech()
+    }
+    loadSettings()
+  }
+  function openProviderManager(tab: ProfileKind, target: Target) {
+    providerTarget = target
+    providerManagerTab = tab
+    providerManagerOpen = true
+  }
+  function chooseWriter(select: HTMLSelectElement) {
+    const value = select.value
+    if (value.startsWith('profile:') || value.startsWith('template:')) {
+      select.value = llmEngine
+      openProviderManager('llm', value.startsWith('profile:') ? {profile:value.slice(8)} : {template:value.slice(9)})
+      return
+    }
+    values['llm.profile_id'] = ''
+    set('llm.engine', value)
+  }
+  let backupBusy = $state(false)
+  let backupError = $state('')
+  const backupChoice = $derived(values['llm.backup_engine'] === 'custom' && values['llm.backup_profile_id']
+    ? `profile:${values['llm.backup_profile_id']}:${values['llm.backup_model']}` : values['llm.backup_engine'] || 'none')
+  async function chooseBackup(select: HTMLSelectElement) {
+    const value = select.value
+    select.value = backupChoice
+    backupError = ''
+    if (value.startsWith('template:')) {
+      openProviderManager('llm', {template:value.slice(9)})
+      return
+    }
+    if (value.startsWith('edit:')) {
+      openProviderManager('llm', {profile:value.slice(5)})
+      return
+    }
+    backupBusy = true
+    const key = 'llm.backup_engine'
+    try {
+      await writes.get(key)
+      if (value.startsWith('profile:')) {
+        const [,id,...parts] = value.split(':')
+        const model = parts.join(':')
+        if (!id || !model) throw new Error('گزینهٔ جایگزین معتبر نیست')
+        await selectProfile('llm', id, model, true)
+        Object.assign(values, {[key]:'custom', 'llm.backup_profile_id':id, 'llm.backup_model':model})
+        confirmed[key] = 'custom'
+      } else {
+        set(key, value)
+        await writes.get(key)
+      }
+    } catch {
+      backupError = 'انتخاب جایگزین تأیید نشد. اتصال و وجود مدل در فهرست سرویس را بررسی کنید.'
+    } finally { backupBusy = false }
+  }
   let musicStatus = $state<MusicStatus | null>(null)
   let musicImportUrl = $state('')
   let musicImportKind = $state<'intro' | 'outro'>('intro')
@@ -255,19 +362,35 @@
     return `script.style.${mode}`
   }
 
-  function scrollToSection(id: string) {
+  function scrollToSection(id: string, immediate = false) {
     activeSection = id
-    const el = document.getElementById(id)
+    const selector = id === 'sec-script' ? 's-llm-engine' : id === 'sec-voice' ? 's-engine' : ''
+    const el = document.getElementById(immediate && selector ? selector : id)
     if (el) {
       const nav = document.querySelector('.settings-nav') as HTMLElement | null
       const navHeight = nav ? nav.offsetHeight : 54
-      const top = el.getBoundingClientRect().top + window.scrollY - navHeight - 16
+      const top = el.getBoundingClientRect().top + window.scrollY - navHeight - (immediate ? 80 : 16)
       const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
-      window.scrollTo({ top: Math.max(0, top), behavior: reduce ? 'auto' : 'smooth' })
+      window.scrollTo({ top: Math.max(0, top), behavior: immediate || reduce ? 'instant' : 'smooth' })
     }
   }
 
   let nodeV4vLocked = $state(false)
+  $effect(() => {
+    if (!loaded || loadFailed) return
+    let frame = 0
+    function jump() {
+      cancelAnimationFrame(frame)
+      const id = location.hash === '#settings/writers' ? 'sec-script' : location.hash === '#settings/voices' ? 'sec-voice' : ''
+      if (id) frame = requestAnimationFrame(() => scrollToSection(id, true))
+    }
+    jump()
+    window.addEventListener('hashchange', jump)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('hashchange', jump)
+    }
+  })
   let loadFailed = $state(false)
   let pending = $state(0)
   const writes = new Map<string, Promise<void>>()
@@ -283,10 +406,13 @@
     return () => clearTimeout(savedTimer)
   })
 
+  let settingsVersion = 0
   function loadSettings() {
+    const version = ++settingsVersion
     loadFailed = false
     getSettings()
       .then((s) => {
+        if (version !== settingsVersion) return
         values = {
           ...s.settings,
           'voice.speed': s.settings['voice.speed'] ?? '1.0',
@@ -305,7 +431,7 @@
           'source.research_depth': s.settings['source.research_depth'] ?? 'direct',
           'source.max_sources': s.settings['source.max_sources'] ?? '10',
           'source.max_chars': s.settings['source.max_chars'] ?? 'auto',
-          'tts.engine': s.settings['tts.engine'] ?? 'qwen_tts',
+          'tts.engine': s.settings['tts.engine'] ?? meta?.runtime?.tts_engine ?? 'qwen_tts',
           'llm.engine': s.settings['llm.engine'] ?? 'local',
           'llm.api_key': s.settings['llm.api_key'] ?? '',
           'llm.nim_api_key': s.settings['llm.nim_api_key'] ?? '',
@@ -333,7 +459,7 @@
         llmCustomModel = values['llm.custom_model'] ?? ''
         void checkLlmStatus()
       })
-      .catch(() => { loadFailed = true })
+      .catch(() => { if (version === settingsVersion) loadFailed = true })
   }
 
   let savedFlash = $state(false)
@@ -416,6 +542,10 @@
     savedFlash = false
     const write = (writes.get(key) ?? Promise.resolve()).then(() => saveSetting(key, value)).then(() => {
       confirmed[key] = value
+      if (key === 'llm.backup_engine') {
+        values['llm.backup_profile_id'] = ''
+        values['llm.backup_model'] = ''
+      }
       refused.delete(key)
       rememberPlayer(key, value)
       if (writes.get(key) !== write) return
@@ -653,7 +783,8 @@
   const appSplit = $derived(Number(values['feed.app.split'] ?? 10))
 
   const llmEngine = $derived(values['llm.engine'] ?? 'local')
-  const showLlmConfig = $derived(llmEngine === 'claude' || llmEngine === 'custom')
+  const namedWriter = $derived(llmEngine === 'custom' && !!values['llm.profile_id'])
+  const showLlmConfig = $derived(llmEngine === 'claude' || (llmEngine === 'custom' && !namedWriter))
 
   const ttsOptions = $derived.by(() => {
     const list = providers?.providers ?? []
@@ -787,7 +918,7 @@
 
 <div class="settings-screen">
   <div class="settings-head">
-    <button class="back mono" onclick={onback} aria-label="بازگشت به ساخت">
+    <button class="back mono" disabled={pending > 0} onclick={onback} aria-label="بازگشت به ساخت">
       <Icon name="back" size={13} /> بازگشت
     </button>
     <p class="mono save-note" class:ok={savedFlash} class:err={!!saveError} role="status" aria-live="polite">
@@ -798,8 +929,9 @@
   {#if loadFailed}
     <p role="alert">دریافت تنظیمات ممکن نشد. اتصال به سرور را بررسی کنید.</p>
     <button type="button" class="link mono" onclick={loadSettings}>تلاش دوباره</button>
-  {:else if !loaded}
-    <p class="mono note">در حال بارگیری…</p>
+  {/if}
+  {#if !loaded}
+    {#if !loadFailed}<p class="mono note">در حال بارگیری…</p>{/if}
   {:else}
     <!-- Top Anchor Navigation Bar -->
     <nav class="settings-nav mono" aria-label="بخش‌های تنظیمات">
@@ -852,6 +984,10 @@
         <Icon name="storage" size={16} /> سیستم
       </button>
     </nav>
+    <div class="provider-links mono">
+      <a href="#settings/writers" onclick={() => { if (location.hash === '#settings/writers') scrollToSection('sec-script', true) }}><Icon name="brain" size={18} /> نویسندگان هوش مصنوعی</a>
+      <a href="#settings/voices" onclick={() => { if (location.hash === '#settings/voices') scrollToSection('sec-voice', true) }}><Icon name="voices" size={18} /> سرویس‌های صوتی ابری</a>
+    </div>
     <!-- SECTION 1: SOURCES (how articles are gathered and watched) -->
     <div id="sec-sources" class="settings-group">
       <div class="group-title mono">
@@ -883,7 +1019,8 @@
           {#if (values['source.research_depth'] ?? 'direct') === 'direct'}
             <div class="detail-badge"><span class="badge-tag">تک‌مرحله‌ای</span> · سریع‌ترین</div>
             <p class="detail-body">
-              فقط متن مقالهٔ اصلی خوانده می‌شود.
+              فقط مقالهٔ اصلی بررسی می‌شود. نویسندهٔ هوش مصنوعی همچنان متن پادکست را می‌نویسد.
+              برای تبدیل متن خودتان به صدا بدون بازنویسی، در صفحهٔ ساخت «خوانش عین متن» را انتخاب کنید.
             </p>
           {:else if values['source.research_depth'] === 'deep-page'}
             <div class="detail-badge"><span class="badge-tag">بررسی چندسطحی</span> · صفحات داخلی</div>
@@ -1006,37 +1143,61 @@
         </div>
         <div class="opt">
           <label class="lab mono" for="s-llm-engine">انتخاب نویسنده</label>
-          <p class="help">برای انتخاب موتور صدا به بخش «گویندگی» بروید.</p>
+          <p class="help">برای نویسندگان ذخیره‌شده، پس از تعیین مدل «انتخاب» را بزنید. انتخاب الگو فقط فرم افزودن را باز می‌کند.</p>
           <select
             id="s-llm-engine"
             class="mono"
             value={values['llm.engine'] ?? 'local'}
-            onchange={(e) => set('llm.engine', e.currentTarget.value)}
+            onchange={(e) => chooseWriter(e.currentTarget)}
           >
-            <optgroup label="local · runs on this machine">
+            {#if directory.llm?.length}
+              <optgroup label="نویسندگان ذخیره‌شده · انتخاب مدل">
+                {#each directory.llm as p (p.id)}
+                  <option value={'profile:' + p.id}>{p.name} · {p.models.length} مدل</option>
+                {/each}
+              </optgroup>
+            {/if}
+            <optgroup label="افزودن با کلید خودتان">
+              {#each templates as [label]}<option value={'template:' + label}>{label}</option>{/each}
+            </optgroup>
+            <optgroup label="محلی · روی همین دستگاه">
               <option value="local">مدل محلی (VOZONDA_LLM_BASE)</option>
             </optgroup>
-            <optgroup label="cloud · source text leaves this machine">
+            <optgroup label="ابری · ارسال متن به سرویس">
               <option value="kimi_nim">مدل انویدیا NIM</option>
               <option value="opencode">مدل‌های OpenCode از خط فرمان</option>
               <option value="claude">کلود (رابط آنتروپیک)</option>
-              <option value="custom">سرویس سازگار با OpenAI</option>
+              <option value="custom">{namedWriter ? values['llm.profile_label'] : 'سرویس سازگار با OpenAI'}</option>
             </optgroup>
             <option value="none">بدون مدل زبانی</option>
           </select>
           {#if llmEngine === 'kimi_nim' || llmEngine === 'opencode' || llmEngine === 'claude' || llmEngine === 'custom'}
             <p class="help" role="note">در حالت ابری، متن منابع هر قسمت برای سرویس انتخابی ارسال می‌شود.</p>
           {/if}
+          <ProviderDirectory kind="llm" profiles={directory.llm} active={namedWriter ? values['llm.profile_id'] : ''}
+            open={target => openProviderManager('llm', target)} retry={() => loadDirectory('llm')} />
         </div>
         <div class="opt">
           <label class="lab mono" for="s-llm-backup">نویسندهٔ جایگزین</label>
           <select
             id="s-llm-backup"
             class="mono"
-            value={values['llm.backup_engine'] || 'none'}
-            onchange={(e) => set('llm.backup_engine', e.currentTarget.value)}
+            value={backupChoice} disabled={backupBusy}
+            onchange={(e) => void chooseBackup(e.currentTarget)}
           >
             <option value="none">هیچ‌کدام</option>
+            {#each directory.llm ?? [] as p (p.id)}
+              <optgroup label={p.name}>
+                {#each p.models as m}
+                  <option value={'profile:' + p.id + ':' + m.id} disabled={p.id === values['llm.profile_id'] && m.id === p.selected}>{p.name} · {m.id}</option>
+                {:else}
+                  <option value={'edit:' + p.id}>{p.name} · افزودن مدل</option>
+                {/each}
+              </optgroup>
+            {/each}
+            <optgroup label="افزودن سرویس برای جایگزین">
+              {#each templates as [label]}<option value={'template:' + label}>{label}</option>{/each}
+            </optgroup>
             <optgroup label="local · runs on this machine">
               <option value="local">مدل محلی</option>
             </optgroup>
@@ -1047,7 +1208,8 @@
               <option value="custom">سرویس سازگار با OpenAI</option>
             </optgroup>
           </select>
-          <p class="help">اگر نویسندهٔ اصلی شکست بخورد، جایگزین به کار می‌رود. انتخاب سرویس ابری به معنی ارسال متن به آن است.</p>
+          {#if backupError}<p role="alert">{backupError}</p>{/if}
+          <p class="help">اگر نویسندهٔ اصلی شکست بخورد، جایگزین به کار می‌رود. انتخاب سرویس ابری به معنی ارسال متن به آن است. برای سرویس تازه، ابتدا آن را ذخیره کنید و سپس مدل را همین‌جا برگزینید.</p>
         </div>
         {#if showLlmConfig}
           <div class="opt">
@@ -1113,24 +1275,34 @@
             <input
               id="s-llm-opencode-models"
               class="mono text-in"
+              dir="ltr"
               type="text"
               placeholder="opencode/model-a, opencode/model-b"
               value={values['llm.opencode_models'] ?? ''}
               onchange={(e) => set('llm.opencode_models', e.currentTarget.value)}
             />
-            <p class="help">مدل‌ها به‌ترتیب فهرست امتحان می‌شوند.</p>
-            {#if (llmModels['opencode'] ?? []).length}
-              <div class="model-chips">
-                {#each llmModels['opencode'] as m (m)}
-                  <button type="button" class="mono model-chip" onclick={() => addOpencodeModel(m)}>+ {m.replace(/^opencode\//, '')}</button>
+            <p class="help">مدل‌ها به‌ترتیب فهرست امتحان می‌شوند. نمایش مدل به معنی موفقیت تولید نیست. استفاده از بعضی مدل‌ها هزینه دارد.</p>
+            <button class="link" type="button" disabled={loadingModels.opencode} onclick={() => loadLlmModels('opencode', true)}>دریافت دوبارهٔ فهرست مدل‌ها</button>
+            {#if loadingModels.opencode}
+              <p class="help" role="status">در حال دریافت مدل‌ها…</p>
+            {:else if llmModels.opencode?.length}
+              <label class="lab" for="s-opencode-search">جست‌وجوی سرویس یا مدل</label>
+              <input id="s-opencode-search" class="mono text-in" type="search" dir="ltr" bind:value={modelSearch} oninput={() => modelLimit = modelPageSize} />
+              <p class="help" role="status">{matches.length ? `${Math.min(matches.length, modelLimit)} از ${matches.length} مدل` : 'مدلی پیدا نشد.'}</p>
+              <div class="model-chips" dir="ltr">
+                {#each matches.slice(0, modelLimit) as m (m)}
+                  <button type="button" class="mono model-chip" onclick={() => addOpencodeModel(m)}>+ {m}</button>
                 {/each}
               </div>
-            {:else}
-              <p class="help">فهرست خالی است؛ نصب ابزار خط فرمان را بررسی کنید.</p>
+              {#if matches.length > modelLimit}
+                <button type="button" class="link" onclick={() => modelLimit += modelPageSize}>نمایش مدل‌های بیشتر</button>
+              {/if}
+            {:else if llmModels.opencode}
+              <p class="help" role="status">فهرستی دریافت نشد. نصب و تنظیمات ابزار خط فرمان OpenCode را روی سرور بررسی کنید.</p>
             {/if}
           </div>
         {/if}
-        {#if llmEngine === 'custom'}
+        {#if llmEngine === 'custom' && !namedWriter}
           <div class="opt">
             <label class="lab mono" for="s-llm-custom-base">نشانی پایهٔ دلخواه</label>
             <input
@@ -1171,9 +1343,9 @@
             <p class="detail-body">{llmProbe?.summary ?? 'A chat model on the NVIDIA NIM API.'}</p>
             <p class="detail-body note">{llmProbe?.note ?? 'Add an NVIDIA NIM key and a model below.'}</p>
           {:else if llmEngine === 'opencode'}
-            <div class="detail-badge"><span class="badge-tag">ابری</span> · {llmProbe?.badge ?? 'OpenCode'}</div>
-            <p class="detail-body">{llmProbe?.summary ?? 'Models offered by OpenCode, through your opencode CLI.'}</p>
-            <p class="detail-body note">{llmProbe?.note ?? 'Install the opencode CLI and pick models below.'}</p>
+            <div class="detail-badge"><span class="badge-tag">ابری</span> · OpenCode</div>
+            <p class="detail-body">ابزار خط فرمان OpenCode متن منابع را برای سرویس‌های انتخابی می‌فرستد.</p>
+            <p class="detail-body note">{llmStatus === 'ok' ? 'ابزار و فهرست مدل‌ها تنظیم شده‌اند.' : llmStatus === 'checking' ? 'در حال بررسی تنظیمات…' : 'نصب ابزار و انتخاب مدل را بررسی کنید.'}</p>
           {:else if llmEngine === 'claude'}
             <div class="detail-badge"><span class="badge-tag">رابط آنتروپیک</span> · کلود</div>
             <p class="detail-body">
@@ -1488,7 +1660,8 @@
           <button class="link mono" onclick={() => resetSection(['tts.engine'])}>بازنشانی</button>
         </div>
         <div class="opt">
-          <label class="lab mono" for="s-engine">موتور تبدیل متن به گفتار</label>
+          <label class="lab mono" for="s-engine">موتور صدا برای ساخت قسمت</label>
+          <p class="help">موتور را اینجا انتخاب کنید، سپس در صفحهٔ ساخت، بخش «صداها»، گوینده‌ها را انتخاب کنید. موتور «متن و کتاب» جداگانه تنظیم می‌شود.</p>
           <select
             id="s-engine"
             disabled={!ttsOptions.length}
@@ -1508,7 +1681,7 @@
                       disabled={!eng.installed}
                       title={!eng.installed ? (eng.ui_fix_hint ?? eng.fix) : (eng.commercial_use === false ? `${eng.license ?? ''} · غیرتجاری` : (eng.license ?? ''))}
                     >
-                      {engineName(eng.label)}{eng.ui_badge ? ` · ${badgeText(eng.ui_badge)}` : ''}{eng.commercial_use === false ? ' · غیرتجاری' : ''}{!eng.installed ? ' · نصب نشده' : ''}
+                      {engineName(eng.label)}{eng.ui_badge ? ` · ${badgeText(eng.ui_badge)}` : ''}{eng.commercial_use === false ? ' · غیرتجاری' : ''}{!eng.installed ? (grp.location === 'cloud' ? ' · نیاز به تنظیم' : ' · نصب نشده') : ''}
                     </option>
                   {/each}
                 </optgroup>
@@ -1531,6 +1704,13 @@
           {#if selectedEngine && selectedEngine.commercial_use === false}
             <p class="help" role="note">{selectedEngine.license} · غیرتجاری</p>
           {/if}
+          {#if values['tts.engine'] === 'speech_http'}<p>{values['tts.profile_label']}</p>{/if}
+          {#if ttsOptions.some(e => e.location === 'cloud') && !ttsOptions.some(e => e.location === 'cloud' && e.installed)}
+            <p class="help" role="note">هیچ موتور ابری آماده نیست. اگر نسخهٔ آفلاین را باز کرده‌اید، برای استفاده از کلیدها و سابقهٔ شخصی، نسخهٔ شخصی را اجرا کنید.</p>
+          {/if}
+          <ProviderDirectory kind="tts" profiles={directory.tts} {builtin} engines={ttsOptions} selected={selectedEngineId}
+            active={selectedEngineId === 'speech_http' ? values['tts.profile_id'] : ''}
+            open={target => openProviderManager('tts', target)} retry={() => loadDirectory('tts')} />
         </div>
         <div class="engine-detail mono" aria-live="polite">
           {#if (values['tts.engine'] ?? 'qwen_tts') === 'voxtral'}
@@ -1558,7 +1738,7 @@
               مناسب برای گفت‌وگوی سریع با حافظهٔ کم
             </p>
           {:else if selectedEngine}
-            <div class="detail-badge"><span class="badge-tag">{badgeText(selectedEngine.ui_badge || 'موتور')}</span> · {selectedEngine.license || 'مجوز نامشخص'}{selectedEngine.commercial_use === false ? ' · غیرتجاری' : ''} · {selectedEngine.installed ? 'آماده' : 'نصب نشده'}</div>
+            <div class="detail-badge"><span class="badge-tag">{badgeText(selectedEngine.ui_badge || 'موتور')}</span> · {selectedEngine.license || 'مجوز نامشخص'}{selectedEngine.commercial_use === false ? ' · غیرتجاری' : ''} · {selectedEngine.installed ? 'آماده' : selectedEngine.location === 'cloud' ? 'نیاز به تنظیم' : 'نصب نشده'}</div>
             <p class="detail-body">
               {engineName(selectedEngine.label)} · {selectedEngine.license ?? ''}{selectedEngine.commercial_use === false ? ' (غیرتجاری)' : ''}. {selectedEngine.installed ? '' : (selectedEngine.ui_fix_hint ?? selectedEngine.fix)}
             </p>
@@ -1623,8 +1803,11 @@
       </section>
 
       <section aria-labelledby="music-h">
+        <h3 id="music-h" class="mono"><Icon name="music" size={18} /> استودیوی موسیقی</h3>
+        <MusicStudio onSimple={(simple) => simpleMusic = simple} />
+        {#if simpleMusic}
         <div class="sec-head">
-          <h3 id="music-h" class="mono"><Icon name="music" size={18} /> موسیقی زمینه و تیتراژ</h3>
+          <h3 class="mono">تیتراژ ساده</h3>
           <button class="link mono" onclick={() => resetSection(['music.enabled', 'music.intro', 'music.outro', 'music.duck_db', 'music.style'])}>بازنشانی</button>
         </div>
         <div class="opt">
@@ -1790,7 +1973,7 @@
                   id="s-custom-music"
                   type="url"
                   class="mono music-url-input"
-                  placeholder="https://example.com/signature-jingle.mp3"
+                  placeholder="نشانی فایل موسیقی مجاز شما"
                   bind:value={musicImportUrl}
                   disabled={musicImportBusy}
                 />
@@ -1815,6 +1998,7 @@
               </p>
             </div>
           </div>
+        {/if}
         {/if}
       </section>
 
@@ -1856,9 +2040,9 @@
               <div class="dir-content">
                 <p class="help">نشانی خوراک را از پایین کپی و یک بار در هر برنامه ثبت کنید.</p>
                 <ul class="dir-links mono">
-                  <li><a href={dist.directory_help.apple_podcasts_connect} target="_blank" rel="noreferrer">اتصال به اپل پادکست</a></li>
-                  <li><a href={dist.directory_help.spotify_for_creators} target="_blank" rel="noreferrer">اسپاتیفای برای سازندگان</a></li>
-                  <li><a href={dist.directory_help.podcast_index} target="_blank" rel="noreferrer">نمایهٔ پادکست</a> <span class="help">(برای برنامه‌هایی مانند فانتین و آنتناپاد)</span></li>
+                  <li>اپل پادکست</li>
+                  <li>اسپاتیفای برای سازندگان</li>
+                  <li>نمایهٔ پادکست <span class="help">(برای برنامه‌هایی مانند فانتین و آنتناپاد)</span></li>
                 </ul>
               </div>
             {/if}
@@ -2584,6 +2768,17 @@
     </div>
   {/if}
   <PluginsDrawer open={pluginsOpen} onClose={() => (pluginsOpen = false)} />
+  {#if providerManagerOpen}
+    {#await import('./ProviderManager.svelte') then module}
+      <module.default kind={providerManagerTab} target={providerTarget}
+        engines={ttsOptions}
+        active={providerManagerTab === 'llm' ? values['llm.profile_id'] : values['tts.engine'] === 'speech_http' ? values['tts.profile_id'] : ''}
+        onClose={() => (providerManagerOpen = false)}
+        onChanged={providerChanged} />
+    {:catch}
+      <p role="alert">بارگذاری مدیریت سرویس‌ها ممکن نشد. صفحه را تازه کنید.</p>
+    {/await}
+  {/if}
 </div>
 
 <style>
@@ -2599,6 +2794,10 @@
     gap: var(--space-3);
     flex-wrap: wrap;
   }
+
+  .provider-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 216px), 1fr)); gap: var(--space-2) }
+  .provider-links a { display: flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: 48px; padding: var(--space-2); color: var(--ink); background: color-mix(in srgb, var(--green) 12%, var(--paper)); border: 1px solid var(--green); border-radius: var(--radius); text-decoration: none }
+  .provider-links a:hover, .provider-links a:focus-visible { text-decoration: underline }
 
   .settings-nav {
     display: flex;
@@ -3317,7 +3516,11 @@
     gap: 6px;
   }
   .model-chip {
-    font-size: 12px;
+    font-size: var(--ui-size);
+    border-radius: var(--radius-sm);
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
     padding: 3px 8px;
     border: 1px solid var(--line);
     background: transparent;
@@ -3818,16 +4021,6 @@
     padding-left: var(--space-4);
     display: grid;
     gap: var(--space-1);
-  }
-  .dir-links a {
-    color: var(--ink);
-    display: inline-flex;
-    align-items: center;
-    min-height: 24px;
-    padding: 2px 0;
-  }
-  .dir-links a:hover {
-    color: var(--green);
   }
   .list-ta {
     resize: vertical;

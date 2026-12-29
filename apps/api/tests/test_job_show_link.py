@@ -13,17 +13,31 @@ from vozonda_api.main import _show_index_for, app
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     import vozonda_api.jobs as jobs_mod
+    import vozonda_api.settings_store as settings_mod
 
     monkeypatch.setattr(jobs_mod, "DB_PATH", tmp_path / "jobs.db")
     init_db()
     monkeypatch.delenv("VOZONDA_TOKEN", raising=False)
     monkeypatch.delenv("VOZONDA_ENABLE_BILLING", raising=False)
 
+    # Shows live in the worker-wide settings DB, so an earlier test in the same
+    # worker would shift the numbering this test asserts on. Snapshot it and
+    # start from no numbered show.
+    with settings_mod._conn() as c:
+        kept = c.execute("SELECT key, value FROM settings WHERE key LIKE 'show.%'").fetchall()
+        c.execute("DELETE FROM settings WHERE key LIKE 'show.%'")
+        c.commit()
+
     async def fake_run(job_id, runner=None):
         pass
 
     monkeypatch.setattr("vozonda_api.main._run", fake_run)
-    return TestClient(app)
+    yield TestClient(app)
+
+    with settings_mod._conn() as c:
+        c.execute("DELETE FROM settings WHERE key LIKE 'show.%'")
+        c.executemany("INSERT INTO settings (key, value) VALUES (?, ?)", [tuple(r) for r in kept])
+        c.commit()
 
 
 def _job(client, show_name):
@@ -34,11 +48,24 @@ def _job(client, show_name):
 
 
 def test_job_links_to_the_numbered_show_by_its_exact_name(client):
-    assert client.post("/shows", json={"name": "Morning Brief"}).status_code == 200
-    assert client.post("/shows", json={"name": "My Show"}).status_code == 200
+    first = client.post("/shows", json={"name": "Morning Brief"}).json()["slug"]
+    second = client.post("/shows", json={"name": "My Show"}).json()["slug"]
+    assert first != second
+    num = second.lstrip("s")
     job = _job(client, "My Show")
-    assert job["show_slug"] == "2", "must match the settings key show.2.nostr"
-    assert _show_index_for("  my show ") == "2"
+    assert job["show_slug"] == num, "must match the settings key show.<n>.nostr"
+    assert _show_index_for("  my show ") == num
+
+
+def test_job_still_links_when_an_earlier_show_number_was_deleted(client):
+    """A gap in the numbering must not hide the later show: its jobs would
+    lose the Nostr opt-in stored under show.<n>.nostr."""
+    first = client.post("/shows", json={"name": "Morning Brief"}).json()["slug"]
+    second = client.post("/shows", json={"name": "My Show"}).json()["slug"]
+    num = second.lstrip("s")
+    assert client.delete(f"/shows/{first}").json() == {"deleted": first}
+    assert _show_index_for("Morning Brief") is None
+    assert _job(client, "My Show")["show_slug"] == num
 
 
 def test_unknown_or_missing_show_name_links_to_nothing(client):

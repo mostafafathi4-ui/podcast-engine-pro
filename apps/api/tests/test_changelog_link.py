@@ -1,8 +1,9 @@
-"""Version link in App.svelte and FaqScreen.svelte points to the public changelog.
+"""The Persian UI shows version numbers without navigating to external sites.
 
 No file in apps/web references dev.html; scripts/gen-dev-page.py does not exist.
 """
 
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -10,27 +11,18 @@ WEB_SRC = ROOT / "apps" / "web" / "src"
 APP_SVELTE = WEB_SRC / "App.svelte"
 FAQ_SVELTE = WEB_SRC / "lib" / "components" / "FaqScreen.svelte"
 
-CHANGELOG_URL = "https://vozonda.com/changelog/"
-CHANGELOG_WITH_TARGET = f'href="{CHANGELOG_URL}" target="_blank" rel="noopener"'
+
+def test_version_visible_without_outbound_changelog():
+    for path, label in [(APP_SVELTE, 'v{meta.version}'), (FAQ_SVELTE, 'v{info.version}')]:
+        src = path.read_text(encoding='utf-8')
+        assert label in src
+        assert 'vozonda.com/changelog' not in src
+        assert not re.search(r'<a\b[^>]*>\s*' + re.escape(label), src)
 
 
-def test_app_svelte_version_link():
-    src = APP_SVELTE.read_text(encoding="utf-8")
-    assert CHANGELOG_URL in src, "App.svelte version link must point to the changelog"
-    assert "target=\"_blank\"" in src, "App.svelte version link must open in new tab"
-    assert "rel=\"noopener\"" in src, "App.svelte version link must have rel=noopener"
-    # Check the dev-link class is used
-    assert 'class="dev-link"' in src, "App.svelte dev-link class must still be present"
-    assert ">v{meta.version}</a>" in src, "App.svelte version link text must be the version"
-
-
-def test_faq_screen_version_link():
-    src = FAQ_SVELTE.read_text(encoding="utf-8")
-    assert CHANGELOG_URL in src, "FaqScreen.svelte version link must point to the changelog"
-    assert "target=\"_blank\"" in src, "FaqScreen.svelte version link must open in new tab"
-    assert "rel=\"noopener\"" in src, "FaqScreen.svelte version link must have rel=noopener"
-    assert 'class="dev-link"' in src, "FaqScreen.svelte dev-link class must still be present"
-    assert ">v{info.version}</a>" in src, "FaqScreen.svelte version link text must be the version"
+def test_no_static_external_website_links():
+    for path in WEB_SRC.rglob('*.svelte'):
+        assert not re.search(r'''\bhref\s*=\s*['"](?:https?:)?//''', path.read_text(encoding='utf-8'), re.IGNORECASE), path
 
 
 def test_no_dev_html_references_in_web():

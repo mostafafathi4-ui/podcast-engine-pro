@@ -274,7 +274,7 @@
           {/if}
           <div class="meta-row mono">
             {#if profile?.website}
-              <a class="link" href={profile.website.startsWith('http') ? profile.website : `https://${profile.website}`} target="_blank" rel="noopener noreferrer">{profile.website}</a>
+              <bdi>{profile.website}</bdi>
             {/if}
             {#if profile?.lud16}
               <span class="chip-lud"><Icon name="zap" size={12} /> {profile.lud16}</span>
@@ -358,10 +358,10 @@
                 <blockquote class="quote">"{h.content}"</blockquote>
                 <div class="mono hl-meta">
                   {#if h.rTag}
-                    {#if h.rTag.includes('#e=') || h.rTag.includes('/audio/') || h.rTag.includes('vozonda')}
-                      <a class="link" href={h.rTag.includes('#e=') ? h.rTag.slice(h.rTag.indexOf('#e=')) : h.rTag} >{h.rTag.slice(0,48)}{h.rTag.length>48 ? '...' : ''} (باز کردن قسمت)</a>
+                    {#if h.rTag.includes('#e=')}
+                      <a class="link" href={h.rTag.slice(h.rTag.indexOf('#e='))}>باز کردن قسمت</a>
                     {:else}
-                      <a class="link" href={h.rTag} target="_blank" rel="noopener noreferrer">{h.rTag.slice(0,48)}{h.rTag.length>48 ? '...' : ''}</a>
+                      <bdi>{h.rTag.slice(0,48)}{h.rTag.length>48 ? '...' : ''}</bdi>
                     {/if}
                   {/if}
                   <span class="date">{fmtDate(h.created_at)}</span>
