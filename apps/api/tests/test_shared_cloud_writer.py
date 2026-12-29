@@ -278,7 +278,11 @@ def test_invalid_source_and_non_http_project_writer_fail_closed(monkeypatch):
     with pytest.raises(ValidationError, match="source"):
         load_settings()
     monkeypatch.setenv("VOZONDA_CONTENT_LLM_SOURCE", "project")
-    monkeypatch.setattr(providers, "llm_chain", lambda: [{"base": "opencode:", "model": "vendor/model"}])
+    # project_writer resolves the primary engine chain directly, so the chain
+    # itself is what has to fail closed on a non-HTTP writer
+    monkeypatch.setattr(
+        providers, "_engine_chain", lambda engine, backup=False: [{"base": "opencode:", "model": "vendor/model"}]
+    )
     with pytest.raises(ValidationError, match="OpenAI-compatible"):
         load_settings()
 

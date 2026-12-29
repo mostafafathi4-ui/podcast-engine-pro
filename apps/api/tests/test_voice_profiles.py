@@ -68,12 +68,16 @@ def test_job_store_roundtrip_voice_profile(jobs_db):
     import vozonda_api.jobs as jobs_mod
 
     store = jobs_mod.JobStore()
-    store.create("vp1", "https://example.com/a", "balanced", "dialog", voice={"a.name": "Gigi", "count": 3})
+    # the profile count mirrors the job's hosts: the pipeline resolves the
+    # speaker slots from hosts, so the two stored values must never disagree
+    store.create("vp1", "https://example.com/a", "balanced", "dialog", hosts=3, voice={"a.name": "Gigi", "count": 3})
     job = store.get("vp1")
     assert job["voice_profile"] == {"a.name": "Gigi", "count": 3}
+    store.create("vp2", "https://example.com/b", "balanced", "dialog", voice={"a.name": "Gigi", "count": 3})
+    assert store.get("vp2")["voice_profile"] == {"a.name": "Gigi", "count": 2}
     # legacy job has no profile
-    store.create("vp2", "https://example.com/b")
-    assert store.get("vp2")["voice_profile"] is None
+    store.create("vp3", "https://example.com/c")
+    assert store.get("vp3")["voice_profile"] is None
 
 
 def test_watchlist_voice_profile_crud(jobs_db):
@@ -116,7 +120,7 @@ def test_api_jobs_accept_and_sanitize_voice(jobs_db, api_client, monkeypatch):
     assert resp.status_code == 200
     vp = resp.json()["voice_profile"]
     assert vp["a.name"] == "Gigi"
-    assert vp["count"] == 3  # clamped
+    assert vp["count"] == 2  # mirrors the job hosts, never disagrees with them
     assert "c.timbre" not in vp  # unknown timbre dropped
 
 

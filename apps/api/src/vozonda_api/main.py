@@ -2166,12 +2166,14 @@ def _show_index_for(show_name: str | None) -> str | None:
     name = (show_name or "").strip().casefold()
     if not name:
         return None
+    from .settings_store import show_numbers
+
     settings_now = all_settings()
-    i = 1
-    while settings_now.get(f"show.{i}.name"):
+    # gaps included, like every other show lookup: a deleted show 1 must not
+    # stop a later show from linking its jobs (its Nostr opt-in would be lost)
+    for i in show_numbers():
         if str(settings_now[f"show.{i}.name"]).strip().casefold() == name:
             return str(i)
-        i += 1
     return None
 
 
@@ -3845,7 +3847,7 @@ async def studio_upload(request: Request, title: str = '') -> dict:
 def studio_preview(key: str, start: float = 0, end: float = 0) -> Response:
     import io
 
-    import soundfile as sf
+    import soundfile as sf  # type: ignore[import-untyped]
 
     from .music_library import RATE, clip
 

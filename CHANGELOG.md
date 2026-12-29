@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Link a job to its numbered show even when an earlier show number was deleted, so the later show's Nostr opt-in is found.
 - Handle free-tier Fish speed restrictions and variable streaming WAV headers. Explain voice failures in Persian and stop fallback for uncertain outcomes.
 - Resolve Persian input in automatic mode, honor speaker choices and show actual intro and outro results. Align default music with settings.
 - Offer independent managed backup writers and Persian template previews alongside English. Persian clips use original text synthesized locally with Piper (Mana).
@@ -24,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- api: expand the local music studio library to 30 themes and 210 ready-made tracks across 27 styles, with rhythm and tempo variety per theme.
 - settings: manage named OpenAI-compatible writers and single-voice speech destinations, import writer JSON, refresh models, and rotate built-in speech keys without exposing stored credentials.
 
 - web: Persian right-to-left creation, review, player, management, settings and help screens with keyboard and browser audits.
