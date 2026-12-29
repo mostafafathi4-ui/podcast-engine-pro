@@ -63,6 +63,7 @@ SETTING_KEYS = {
     "music.outro",
     "music.duck_db",
     "music.style",
+    "music.studio",
     "script.use_names",
     "script.intro_hook",
     "script.review_default",
@@ -398,6 +399,14 @@ def _is_plain_email(v: str) -> bool:
 
 
 def _validate(key: str, value: str) -> str:
+    if key == 'music.studio':
+        from .studio import validate_plan
+
+        try:
+            plan = json.loads(value)
+        except ValueError as exc:
+            raise ValueError('تنظیمات موسیقی خوانا نیست. دوباره ذخیره کنید.') from exc
+        return json.dumps(validate_plan(plan))
     if key == "llm.api_key_env":
         v = value.strip()
         if v and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", v):

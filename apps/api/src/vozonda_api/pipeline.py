@@ -767,6 +767,33 @@ def _voice_profile(store, job_id: str) -> dict[str, Any]:
         return {}
 
 
+def _verbatim_lines(body: str) -> list[dict[str, str]]:
+    """Retain every character, including separators. Avoid sending silent turns."""
+    lines: list[dict[str, str]] = []
+    start = 0
+    for match in re.finditer(r'(?:\r?\n[ \t]*){2,}|\Z', body):
+        end = match.end()
+        if not body[start:end].strip():
+            continue
+        while end - start > 900:
+            cut = max(body.rfind(c, start + 450, start + 900) for c in ' \t\n.؟!') + 1
+            cut = cut or start + 900
+            if not body[cut:end].strip():
+                break
+            if body[start:cut].strip():
+                lines.append({'speaker': 'Narrator', 'text': body[start:cut]})
+            elif lines:
+                lines[-1]['text'] += body[start:cut]
+            else:
+                break
+            start = cut
+        lines.append({'speaker': 'Narrator', 'text': body[start:end]})
+        start = end
+    if start < len(body) and lines:
+        lines[-1]['text'] += body[start:]
+    return lines
+
+
 def _split_paragraphs(body: str) -> list[dict[str, str]]:
     """Split extracted body into paragraph lines for verbatim narration."""
     paragraphs = [p.strip() for p in re.split(r"\n{2,}", body) if p.strip()]
@@ -1864,9 +1891,11 @@ async def _voice(
         from .routers.feeds import _job_show_num
         from .settings_store import get_setting as _gs
 
-        show_num = _job_show_num(store.get(job_id) or {})
-        pronunciations = entries_from_global_and_show(_gs, show_num=show_num)
-        lines = apply_pronunciations_segments(lines, pronunciations)
+        job = store.get(job_id) or {}
+        if not (job.get('voice_profile') or {}).get('verbatim'):
+            show_num = _job_show_num(job)
+            pronunciations = entries_from_global_and_show(_gs, show_num=show_num)
+            lines = apply_pronunciations_segments(lines, pronunciations)
     except Exception:
         logger.debug("pronunciation lookup failed, using raw text", exc_info=True)
 
@@ -2284,6 +2313,8 @@ def _is_music_enabled(store: JobStore, job_id: str, job: dict[str, Any] | None =
         if job.get("music") is not None:
             return bool(job["music"] and job["music"] not in ("none", "false", "0"))
     vp = _voice_profile(store, job_id)
+    if 'studio' in vp and vp['studio'].get('mode') != 'legacy':
+        return vp['studio'].get('mode') != 'off'
     if "music_bed" in vp:
         return bool(vp["music_bed"])
     if "music" in vp:
@@ -2336,10 +2367,32 @@ async def _master(
     outro_music: Path | str | None = None,
     turn_durations: list[float] | None = None,
     mix_status: dict | None = None,
+    episode: dict | None = None,
 ) -> Path:
     status = mix_status if mix_status is not None else {}
     status.update(music_bed=False, music_status='off')
-    if music_bed:
+    plan = ((episode or {}).get('voice_profile') or {}).get('studio')
+    if music_bed and episode and plan is None and not get_setting_safe('music.style'):
+        from .music import find_music_assets
+
+        if not any(find_music_assets(MEDIA_DIR)) and all(get_setting_safe(k) is None for k in ('music.intro', 'music.outro', 'music.duck_db')):
+            plan = {'mode': 'auto'}
+    if music_bed and plan is not None and plan.get('mode') != 'legacy':
+        try:
+            from .studio import Plan, mix
+
+            timing = wav.with_suffix('.timing.json')
+            if turn_durations is None and timing.exists():
+                try:
+                    turn_durations = json.loads(timing.read_text())
+                except (OSError, ValueError):
+                    turn_durations = None
+            if plan.get('mode') != 'off':
+                status.update(await asyncio.to_thread(mix, wav, Plan.model_validate(plan), episode or {}, turn_durations, speed))
+        except Exception as exc:
+            status.update(music_status='file_error' if isinstance(exc, OSError) else 'mix_error')
+            logger.warning('studio mix failed for job %s; retaining speech', job_id, exc_info=True)
+    elif music_bed:
         try:
             from .music import apply_music_beds_to_file, find_music_assets, style_to_jingle_preset
 
@@ -2627,7 +2680,7 @@ async def _run_research_job(
     speed, pace_gap = _pacing(store, job_id, job.get("style"))
     music_enabled = _is_music_enabled(store, job_id, job)
     mix: dict = {}
-    await _master(wav, job_id, speed, music_bed=music_enabled, mix_status=mix)
+    await _master(wav, job_id, speed, music_bed=music_enabled, mix_status=mix, episode=store.get(job_id))
 
     try:
         store.add_stage_meta(job_id, "master", tuning={
@@ -2984,7 +3037,7 @@ async def _run_digest_inner(
     speed, pace_gap = _pacing(store, job_id, job.get("style"))
     music_enabled = _is_music_enabled(store, job_id, job)
     mix: dict = {}
-    await _master(wav, job_id, speed, music_bed=music_enabled, mix_status=mix)
+    await _master(wav, job_id, speed, music_bed=music_enabled, mix_status=mix, episode=store.get(job_id))
     try:
         store.add_stage_meta(job_id, "master", tuning={
             "speed": round(speed, 2),
@@ -3074,7 +3127,7 @@ async def run_job(store: JobStore, job_id: str) -> AsyncIterator[dict[str, Any]]
     job = store.get(job_id)
     token = LOCAL_ONLY.set(bool(job.get("local_only")))
     try:
-        if job.get("local_only") and not llm_chain():
+        if job.get("local_only") and not (job.get('voice_profile') or {}).get('verbatim') and not llm_chain():
             yield store.fail(job_id, "fetch", NO_LOCAL_MODEL_MSG)
             return
         async for update in _run_job_inner(store, job_id, job):
@@ -3094,9 +3147,29 @@ async def _run_job_inner(store: JobStore, job_id: str, job: dict[str, Any]) -> A
         yield store.fail(job_id, "fetch", "billing reservation missing")
         return
 
-    problem = await asyncio.to_thread(blocking_problem)
+    direct = (job.get('voice_profile') or {}).get('verbatim')
+    problem = await asyncio.to_thread(blocking_problem, require_writer=False) if direct else await asyncio.to_thread(blocking_problem)
     if problem:
         yield store.fail(job_id, "fetch", problem)
+        return
+
+    if direct:
+        body = job['url']
+        store.set_stage_running(job_id, 'fetch', detail='متن مستقیم')
+        store.set_stage_done(job_id, 'fetch')
+        store.set_stage_running(job_id, 'extract')
+        language = detect_source_lang(body)
+        store.add_stage_meta(job_id, 'extract', source_lang=language)
+        store.update(job_id, title=body.strip().splitlines()[0][:120])
+        store.set_stage_done(job_id, 'extract')
+        store.set_stage_running(job_id, 'script', detail='خوانش عین متن، بدون نویسنده')
+        lines = _verbatim_lines(body)
+        store.update(job_id, script=lines)
+        store.add_stage_meta(job_id, 'script', verbatim=True, llm_provider='user', chars=len(body))
+        store.set_stage_done(job_id, 'script')
+        yield store.get(job_id)
+        async for updated in _finish_from_script(store, job_id, job, lines, 'narration', None, {}, language):
+            yield updated
         return
 
     # -- digest branch (#122) ------------------------------------------------
@@ -3243,7 +3316,7 @@ async def _finish_from_script(
     speed, pace_gap = _pacing(store, job_id, job.get("style"))
     music_enabled = _is_music_enabled(store, job_id, job)
     mix: dict = {}
-    await _master(wav, job_id, speed, music_bed=music_enabled, mix_status=mix)
+    await _master(wav, job_id, speed, music_bed=music_enabled, mix_status=mix, episode=store.get(job_id))
     try:
         store.add_stage_meta(job_id, "master", tuning={
             "speed": round(speed, 2),

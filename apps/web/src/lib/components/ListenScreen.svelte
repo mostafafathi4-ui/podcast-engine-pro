@@ -38,7 +38,7 @@
     jobAudio?: AudioFacts | null
     jobVoices?: string[]
     jobVoiceMap?: Record<string, string> | null
-    jobTuning?: { speed?: number; emotion?: string; gap_ms?: number; music_bed?: boolean; music_status?: string } | null
+    jobTuning?: import('../api').MasterTuning | null
     jobStages?: Array<{
       name: string
       status: string
@@ -539,12 +539,6 @@
     }
   }
 
-  function fmtCount(n: number, singular: string, plural: string): string {
-    if (n === 1) return `1 ${singular}`
-    if (n >= 1000) return `${(n / 1000).toFixed(1)}k ${plural}`
-    return `${n} ${plural}`
-  }
-
   $effect(() => {
     void jobId
     imageFailed = false
@@ -845,7 +839,7 @@
   })
 
   const musicFacts: Record<string,string> = {
-    intro:'موسیقی آغاز', outro:'موسیقی پایان', both:'موسیقی آغاز و پایان', off:'موسیقی خاموش',
+    intro:'موسیقی آغاز', outro:'موسیقی پایان', both:'موسیقی آغاز و پایان', off:'موسیقی خاموش', studio:'میکس استودیو',
     file_error:'فقط گفتار؛ خواندن یا ذخیرهٔ فایل موسیقی ممکن نشد. مسیر و دسترسی را بررسی کنید.',
     mix_error:'فقط گفتار؛ ترکیب موسیقی ناموفق بود. قالب فایل و تنظیمات موسیقی را بررسی کنید.'
   }
@@ -2820,6 +2814,12 @@
       <div class="fact-row"><dt>نویسنده</dt><dd>{llmFact}</dd></div>
       <div class="fact-row"><dt>موتور گفتار</dt><dd>{ttsFact}</dd></div>
       <div class="fact-row"><dt>موسیقی زمینه</dt><dd>{musicBedFact}</dd></div>
+      {#each jobTuning?.cues ?? [] as cue}
+        <div class="fact-row"><dt>{cue.title}</dt><dd>{cue.from} تا {cue.until} ثانیه</dd></div>
+      {/each}
+      {#if jobTuning?.skipped?.length}
+        <div class="fact-row"><dt>بدون جای مناسب</dt><dd>{jobTuning.skipped.join('، ')}؛ مرز بخش یا زمان کافی نبود. زمان دستی تنظیم کنید.</dd></div>
+      {/if}
       {#if mp3QualityFact}<div class="fact-row"><dt>مشخصات MP3</dt><dd>{mp3QualityFact}</dd></div>{/if}
       {#if tuningLabel}<div class="fact-row"><dt>تنظیم</dt><dd>{tuningLabel}</dd></div>{/if}
       {#if jobDurationMs}<div class="fact-row"><dt>ساخت</dt><dd>{Math.round(jobDurationMs / 1000)}ثانیه زمان ساخت{#if stageTimingsFact} ({stageTimingsFact}){/if}</dd></div>{/if}

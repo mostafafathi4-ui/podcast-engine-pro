@@ -1,4 +1,6 @@
 <script lang="ts">
+  import MusicStudio from './MusicStudio.svelte'
+  let simpleMusic = $state(false)
   import { onMount, tick } from 'svelte'
   import { writerLabel } from '../timbreHelp'
   import Icon from './Icon.svelte'
@@ -1800,8 +1802,11 @@
       </section>
 
       <section aria-labelledby="music-h">
+        <h3 id="music-h" class="mono"><Icon name="music" size={18} /> استودیوی موسیقی</h3>
+        <MusicStudio onSimple={(simple) => simpleMusic = simple} />
+        {#if simpleMusic}
         <div class="sec-head">
-          <h3 id="music-h" class="mono"><Icon name="music" size={18} /> موسیقی زمینه و تیتراژ</h3>
+          <h3 class="mono">تیتراژ ساده</h3>
           <button class="link mono" onclick={() => resetSection(['music.enabled', 'music.intro', 'music.outro', 'music.duck_db', 'music.style'])}>بازنشانی</button>
         </div>
         <div class="opt">
@@ -1967,7 +1972,7 @@
                   id="s-custom-music"
                   type="url"
                   class="mono music-url-input"
-                  placeholder="https://example.com/signature-jingle.mp3"
+                  placeholder="نشانی فایل موسیقی مجاز شما"
                   bind:value={musicImportUrl}
                   disabled={musicImportBusy}
                 />
@@ -1992,6 +1997,7 @@
               </p>
             </div>
           </div>
+        {/if}
         {/if}
       </section>
 

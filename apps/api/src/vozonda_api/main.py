@@ -304,6 +304,8 @@ class JobIn(BaseModel):
         default=None,
         description="Raw text content to convert (used when url is not provided)",
     )
+    verbatim: bool = Field(False, description="Read plain text as supplied, without a script writer")
+    studio: dict | None = Field(None, description='Episode music override')
     style: str = Field(
         default="balanced",
         description="Narrative style: balanced, analytical, entertaining, concise, story",
@@ -1100,6 +1102,25 @@ async def create_job(
     # image) and keeps a copy in job_sources for variants and citations
     tray: list[dict] | None = None
     local_only = False
+    profile = _clean_voice(body.voice)
+    if body.studio is not None:
+        from .studio import validate_plan
+
+        try:
+            profile['studio'] = validate_plan(body.studio)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+    elif saved_studio := get_setting('music.studio'):
+        profile['studio'] = json.loads(saved_studio)
+    if body.verbatim:
+        if (body.sources is not None or body.url or body.digest or body.digest_sources or body.combine
+                or body.research_mode or body.review_script or body.focus or body.length
+                or body.target_minutes is not None or body.language != 'auto'):
+            raise HTTPException(422, 'خوانش مستقیم فقط با متن خام و زبان خودکار کار می‌کند. منبع، مدت و تنظیمات نگارش را بردارید.')
+        if not body.text or not body.text.strip() or len(body.text) > 100_000 or '\x00' in body.text:
+            raise HTTPException(422, 'برای خوانش مستقیم، متن غیرخالی تا ۱۰۰٬۰۰۰ نویسه و بدون نویسهٔ تهی وارد کنید.')
+        body.hosts, body.format = 1, 'narration'
+        profile.update(verbatim=True, count=1)
     if body.sources is not None:
         from .sources import TrayError, resolve_for_job
 
@@ -1176,7 +1197,7 @@ async def create_job(
         try:
             job = store.create(
                 job_id, source, body.style, body.format, body.tone, body.language,
-                hosts=int(body.hosts), explicit=bool(body.explicit), voice=_clean_voice(body.voice) or None,
+                hosts=int(body.hosts), explicit=bool(body.explicit), voice=profile or None,
                 digest=digest_sources is not None, digest_sources=digest_sources,
                 combine=bool(digest_sources and body.combine), research_mode=bool(body.research_mode),
                 user_id=user_id, access_token_id=token_info["token_id"] if token_info else None,
@@ -1257,6 +1278,8 @@ async def create_job(
         return enqueue(job_id, digest_url, clean_sources)
 
     # Single-source path (url only or text only)
+    if body.verbatim and body.text:
+        return enqueue(f'pasted-{uuid.uuid4().hex[:12]}', body.text)
     source: str | None = None
     if body.text and body.text.strip():
         txt = body.text.strip()
@@ -3785,6 +3808,53 @@ async def purge_storage(request: Request) -> dict:
         logger.debug("purge storage body parse failed, using default days", exc_info=True)
 
     return purge_old_media(days=days)
+
+
+@app.get('/music/library', dependencies=[Depends(require_write_auth)])
+def studio_catalog() -> dict:
+    from .music import find_music_assets
+    from .music_library import library
+    from .score import ROLES, THEMES
+
+    saved = get_setting('music.studio')
+    simple = get_setting('music.enabled') == '0' or any(find_music_assets(MEDIA_DIR)) or any(
+        get_setting(k) is not None for k in ('music.intro', 'music.outro', 'music.style', 'music.duck_db')
+    )
+    return {'tracks': list(library().values()), 'roles': ROLES, 'themes': {k: v[0] for k, v in THEMES.items()},
+            'plan': json.loads(saved) if saved else {'mode': 'legacy' if simple else 'auto'}}
+
+
+@app.post('/music/upload', dependencies=[Depends(require_write_auth)])
+async def studio_upload(request: Request, title: str = '') -> dict:
+    from .music_library import MAX_BYTES, ingest
+
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > MAX_BYTES:
+            raise HTTPException(413, 'فایل موسیقی بزرگ است. فایل تا ۳۲ مگابایت انتخاب کنید.')
+        data.extend(chunk)
+    try:
+        return await asyncio.to_thread(ingest, bytes(data), title)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(500, 'ذخیرهٔ موسیقی انجام نشد. فضای دیسک و دسترسی پوشهٔ داده را بررسی کنید.') from exc
+
+
+@app.get('/music/preview/{key}', dependencies=[Depends(require_write_auth)])
+def studio_preview(key: str, start: float = 0, end: float = 0) -> Response:
+    import io
+
+    import soundfile as sf
+
+    from .music_library import RATE, clip
+
+    try:
+        buf = io.BytesIO()
+        sf.write(buf, clip(key, start, end), RATE, format='WAV')
+        return Response(buf.getvalue(), media_type='audio/wav', headers={'Cache-Control': 'private, no-store'})
+    except (ValueError, OSError, RuntimeError, OverflowError) as exc:
+        raise HTTPException(422, 'پیش‌شنوی ممکن نیست. وجود قطعه و بازهٔ برش را بررسی کنید.') from exc
 
 
 @app.get("/music/status")

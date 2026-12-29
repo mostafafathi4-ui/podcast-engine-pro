@@ -30,7 +30,7 @@ export interface StageStatus {
   meta?: {
     lint?: unknown
     audio?: AudioFacts
-    tuning?: { speed?: number; emotion?: string; gap_ms?: number; music_bed?: boolean; music_status?: string }
+    tuning?: MasterTuning
     voices?: string[]
     voice_map?: Record<string, string>
     source_lang?: string
@@ -101,7 +101,7 @@ export interface Job {
   factuality_score?: number | null
 }
 
-const API_BASE = import.meta.env.VITE_API_BASE ?? ''
+export const API_BASE = import.meta.env.VITE_API_BASE ?? ''
 
 async function get<T>(path: string, timeoutMs = 4000): Promise<T> {
   const ctrl = new AbortController()
@@ -301,7 +301,19 @@ export async function deleteTtsKey(engine: string): Promise<void> {
   await sendJson<void>(`${API_BASE}/managed/builtin/${encodeURIComponent(engine)}`, 'DELETE')
 }
 
+export interface MasterTuning {
+  speed?: number; emotion?: string; gap_ms?: number; music_bed?: boolean; music_status?: string
+  cues?: {title:string; from:number; until:number; role:string}[]; skipped?: string[]
+}
+export interface Cue {
+  track: string; start: number; end: number; gain: number; length: number; fade: number; at?: number | null
+}
+export interface MusicPlan {
+  mode: 'legacy'|'auto'|'off'|'custom'; theme: string; duck: number; cues: Record<string, Cue>
+}
 export interface VoiceProfile {
+  verbatim?: boolean
+  studio?: MusicPlan
   'a.timbre'?: string
   'b.timbre'?: string
   'c.timbre'?: string
@@ -318,10 +330,12 @@ export interface VoiceProfile {
   emotion?: string
   speed?: number
   gap_ms?: number
-  [key: string]: string | number | undefined
+  [key: string]: string | number | boolean | MusicPlan | undefined
 }
 
 export interface JobOptions {
+  verbatim?: boolean
+  studio?: MusicPlan
   style?: string
   format?: 'dialog' | 'narration'
   tone?: string

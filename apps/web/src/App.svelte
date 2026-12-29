@@ -1,4 +1,9 @@
 <script lang="ts">
+  import type { MusicPlan } from './lib/api'
+  let direct = $state(false)
+  let manuscript = $state('')
+  let studioOpen = $state(false)
+  let episodePlan = $state<MusicPlan>()
   import Icon from './lib/components/Icon.svelte'
   import SourceTray from './lib/components/SourceTray.svelte'
   import ShowPicker from './lib/components/ShowPicker.svelte'
@@ -65,7 +70,6 @@
     createJob,
     createJobFromText,
     createJobWithSources,
-    createDigestJob,
     cancelJob,
     fetchMeta,
     getSettings,
@@ -117,6 +121,7 @@
   let allowCloudForUploads = $state(false)
   let error = $state('')
   function explainFailure(message: string, stage = '', engine = '') {
+    if (/^[\u0600-\u06ff]/.test(message)) return message
     if (/^(تولید صدا \(|پردازش نهایی:)/.test(message)) return message
     const stages: Record<string,string> = { fetch:'دریافت منبع', extract:'استخراج متن', script:'نگارش متن', voice:'تولید صدا', master:'پردازش نهایی', discover:'یافتن منابع', triage:'گزینش منابع', 'sub-fetch':'دریافت منابع' }
     const label = `${stages[stage] ?? 'ساخت قسمت'}${engine ? ` (${engine})` : ''}: `
@@ -381,9 +386,7 @@
   // VOZONDA-UX-1: compose as 3 steps (source, format, fine-tune).
   // Step 1 collects up to 10 sources (url field + chips); 2+ go as digest.
   let extraSources = $state<string[]>([])
-  let newSource = $state('')
   let textNotes = $state<string[]>([])
-  let newTextNote = $state('')
   // UX masterplan 2026-09-23: one "show" choice, then a flat "customize"
   // for this episode only (settings = defaults for every episode).
   let selectedShowId = $state('deep_dive')
@@ -420,39 +423,6 @@
     return lengthMinutes ? { target_minutes: lengthMinutes } : { length: lengthPreset }
   }
 
-  function addSource() {
-    const raw = newSource.trim()
-    if (!raw) return
-    const norm = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`
-    if (url.trim() === norm || extraSources.includes(norm)) {
-      newSource = ''
-      return
-    }
-    if (extraSources.length >= 9) return
-    extraSources = [...extraSources, norm]
-    newSource = ''
-  }
-
-  function removeSource(s: string) {
-    extraSources = extraSources.filter((x) => x !== s)
-  }
-
-  function addTextNote() {
-    const raw = newTextNote.trim()
-    if (!raw) return
-    if (textNotes.includes(raw)) {
-      newTextNote = ''
-      return
-    }
-    if (textNotes.length >= 9 - extraSources.length) return
-    textNotes = [...textNotes, raw]
-    newTextNote = ''
-  }
-
-  function removeTextNote(n: string) {
-    textNotes = textNotes.filter((x) => x !== n)
-  }
-
   function buildSources(): string[] {
     const list: string[] = []
     const primary = (sourceKind === 'url' ? url : text).trim()
@@ -483,10 +453,6 @@
   function getSourceCount(): number {
     const primary = (sourceKind === 'url' ? url : text).trim() ? 1 : 0
     return primary + extraSources.length + textNotes.length
-  }
-
-  function shortenText(s: string): string {
-    return s.length > 60 ? s.slice(0, 60) + '...' : s
   }
 
   function persistCustomize() {
@@ -687,6 +653,7 @@
   function cleanVoice(v: VoiceProfile): VoiceProfile {
     const out: VoiceProfile = {}
     for (const [k, val] of Object.entries(v)) {
+      if (k === 'studio' || k === 'verbatim') continue
       if (typeof val === 'string' ? val.trim() : val !== undefined && val !== null) out[k as keyof VoiceProfile] = val
     }
     return out
@@ -707,6 +674,9 @@
   }
 
   async function handleRemix(sourceOrJobId: string, isUrl: boolean) {
+    direct = Boolean(job?.voice_profile?.verbatim)
+    episodePlan = job?.voice_profile?.studio
+    studioOpen = false
     if (job) {
       if (job.style) panelVals.style = job.style
       if (job.format) panelVals.format = job.format as 'dialog' | 'narration'
@@ -731,6 +701,13 @@
       }
     }
 
+    if (direct && job) {
+      manuscript = job.url || job.script?.map(line => line.text).join('') || ''
+      history.replaceState(null, '', location.pathname)
+      screen = 'compose'
+      window.scrollTo({top:0})
+      return
+    }
     const transcriptFallback = job?.script?.length
       ? job.script.map((l) => `${l.speaker}: ${l.text}`).join('\n\n')
       : ''
@@ -1030,7 +1007,26 @@
     showStickyBar = rect.bottom < 50
   }
 
+  async function readManuscript() {
+    if (busy || !manuscript.trim()) return
+    busy = true
+    error = ''
+    try {
+      job = await createJobFromText(manuscript, {
+        verbatim: true, hosts: 1, language: 'auto', format: 'narration',
+        voice: { ...episodeVoice(), count: 1 }, studio: episodePlan,
+        show_name: panelVals.showName?.trim() || undefined
+      })
+      pushLocalRecent({id: job.id, title: 'خوانش مستقیم', url: '', state: job.state})
+      screen = 'progress'
+      watch(job.id)
+    } catch (err) {
+      error = err instanceof Error ? explainFailure(err.message) : 'ارتباط با سرور خوانش برقرار نشد.'
+    } finally { busy = false }
+  }
+
   async function handleTraySubmit(sourceRefs: { id: string; role: SourceRole }[]) {
+    if (direct) return
     if (busy || sourceRefs.length === 0) return
     busy = true
     error = ''
@@ -1042,6 +1038,7 @@
         hosts: panelVals.hosts,
         explicit: panelVals.explicit,
         voice: episodeVoice(),
+        studio: episodePlan,
         show_name: (panelVals.showName ?? '').trim() || undefined,
         focus: focus.trim() || undefined,
         review_script: reviewScript || undefined,
@@ -1068,6 +1065,7 @@
 
   async function submit(e?: Event) {
     e?.preventDefault()
+    if (direct) return readManuscript()
     if (traySources.length > 0 || urlInput?.value.trim()) return tray?.triggerSubmit()
     let source = sourceKind === 'url' ? url.trim() : text.trim()
     if (!source && textNotes.length === 0 && extraSources.length === 0) return
@@ -1103,6 +1101,7 @@
         hosts: panelVals.hosts,
         explicit: panelVals.explicit,
         voice: episodeVoice(),
+        studio: episodePlan,
         show_name: (panelVals.showName ?? '').trim() || undefined,
         focus: focus.trim() || undefined,
         review_script: reviewScript || undefined,
@@ -1137,6 +1136,12 @@
 
   async function retryJob() {
     if (!job || busy) return
+    if (job.voice_profile?.verbatim) {
+      manuscript = job.url ?? ''
+      direct = true
+      episodePlan = job.voice_profile.studio
+      return readManuscript()
+    }
     busy = true
     error = ''
     try {
@@ -1148,6 +1153,7 @@
         hosts: panelVals.hosts,
         explicit: panelVals.explicit,
         voice: episodeVoice(),
+        studio: job.voice_profile?.studio ?? episodePlan,
         show_name: (panelVals.showName ?? '').trim() || undefined,
         focus: focus.trim() || undefined,
         ...lengthOpts()
@@ -1231,13 +1237,12 @@
   function reset() {
     stopEvents?.()
     streamError = null
-    const failedUrl = job?.state === 'failed' ? (job.url ?? '') : ''
+    const failedUrl = job?.state === 'failed' && !job.voice_profile?.verbatim ? (job.url ?? '') : ''
+    if (job?.state !== 'failed') { manuscript = ''; episodePlan = undefined; studioOpen = false }
     job = null
     url = failedUrl
     extraSources = []
-    newSource = ''
     textNotes = []
-    newTextNote = ''
     error = ''
     screen = 'compose'
     history.replaceState(null, '', location.pathname)
@@ -1468,7 +1473,7 @@
       src={`/audio/${job.id}.mp3`}
       lines={job.script ?? []}
       jobId={job.id}
-      sourceUrl={job.url}
+      sourceUrl={job.voice_profile?.verbatim ? '' : job.url}
       createdAt={job.created_at}
       jobStyle={job.style}
       jobFormat={job.format}
@@ -1560,7 +1565,7 @@
         <button class="quiet mono" onclick={reset}>شروع دوباره</button>
       </div>
 {:else if screen === 'compose'}
-      {#if showStickyBar}
+      {#if showStickyBar && !direct}
         <div class="sticky-action-bar" role="toolbar" aria-label="دسترسی سریع">
           <button
             type="button"
@@ -1609,6 +1614,21 @@
 
       <section bind:this={sourceCardEl} class="ess source-card" class:launching={busy} aria-labelledby="source-h">
         <h2 id="source-h" class="mono ess-h"><Icon name="brain" size={18} /> منبع</h2>
+        <div class="seg source-mode" role="group" aria-label="روش تولید">
+          <button type="button" disabled={busy} class:sel={!direct} aria-pressed={!direct} onclick={() => direct = false}>ساخت با نویسنده</button>
+          <button type="button" disabled={busy} class:sel={direct} aria-pressed={direct} onclick={() => direct = true}>خوانش عین متن</button>
+        </div>
+        {#if direct}
+          <div class="manuscript">
+            <label for="manuscript">متن نهایی · یک گوینده، بدون نویسنده، ترجمه و خلاصه‌سازی</label>
+            <textarea id="manuscript" dir="auto" rows="8" bind:value={manuscript} disabled={busy}
+              placeholder="سلام، به برنامهٔ امروز خوش آمدید."></textarea>
+            <small>{manuscript.length.toLocaleString('fa-IR')} از ۱۰۰٬۰۰۰ نویسه · تلفظ و مکث با موتور صوتی است. موتور ابری متن را دریافت می‌کند.</small>
+            {#if manuscript.length > 100000}<p role="alert">متن بلند است. آن را به دو قسمت تقسیم کنید.</p>{/if}
+            <button type="button" class="sab-go-btn" disabled={busy || !manuscript.trim() || manuscript.length > 100000} onclick={readManuscript}>تبدیل همین متن به صدا</button>
+          </div>
+        {/if}
+        <div hidden={direct}>
 
         <SourceTray
           bind:this={tray}
@@ -1636,27 +1656,38 @@
           </select>
         </div>
 
+        </div>
+        <button type="button" class="link mono" aria-expanded={studioOpen} onclick={() => studioOpen = !studioOpen}>
+          <Icon name="music" size={16} /> موسیقی این قسمت · {episodePlan ? ({auto:'خودکار', custom:'چیدمان من', off:'خاموش', legacy:'تیتراژ ساده'})[episodePlan.mode] : 'طبق تنظیمات'}
+        </button>
+        {#if studioOpen}
+          {#await import('./lib/components/MusicStudio.svelte') then studio}
+            <studio.default episode bind:selection={episodePlan} />
+          {:catch}<p role="alert">بارگذاری استودیو انجام نشد. صفحه را تازه کنید.</p>{/await}
+        {/if}
         {#if busy}
           <div class="launch-status mono" role="status" aria-live="assertive">
             <Icon name="pulse" size={14} />
-            <span>در حال نوشتن گفت‌وگو…</span>
+            <span>{direct ? 'در حال آماده‌سازی خوانش…' : 'در حال نوشتن گفت‌وگو…'}</span>
           </div>
         {/if}
       </section>
 
+      {#if !direct}
       <ShowPicker
         selectedId={selectedShowId}
         engine={meta?.runtime?.tts_engine ?? 'qwen_tts'}
         names={hostNames}
         speed={typeof jobVoice.speed === 'number' ? jobVoice.speed : undefined}
         minutes={episodeMinutes}
-        sourceCount={traySources.length > 0 ? traySources.length : (sourceKind === 'url' ? 1 + extraSources.length : 1)}
+        sourceCount={traySources.length || Math.max(1, getSourceCount())}
         review={reviewScript}
         onSelect={selectShow}
         onCustomize={openCustomize}
       />
+      {/if}
 
-      {#if customizeOpen}
+      {#if customizeOpen && !direct}
         <div class="customize-head" bind:this={customizeEl} tabindex="-1" aria-labelledby="customize-h">
           <h2 id="customize-h" class="mono ess-h"><Icon name="sliders" size={18} /> شخصی‌سازی <span class="cz-scope">فقط این قسمت</span></h2>
           <button type="button" class="link mono" onclick={closeCustomize}>تأیید</button>
@@ -1825,6 +1856,9 @@
   </main>
 
 <style>
+  .source-mode { margin-block: .5rem 1rem; flex-wrap: wrap }
+  .manuscript { display: grid; gap: .75rem; margin-block-end: 1rem }
+  .manuscript textarea { width:100%; box-sizing:border-box; padding:1rem; resize:vertical; background:var(--paper); color:var(--ink); border:1px solid var(--line); border-radius:var(--radius); font:inherit; line-height:1.9 }
   main {
     max-width: var(--content-max-width);
     margin: 0 auto;
