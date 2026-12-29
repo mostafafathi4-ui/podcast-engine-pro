@@ -27,7 +27,7 @@ async function main() {
     await page.getByRole('button',{name:/موسیقی این قسمت/}).click()
     await click('چیدمان من')
     await page.getByLabel('جست‌وجو در کتابخانه').fill('گاراژ')
-    await page.getByText('نتایج · 2 از 84').waitFor()
+    await page.getByText(/نتایج · 2 از \d+/).waitFor()
     await click('پیش‌شنوی قطعه')
     await page.waitForFunction(() => document.querySelector('.studio audio')?.currentTime > 0)
     await click('انتخاب برای آغاز')

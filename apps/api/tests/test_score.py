@@ -1,12 +1,12 @@
 import numpy as np
 
-from vozonda_api.score import ROLES, catalog, synth
+from vozonda_api.score import ROLES, THEMES, catalog, synth
 
 
 def test_every_arrangement_renders_offline():
     fingerprints = set()
     tracks = catalog()
-    assert len(tracks) == 84 and {t['role'] for t in tracks.values()} == set(ROLES)
+    assert len(THEMES) == 30 and len(tracks) == 210 and {t['role'] for t in tracks.values()} == set(ROLES)
     for key, info in tracks.items():
         audio = synth(key)
         assert abs(len(audio) / 24000 - info['duration']) < .001

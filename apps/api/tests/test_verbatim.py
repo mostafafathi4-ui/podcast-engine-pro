@@ -27,7 +27,7 @@ def test_no_writer_or_fetch(client, monkeypatch, text):
         monkeypatch.setattr(pipeline, key, forbidden)
     monkeypatch.setattr(pronunciation, 'apply_pronunciations_segments', forbidden)
     monkeypatch.setattr(doctor, '_llm_ok', forbidden)
-    monkeypatch.setattr(providers, '_probe_installed_engines', lambda: [])
+    monkeypatch.setattr(providers, '_probe_installed_engines', list)
     for key in ('_tts_python_ok', '_tts_renderable', '_ffmpeg_ok', '_media_writable', '_model_cache_hint'):
         monkeypatch.setattr(doctor, key, lambda: (True, 'ok'))
     job = client.post('/jobs', json={'verbatim': True, 'text': text, 'hosts': 3}).json()

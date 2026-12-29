@@ -40,7 +40,7 @@ def test_import_and_preview(client, fmt):
     assert entry['cuts'][0]['start'] >= .96
     assert (music_library.root() / key / 'original').read_bytes() == audio
     assert client.post('/music/upload', content=audio).json() == entry
-    assert len(client.get('/music/library').json()['tracks']) == 85
+    assert len(client.get('/music/library').json()['tracks']) == 211
     preview = client.get(f'/music/preview/{key}?start=1&end=3')
     assert sf.info(io.BytesIO(preview.content)).duration == 2
     assert client.get(f'/music/preview/{key}?start=4&end=1').status_code == 422
