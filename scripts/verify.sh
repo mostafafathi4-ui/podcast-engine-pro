@@ -14,6 +14,9 @@ echo "// ruff"
 # (uv run defaults to no extras; 8b0ea0b moved torch/qwen-tts into the tts extra)
 (cd apps/api && uv run --no-sync --extra tts ruff check src) || fail ruff
 
+echo "// Redis integration"
+python3 scripts/test_redis.py || fail redis
+
 echo "// pytest"
 (cd apps/api && uv run --no-sync --extra tts pytest -q -n 4) || fail pytest
 

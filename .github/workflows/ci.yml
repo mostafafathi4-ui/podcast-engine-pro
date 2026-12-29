@@ -17,9 +17,11 @@ jobs:
         working-directory: apps/api
     steps:
       - uses: actions/checkout@v7
-      - name: system tools the API calls (as in the Dockerfile)
+      - name: API tools and Redis test binaries
         # sudo for both: without it update fails, the fallback installs from a stale index and gets 404s
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg poppler-utils
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg poppler-utils redis-server redis-tools
+      - name: Redis integration test
+        run: python3 ../../scripts/test_redis.py
       - name: install uv
         uses: astral-sh/setup-uv@v7
         with:
