@@ -8,7 +8,9 @@
 
 ### Persian workspace
 
-Source mode is a two-button group. Direct reading keeps the source tray draft but exposes only the literal manuscript, its length, and a single-narrator action. The manuscript does not supply a source link. Episode music opens on demand. Its editor shares the same role selector, waveform and cut controls as Settings. Applying an episode override is distinct from saving global defaults. Simple titles retain access to previously imported audio. List actual cue times or a reason for missing music in the listening facts. See [the studio guide](audio-studio.md).
+Source mode is a two-button group. The default AI writer treats pasted text as source material for a new script. Explain this above the input. Settings > Sources > Direct limits article research to the original page; it does not turn off the writer. Point to the verbatim option on Compose from that setting.
+
+Direct reading keeps the source tray draft but exposes only the literal manuscript, its length, and a single-narrator action. The manuscript does not supply a source link. Episode music opens on demand. Its editor shares the same role selector, waveform and cut controls as Settings. Applying an episode override is distinct from saving global defaults. Simple titles retain access to previously imported audio. List actual cue times or a reason for missing music in the listening facts. See [the studio guide](audio-studio.md).
 
 In compose, show the actual speaker count before launch. A manual cast takes priority over a template. Feature story uses a single narrator. Keep Persian and English previews independent of output language and label the bundled demonstration voice. The listen screen distinguishes intro, outro, both, off and mix failures. Failure notices identify the affected step in Persian, include known service status and recovery advice, and never show raw renderer diagnostics.
 

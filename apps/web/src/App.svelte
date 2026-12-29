@@ -1615,7 +1615,7 @@
       <section bind:this={sourceCardEl} class="ess source-card" class:launching={busy} aria-labelledby="source-h">
         <h2 id="source-h" class="mono ess-h"><Icon name="brain" size={18} /> منبع</h2>
         <div class="seg source-mode" role="group" aria-label="روش تولید">
-          <button type="button" disabled={busy} class:sel={!direct} aria-pressed={!direct} onclick={() => direct = false}>ساخت با نویسنده</button>
+          <button type="button" disabled={busy} class:sel={!direct} aria-pressed={!direct} onclick={() => direct = false}>ساخت با نویسندهٔ هوش مصنوعی</button>
           <button type="button" disabled={busy} class:sel={direct} aria-pressed={direct} onclick={() => direct = true}>خوانش عین متن</button>
         </div>
         {#if direct}
@@ -1629,6 +1629,7 @@
           </div>
         {/if}
         <div hidden={direct}>
+          <p class="writer-hint">متن خود را اینجا بچسبانید. هوش مصنوعی بر اساس آن متن پادکست را می‌نویسد. برای شنیدن همان کلمات، «خوانش عین متن» را انتخاب کنید.</p>
 
         <SourceTray
           bind:this={tray}
@@ -1857,6 +1858,7 @@
 
 <style>
   .source-mode { margin-block: .5rem 1rem; flex-wrap: wrap }
+  .writer-hint { margin: 0 0 var(--space-2); font-size: var(--ui-size); line-height: 1.8 }
   .manuscript { display: grid; gap: .75rem; margin-block-end: 1rem }
   .manuscript textarea { width:100%; box-sizing:border-box; padding:1rem; resize:vertical; background:var(--paper); color:var(--ink); border:1px solid var(--line); border-radius:var(--radius); font:inherit; line-height:1.9 }
   main {

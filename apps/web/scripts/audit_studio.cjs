@@ -7,12 +7,13 @@ async function main() {
   const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH})
   try {
     const page = await browser.newPage({locale:'fa-IR', serviceWorkers:'block',viewport:{width:390,height:820}})
-    const errors = [], jobs = []
+    const errors = [], jobs = [], notes = []
     page.setDefaultTimeout(25000)
     page.on('pageerror', e => errors.push(e.message))
     await page.route('**/*',r => {
       const req = r.request(), url = new URL(req.url())
       if (url.origin !== base) return r.abort()
+      if (url.pathname === '/sources' && req.method() === 'POST') notes.push(req.postDataJSON())
       if (url.pathname === '/jobs' && req.method() === 'POST') {
         jobs.push(req.postDataJSON())
         return r.fulfill({status:422,json:{detail:'آزمون خوانش'}})
@@ -21,7 +22,37 @@ async function main() {
     })
     const click = name => page.getByRole('button',{name,exact:true}).click()
     await page.goto(base)
+    const writer = page.getByRole('button',{name:'ساخت با نویسندهٔ هوش مصنوعی',exact:true})
+    const source = page.locator('.composer textarea')
+    const draft = 'امروز دربارهٔ تأثیر مطالعه بر حافظه صحبت می‌کنیم. یادداشت‌های روزانه چگونه به یادگیری کمک می‌کنند؟'
+    await source.fill(draft)
+    assert.equal(await writer.getAttribute('aria-pressed'),'true')
+    assert(await page.locator('.source-mode').evaluate(el => el.scrollWidth <= el.clientWidth+1))
     await click('خوانش عین متن')
+    assert(await source.isHidden())
+    await page.locator('#manuscript').fill(draft)
+    await click('تبدیل همین متن به صدا')
+    await page.getByText(/آزمون خوانش/).first().waitFor()
+    assert.equal(jobs.length,1)
+    assert.equal(jobs[0].text,draft)
+    assert.equal(jobs[0].verbatim,true)
+    assert.equal(jobs[0].sources,undefined)
+    assert.equal(notes.length,0)
+    await writer.click()
+    assert.equal(await source.inputValue(),draft)
+    const saved = page.waitForResponse(r => new URL(r.url()).pathname === '/sources' && r.request().method() === 'POST')
+    const dispatched = page.waitForResponse(r => new URL(r.url()).pathname === '/jobs' && r.request().method() === 'POST')
+    await click('ساخت قسمت از منابع')
+    const note = await (await saved).json()
+    await dispatched
+    assert.deepEqual(notes,[{text:draft}])
+    assert(note.id && note.status==='ready')
+    assert.equal(jobs.length,2)
+    assert.deepEqual(jobs[1].sources,[{id:note.id,role:'main'}])
+    assert(!jobs[1].verbatim && !jobs[1].voice?.verbatim)
+    await click('خوانش عین متن')
+    assert.equal(await page.locator('#manuscript').inputValue(),draft)
+    console.log('PASS same Persian text: writer source, verbatim, draft retention')
     const text = '  https://example.org/\n\nسلام، یک متن کوتاه.  '
     await page.locator('#manuscript').fill(text)
     await page.getByRole('button',{name:/موسیقی این قسمت/}).click()
@@ -47,8 +78,9 @@ async function main() {
     await click('اعمال برای این قسمت')
     await click('تبدیل همین متن به صدا')
     await page.getByText(/آزمون خوانش/).first().waitFor()
-    assert.equal(jobs.length,1)
-    const body = jobs[0]
+    assert.equal(jobs.length,3)
+    const body = jobs[2]
+    assert.equal(body.sources,undefined)
     assert.equal(body.text,text); assert(body.verbatim && body.hosts===1 && body.language==='auto')
     assert.equal(body.studio.cues.intro.start,.5); assert.match(body.studio.cues.bed.track,/^user-/)
     assert.equal(body.focus,undefined); assert.equal(body.target_minutes,undefined)

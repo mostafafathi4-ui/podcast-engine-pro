@@ -1019,7 +1019,8 @@
           {#if (values['source.research_depth'] ?? 'direct') === 'direct'}
             <div class="detail-badge"><span class="badge-tag">تک‌مرحله‌ای</span> · سریع‌ترین</div>
             <p class="detail-body">
-              فقط متن مقالهٔ اصلی خوانده می‌شود.
+              فقط مقالهٔ اصلی بررسی می‌شود. نویسندهٔ هوش مصنوعی همچنان متن پادکست را می‌نویسد.
+              برای تبدیل متن خودتان به صدا بدون بازنویسی، در صفحهٔ ساخت «خوانش عین متن» را انتخاب کنید.
             </p>
           {:else if values['source.research_depth'] === 'deep-page'}
             <div class="detail-badge"><span class="badge-tag">بررسی چندسطحی</span> · صفحات داخلی</div>
